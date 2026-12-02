@@ -161,10 +161,11 @@ gh pr view N --repo QuantEcon/action-translation --json closingIssuesReferences 
 
 ### Addressing PR Review Comments
 
-Copilot reviews are not requested on PRs here by default (automatic reviews are off since
-2026-11-22), and no merge waits on one (since 2026-11-26,
-`D-2026-11-26-no-merge-waits-on-a-copilot-review`). When a review is requested, from Copilot or
-a person, and it leaves inline comments, address them:
+Each PR gets one independent review before it is reported ready, chosen by what its diff
+changes: Copilot for records and docs, a fresh subagent for code, a person for lecture content
+(since 2026-12-01, `D-2026-12-01-each-pr-gets-one-independent-review`; the rules are the
+`pr-review` skill in QuantEcon/coordinator). Never request Copilot on an edition repository.
+When a review, from Copilot or a person, leaves inline comments, address them:
 
 1. **Fetch review comments** — get comment IDs:
    ```bash
