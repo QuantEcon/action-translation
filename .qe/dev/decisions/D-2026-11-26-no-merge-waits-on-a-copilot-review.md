@@ -1,3 +1,7 @@
+> **Superseded 2026-12-01** by `D-2026-12-01-each-pr-gets-one-independent-review`: each PR
+> gets one independent review, chosen by what it changes, and Copilot reviews records PRs.
+> Kept unedited below as the record of the 2026-11-26 ruling.
+
 # No merge waits on a Copilot review
 
 **Context**: Since 2026-11-12 the working rule for this repository was that Copilot's review is
