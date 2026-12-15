@@ -1,4 +1,4 @@
-verified: 2026-11-26 (Next and Health & context; the other sections as of 2026-09-23)
+verified: 2026-12-15 (Health & context, and the first Next paragraph; the rest of Next as of 2026-11-26; the other sections as of 2026-09-23)
 
 # STATE
 
@@ -338,7 +338,15 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## Next
 
-**Resume here (2026-11-26, v0.34.0 released):**
+**Resume here (2026-12-15, full review at `b8149ee`):**
+
+*Review, 2026-12-15*: the whole project and all 104 open issues were reviewed read-only; the
+design findings, the defects no issue holds, the triage and a proposed order of twelve PRs are
+in log `2026-12-15-project-review`. Nothing is built and no issue was touched: the closable
+list (12, plus 2 to move) and the rulings the plan needs wait on Matt. First in the order, with
+no ruling needed: rebase records a failed read instead of dropping the lecture (with #478).
+
+**Before it (2026-11-26, v0.34.0 released):**
 
 *Released, 2026-11-26*: **v0.34.0 is released** (#489, `d1d07b9`), and `v0` points at it. It
 carries the overnight stack (#471–#476), the #477 change (#487), #468, and the #290 harness check
@@ -552,7 +560,8 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
   lecture-python-intro#839 merged and no sync run was created, #282). Latent members found
   since, not yet seen in the field: #307 (a rename can delete outside `docs-folder`) and
   #326 (a front-matter drop passes parity and is written). W1 is its detection layer.
-- Prod dep advisories: **0 on `main`** (`npm audit --omit=dev`, 2026-11-15), and v0.30.2 ships
+- Prod dep advisories: **1 on `main`** (`npm audit --omit=dev`, 2026-12-15): `ws` 8.21.1, high,
+  through `ink`, CLI only and not in the bundle, with an in-range fix. It was 0 on 2026-11-15, and v0.30.2 ships
   the in-range bumps that cleared the last six. Dev: #448 took `npm audit` from 18 advisories to
   14. Six high ones, on `minimatch` 9 and the `@typescript-eslint` packages above it, wait for
   #177's move to ESLint 9; eight low ones have only major-version fixes. Dependabot stays with #177.
