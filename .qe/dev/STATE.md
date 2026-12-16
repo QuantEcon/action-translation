@@ -550,7 +550,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- With the rebase-reads PR (branch `claude/cool-mayer-ord1ce`, unmerged): **3,207 tests across
+- With the rebase-reads PR (branch `claude/cool-mayer-ord1ce`, unmerged): **3,208 tests across
   91 suites**. With #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a

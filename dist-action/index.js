@@ -59184,7 +59184,7 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
       return read.content;
     const name = `${path9} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}`;
     if (read.status === "missing") {
-      throw new Error(`${name} was not found, though this PR's metadata says it carries that file: it was not left out of the rebuilt PR`);
+      throw new Error(`${name} answered "not found", though this PR's metadata says it carries that file. Either the source commit lacks it, or the commit or the source repository cannot be read with this token. The PR was not rebuilt without the file`);
     }
     failedReads.push({ file: path9, read: name, status: read.message });
     throw new Error(`Could not read ${name} (${read.message})`);
@@ -59252,9 +59252,6 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
         if (parentRead.status === "error") {
           failedReads.push({ file: file.path, read: parentName, status: parentRead.message });
           throw new Error(`Could not read ${parentName}, the English this PR's update is diffed against (${parentRead.message})`);
-        }
-        if (oldContent === "") {
-          throw new Error(`${parentName} ${parentRead.status === "found" ? "is empty" : "was not found"}, so there is no earlier English to diff this PR's update of ${file.path} against`);
         }
         return oldContent;
       };
