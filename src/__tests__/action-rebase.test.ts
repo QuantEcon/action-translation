@@ -1188,27 +1188,65 @@ describe('rebase mode, a lecture main does not have (#389, #351)', () => {
     expect(body).not.toContain('translate forward');
   });
 
-  it('fails, naming both paths, when the edition has a lecture the source parent lacks', () => {
+  it('still rebases a file with no title that the edition has and the source parent lacks', () => {
+    // A fragment such as `_admonition/gpu.md` (#449) is updated whole and
+    // never needs the earlier English, so a 404 for it at the parent is not
+    // a stop: the PR's own translation is kept through the rebase cache.
+    const FRAGMENT = 'lectures/_admonition/gpu.md';
+    const FRAGMENT_EN = 'Use a GPU for this lecture.\n';
+    const FRAGMENT_ML = 'ഈ പാഠത്തിന് GPU ഉപയോഗിക്കുക.\n';
+    const FRAGMENT_ML_PR = 'ഈ പാഠത്തിന് ഒരു GPU ഉപയോഗിക്കുക.\n';
     const run = runRebase(
-      'update-parent-404',
+      'fragment-parent-404',
       rebaseScenario({
-        openPulls: siblingWith([{ path: 'lectures/x.md', type: 'markdown' }]),
-        source: { ...base.source, [`lectures/x.md@${SOURCE_SHA}`]: EN },
+        openPulls: siblingWith([{ path: FRAGMENT, type: 'markdown' }]),
+        source: { ...base.source, [`${FRAGMENT}@${SOURCE_SHA}`]: FRAGMENT_EN },
         target: {
           ...base.target,
-          [`lectures/x.md@${BASE}`]: ML,
-          [`lectures/x.md@${OLD_BASE}`]: ML,
+          [`${FRAGMENT}@${BASE}`]: FRAGMENT_ML,
+          [`${FRAGMENT}@${OLD_BASE}`]: FRAGMENT_ML,
+          [`${FRAGMENT}@${SIBLING_BRANCH}`]: FRAGMENT_ML_PR,
+        },
+      })
+    );
+    const log = checkedLog(run, 0);
+
+    const written = log.trees[0].tree.find((entry) => entry.path === FRAGMENT);
+    expect(written?.content).toBe(FRAGMENT_ML_PR);
+    expect(log.refUpdates).toHaveLength(1);
+    expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
+  });
+
+  it("fails, with a re-run advised, when a renamed lecture's old English cannot be read at its old path", () => {
+    const run = runRebase(
+      'renamed-parent-502',
+      rebaseScenario({
+        openPulls: siblingWith([
+          { path: 'lectures/q2.md', type: 'renamed', previousPath: 'lectures/q1.md' },
+        ]),
+        source: {
+          ...base.source,
+          [`lectures/q2.md@${SOURCE_SHA}`]: EN,
+          [`lectures/q1.md@${SOURCE_SHA}^`]: { status: 502 },
+        },
+        target: {
+          ...base.target,
+          [`lectures/q1.md@${BASE}`]: ML,
+          [`lectures/q1.md@${OLD_BASE}`]: ML,
         },
       })
     );
     const log = checkedLog(run, 1);
 
+    expect(log.trees).toEqual([]);
     expect(log.refUpdates).toEqual([]);
-    expect(log.comments[0].body).toContain(
-      `lectures/x.md from ${SOURCE_REPO} at ${SOURCE_SHA.slice(0, 7)}^ was not found, so ` +
-        "there is no earlier English to diff this PR's update of lectures/x.md against"
+    const { body } = log.comments[0];
+    expect(body).toContain(
+      `Could not read lectures/q1.md from ${SOURCE_REPO} at ${SOURCE_SHA.slice(0, 7)}^, the ` +
+        "English this PR's update is diffed against (status 502: HTTP 502)"
     );
-    expect(log.comments[0].body).not.toContain('MissingTitleError');
+    expect(body).toContain('re-run the failed rebase workflow run');
+    expect(body).not.toContain('translate forward');
   });
 
   it('fails when the read of main fails, rather than translate the lecture as new', () => {
@@ -1408,9 +1446,10 @@ describe("rebase mode, a file the PR carries that the source's commit cannot ser
     expect(log.refUpdates).toEqual([]);
     const { body } = log.comments[0];
     expect(body).toContain(
-      `lectures/x.md from ${SOURCE_REPO} at ${SOURCE_SHA.slice(0, 7)} was not found, though ` +
-        "this PR's metadata says it carries that file"
+      `lectures/x.md from ${SOURCE_REPO} at ${SOURCE_SHA.slice(0, 7)} answered "not found", ` +
+        "though this PR's metadata says it carries that file."
     );
+    expect(body).toContain('The PR was not rebuilt without the file');
     expect(body).not.toContain('re-run the failed rebase workflow run');
   });
 });
@@ -1454,6 +1493,7 @@ describe('rebase mode, a `translate forward` PR the merged PR overlaps (#169 F19
     );
     const log = checkedLog(runRebase('resync-no-mode', scenario(withoutMode)), 1);
 
+    expect(log.requests.filter((line) => line.includes('/contents/'))).toEqual([]);
     expect(log.refUpdates).toEqual([]);
     expect(log.comments[0].body).toContain('**Not rebased**');
   });

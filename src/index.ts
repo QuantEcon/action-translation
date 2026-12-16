@@ -419,8 +419,9 @@ async function rebaseSinglePR(
     const name = `${path} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}`;
     if (read.status === 'missing') {
       throw new Error(
-        `${name} was not found, though this PR's metadata says it carries that file: it was ` +
-          'not left out of the rebuilt PR'
+        `${name} answered "not found", though this PR's metadata says it carries that file. ` +
+          'Either the source commit lacks it, or the commit or the source repository cannot ' +
+          'be read with this token. The PR was not rebuilt without the file'
       );
     }
     failedReads.push({ file: path, read: name, status: read.message });
@@ -535,15 +536,9 @@ async function rebaseSinglePR(
               `(${parentRead.message})`
           );
         }
-        if (oldContent === '') {
-          // The edition has the lecture and the source's parent does not:
-          // there is nothing to diff the update against, and diffing against
-          // an empty document fails for a missing title, which names neither.
-          throw new Error(
-            `${parentName} ${parentRead.status === 'found' ? 'is empty' : 'was not found'}, so ` +
-              `there is no earlier English to diff this PR's update of ${file.path} against`
-          );
-        }
+        // A 404 leaves it empty, as before. A file with no `# title` is then
+        // updated whole and never needs it; a titled lecture fails in the
+        // update for a missing title.
         return oldContent;
       };
 
