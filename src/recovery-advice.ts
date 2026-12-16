@@ -28,6 +28,7 @@
  * text is tested directly.
  */
 
+import { isResyncBranch } from './branch-naming.js';
 import { RESYNC_COMMAND } from './inputs.js';
 import type { TranslationSyncMetadata } from './pr-creator.js';
 import {
@@ -390,6 +391,50 @@ export function buildFailureIssueBody(input: FailureIssueInput): string {
     `### Recovery`,
     '',
     ...failureRecoveryLines(input),
+  ].join('\n');
+}
+
+/**
+ * Whether a translation PR came from `translate forward`, a whole-file resync,
+ * and not from sync. The metadata's `mode` says so; a PR whose body carries no
+ * mode is told by its `resync/` branch.
+ */
+export function isResyncPull(
+  metadata: Pick<TranslationSyncMetadata, 'mode'>,
+  headRef: string
+): boolean {
+  return metadata.mode === 'resync' || (metadata.mode === undefined && isResyncBranch(headRef));
+}
+
+/**
+ * The comment posted on a `translate forward` PR that a merged PR overlaps
+ * (#169 F19). Rebase rebuilds a sync PR by running its source change through
+ * the section pipeline again; a resync PR has no source change to run, only a
+ * whole lecture regenerated on someone's machine, so the rebase leaves its
+ * branch alone and says how to redo it.
+ */
+export function resyncNotRebuiltComment(input: {
+  mergedPrNumber: number;
+  overlapping: string[];
+  docsFolder: string;
+}): string {
+  const lectures = input.overlapping
+    .filter((path) => path.endsWith('.md'))
+    .map((path) => `\`${fileArgument(path, input.docsFolder)}\``);
+  const files = lectures.length > 0 ? ` (here: ${lectures.join(', ')})` : '';
+  return [
+    `⚠️ **Not rebased** after #${input.mergedPrNumber} was merged.`,
+    '',
+    `#${input.mergedPrNumber} changed ${listOf(input.overlapping.map((path) => `\`${path}\``))}, ` +
+      'which this PR changes too. This PR was made by `translate forward`, which regenerates a ' +
+      'whole lecture, so there is no source change for the rebase to run again: its branch was ' +
+      'left as it was, and nothing was translated.',
+    '',
+    'Resolve the conflicts by hand, or close this PR and regenerate the lecture with ' +
+      `\`translate forward -f <file>\`${files}, run from a checkout of the source's default ` +
+      "branch against the edition's current `main`, where `<file>` is the lecture's path " +
+      'inside the docs folder. `translate forward` regenerates the whole lecture, so on a ' +
+      'lecture that has been natively reviewed, carry the changes in by hand instead.',
   ].join('\n');
 }
 

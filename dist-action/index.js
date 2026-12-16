@@ -55349,6 +55349,9 @@ function isOwnTranslationPull(pull, repoFullName, baseBranch) {
     return false;
   return baseBranch === void 0 || pull.base?.ref === baseBranch;
 }
+function isResyncBranch(ref) {
+  return ref.startsWith(RESYNC_BRANCH_PREFIX) && ref.length > RESYNC_BRANCH_PREFIX.length;
+}
 
 // dist/sync-scope.js
 function docsRelativePath(filename, docsFolder) {
@@ -56901,6 +56904,20 @@ function buildFailureIssueBody(input) {
     `### Recovery`,
     "",
     ...failureRecoveryLines(input)
+  ].join("\n");
+}
+function isResyncPull(metadata, headRef) {
+  return metadata.mode === "resync" || metadata.mode === void 0 && isResyncBranch(headRef);
+}
+function resyncNotRebuiltComment(input) {
+  const lectures = input.overlapping.filter((path9) => path9.endsWith(".md")).map((path9) => `\`${fileArgument(path9, input.docsFolder)}\``);
+  const files = lectures.length > 0 ? ` (here: ${lectures.join(", ")})` : "";
+  return [
+    `\u26A0\uFE0F **Not rebased** after #${input.mergedPrNumber} was merged.`,
+    "",
+    `#${input.mergedPrNumber} changed ${listOf(input.overlapping.map((path9) => `\`${path9}\``))}, which this PR changes too. This PR was made by \`translate forward\`, which regenerates a whole lecture, so there is no source change for the rebase to run again: its branch was left as it was, and nothing was translated.`,
+    "",
+    `Resolve the conflicts by hand, or close this PR and regenerate the lecture with \`translate forward -f <file>\`${files}, run from a checkout of the source's default branch against the edition's current \`main\`, where \`<file>\` is the lecture's path inside the docs folder. \`translate forward\` regenerates the whole lecture, so on a lecture that has been natively reviewed, carry the changes in by hand instead.`
   ].join("\n");
 }
 function deletedName(lecture) {
@@ -59063,6 +59080,25 @@ No content was changed \u2014 this PR's branch is simply still behind \`main\`. 
         }
         continue;
       }
+      if (isResyncPull(metadata, pr.head.ref)) {
+        core9.error(`PR #${pr.number}: a \`translate forward\` PR that overlaps the merged PR (${overlapping.join(", ")}) \u2014 not rebuilt; its branch was left as it was.`);
+        errorCount++;
+        try {
+          await octokit.rest.issues.createComment({
+            owner,
+            repo,
+            issue_number: pr.number,
+            body: resyncNotRebuiltComment({
+              mergedPrNumber,
+              overlapping,
+              docsFolder: inputs.docsFolder
+            })
+          });
+        } catch {
+          core9.warning(`Could not post the not-rebased comment on PR #${pr.number}`);
+        }
+        continue;
+      }
       core9.info(`PR #${pr.number}: ${overlapping.length} overlapping file(s) \u2014 rebasing...`);
       const outcome = await rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber);
       if (outcome === "skipped") {
@@ -59142,6 +59178,17 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
   const addedOnMainSinceOpened = [];
   const failedReads = [];
   const baselineReads = /* @__PURE__ */ new Map();
+  const readSourceAtCommit = async (path9) => {
+    const read = await readEditionFile(octokit, sourceOwner, sourceRepoName, path9, sourceCommitSha);
+    if (read.status === "found")
+      return read.content;
+    const name = `${path9} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}`;
+    if (read.status === "missing") {
+      throw new Error(`${name} was not found, though this PR's metadata says it carries that file: it was not left out of the rebuilt PR`);
+    }
+    failedReads.push({ file: path9, read: name, status: read.message });
+    throw new Error(`Could not read ${name} (${read.message})`);
+  };
   for (const file of metadata.files) {
     const fileType = file.type || "markdown";
     try {
@@ -59168,14 +59215,7 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
         continue;
       }
       if (fileType === "toc") {
-        let newContent2 = "";
-        try {
-          const { content } = await fetchFileContent(octokit, sourceOwner, sourceRepoName, file.path, sourceCommitSha);
-          newContent2 = content;
-        } catch {
-          core9.info(`${file.path}: Could not fetch TOC content \u2014 skipping`);
-          continue;
-        }
+        const newContent2 = await readSourceAtCommit(file.path);
         let existingFileSha;
         let targetContent;
         try {
@@ -59198,21 +59238,26 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
         });
         continue;
       }
-      let newContent = "";
-      try {
-        const { content } = await fetchFileContent(octokit, sourceOwner, sourceRepoName, file.path, sourceCommitSha);
-        newContent = content;
-      } catch {
-        core9.info(`${file.path}: Could not fetch source content at ${sourceCommitSha} \u2014 skipping`);
-        continue;
-      }
-      const parentRead = await readEditionFile(octokit, sourceOwner, sourceRepoName, file.path, `${sourceCommitSha}^`);
+      const newContent = await readSourceAtCommit(file.path);
+      const parentPath = file.previousPath ?? file.path;
+      const parentRead = await readEditionFile(octokit, sourceOwner, sourceRepoName, parentPath, `${sourceCommitSha}^`);
       const oldContent = parentRead.status === "found" ? parentRead.content : "";
       if (parentRead.status === "error") {
-        core9.info(`${file.path}: could not read the parent commit's English (${parentRead.message})`);
+        core9.info(`${parentPath}: could not read the parent commit's English (${parentRead.message})`);
       } else if (oldContent === "") {
         core9.info(`${file.path}: New file (no parent commit content)`);
       }
+      const parentName = `${parentPath} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}^`;
+      const oldEnglish = () => {
+        if (parentRead.status === "error") {
+          failedReads.push({ file: file.path, read: parentName, status: parentRead.message });
+          throw new Error(`Could not read ${parentName}, the English this PR's update is diffed against (${parentRead.message})`);
+        }
+        if (oldContent === "") {
+          throw new Error(`${parentName} ${parentRead.status === "found" ? "is empty" : "was not found"}, so there is no earlier English to diff this PR's update of ${file.path} against`);
+        }
+        return oldContent;
+      };
       const renamed = fileType === "renamed" && file.previousPath !== void 0 && isDocsMarkdownPath(file.previousPath, inputs.docsFolder);
       const editionPath2 = renamed && file.previousPath ? file.previousPath : file.path;
       const onMain = await readEditionFile(octokit, owner, repo, editionPath2, baseSha);
@@ -59220,8 +59265,6 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
       let newOnMain;
       let atBaseline;
       let onBranch;
-      let planParentPath = file.path;
-      let planParentRead = parentRead;
       if (onMain.status === "missing" && renamed) {
         newOnMain = await readEditionFile(octokit, owner, repo, file.path, baseSha);
         reads.newPathOnMain = newOnMain.status;
@@ -59231,11 +59274,7 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
         atBaseline = await readEditionFile(octokit, owner, repo, editionPath2, metadata.targetBaseSha);
         reads.atBaseline = atBaseline.status;
         if (atBaseline.status !== "found") {
-          if (file.previousPath !== void 0) {
-            planParentPath = file.previousPath;
-            planParentRead = await readEditionFile(octokit, sourceOwner, sourceRepoName, file.previousPath, `${sourceCommitSha}^`);
-          }
-          reads.sourceParent = planParentRead.status === "error" ? "error" : planParentRead.status === "found" && planParentRead.content !== "" ? "found" : "missing";
+          reads.sourceParent = parentRead.status === "error" ? "error" : parentRead.status === "found" && parentRead.content !== "" ? "found" : "missing";
           if (reads.sourceParent === "missing" && atBaseline.status === "missing") {
             onBranch = await readEditionFile(octokit, owner, repo, file.path, pr.head.ref);
             reads.onBranch = onBranch.status;
@@ -59268,7 +59307,7 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
           case "branch-read":
             throw failedRead(`${file.path} on ${pr.head.ref}`, onBranch);
           case "source-parent-read":
-            throw failedRead(`${planParentPath} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}^`, planParentRead, ", which says whether this PR's source change adds the lecture");
+            throw failedRead(parentName, parentRead, ", which says whether this PR's source change adds the lecture");
           case "no-baseline":
             throw new Error(`${editionPath2} is not on ${baseBranch}, and this PR records no baseline (it predates the rebase cache), so a lecture deleted since it opened cannot be told from one it adds. It was not translated from scratch`);
         }
@@ -59308,7 +59347,7 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
           filename: file.path,
           type: "markdown",
           newContent,
-          oldContent,
+          oldContent: oldEnglish(),
           targetContent: newOnMain.content,
           existingFileSha: newOnMain.sha,
           isNewFile: false,
@@ -59325,7 +59364,7 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
           filename: file.path,
           type: "renamed",
           newContent,
-          oldContent,
+          oldContent: target ? oldEnglish() : oldContent,
           targetContent: target?.content ?? "",
           previousFilename: file.previousPath,
           oldFileSha: target?.sha,
@@ -59337,7 +59376,7 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
           filename: file.path,
           type: "markdown",
           newContent,
-          oldContent,
+          oldContent: target ? oldEnglish() : oldContent,
           targetContent: target?.content ?? "",
           existingFileSha: target?.sha,
           isNewFile: !target,
