@@ -15,6 +15,7 @@ import {
   SYNC_BRANCH_PREFIX,
   RESYNC_BRANCH_PREFIX,
   TRANSLATION_BRANCH_PREFIXES,
+  isResyncBranch,
   isTranslationBranch,
 } from '../branch-naming.js';
 import { buildBranchName } from '../cli/forward-pr-creator.js';
@@ -50,6 +51,16 @@ describe('isTranslationBranch', () => {
     // ...and the near-misses either side of the boundary.
     expect(isTranslationBranch('resync')).toBe(false);
     expect(isTranslationBranch('resync/x')).toBe(true);
+  });
+});
+
+describe('isResyncBranch', () => {
+  it('accepts only a `translate forward` branch, anchored and with a stem', () => {
+    expect(isResyncBranch('resync/cobweb')).toBe(true);
+    expect(isResyncBranch(buildBranchName('cobweb.md'))).toBe(true);
+    expect(isResyncBranch('translation-sync-2026-07-21T10-00-00-pr-42')).toBe(false);
+    expect(isResyncBranch('wip/resync/cobweb')).toBe(false);
+    expect(isResyncBranch(RESYNC_BRANCH_PREFIX)).toBe(false);
   });
 });
 

@@ -46,3 +46,8 @@ export function isTranslationBranch(ref: string): boolean {
     (prefix) => ref.startsWith(prefix) && ref.length > prefix.length
   );
 }
+
+/** True when `ref` is a branch `translate forward --github` created (`resync/{stem}`). */
+export function isResyncBranch(ref: string): boolean {
+  return ref.startsWith(RESYNC_BRANCH_PREFIX) && ref.length > RESYNC_BRANCH_PREFIX.length;
+}
