@@ -672,11 +672,12 @@ describe('rebase mode, a lecture main does not have (#389, #351)', () => {
         openPulls: siblingWith([
           { path: 'lectures/x-new.md', type: 'renamed', previousPath: 'lectures/x.md' },
         ]),
-        // The English did not change, so the update needs no model call.
+        // The English did not change, so the update needs no model call. The
+        // parent has it at the old path, where the rebase reads it (#478).
         source: {
           ...base.source,
           [`lectures/x-new.md@${SOURCE_SHA}`]: EN,
-          [`lectures/x-new.md@${SOURCE_SHA}^`]: EN,
+          [`lectures/x.md@${SOURCE_SHA}^`]: EN,
         },
         target: { ...base.target, [`lectures/x-new.md@${BASE}`]: ML },
       })
@@ -739,10 +740,23 @@ describe('rebase mode, a lecture main does not have (#389, #351)', () => {
     const run = runRebase(
       'carried-only',
       rebaseScenario({
-        openPulls: siblingWith([{ path: 'lectures/new.md', type: 'markdown' }]),
-        // The ToC's source cannot be read, so it is skipped, and main no
-        // longer has the removed lecture or its state file: nothing is left
-        // to rebuild but the carried lecture.
+        // The sibling removes old.md and adds new.md, and the merged PR
+        // removed old.md first: main no longer has it or its state file, so
+        // nothing is left to rebuild but the carried lecture.
+        mergedPrFiles: [{ filename: 'lectures/old.md', status: 'removed' }],
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor({
+              ...METADATA,
+              files: [
+                { path: 'lectures/old.md', type: 'removed' },
+                { path: 'lectures/new.md', type: 'markdown' },
+              ],
+            }),
+          },
+        ],
         source: { [`lectures/new.md@${SOURCE_SHA}`]: EN },
         target: {
           [`lectures/new.md@${SIBLING_BRANCH}`]: ML_REVIEWED,
@@ -1083,12 +1097,10 @@ describe('rebase mode, a lecture main does not have (#389, #351)', () => {
     expect(run.stdout).toContain('Rebase complete: 1 rebased, 0 skipped, 0 errors.');
   });
 
-  it('does not take a rename for an addition: main got its old path since, and the stop stays out (#467, #478)', () => {
+  it('does not take a rename for an addition: main got its old path since, and the rename is rebuilt (#467, #478)', () => {
     // `main` got q1.md since the PR opened, and the PR renames q1.md to
-    // q2.md. The source parent has q1.md, so the plan reads it there and
-    // takes an update, as before #467. That update still diffs against the
-    // English at the NEW path, which the parent lacks, and fails as it does
-    // on `main`: #478's defect, not this stop's.
+    // q2.md. The source parent has q1.md, so the rebase reads the old
+    // English there, once, takes an update, and moves the translation.
     const run = runRebase(
       'renamed-old-path-on-main',
       rebaseScenario({
@@ -1111,33 +1123,92 @@ describe('rebase mode, a lecture main does not have (#389, #351)', () => {
           [`lectures/q1.md@${BASE}`]: ML,
           [`lectures/q2.md@${SIBLING_BRANCH}`]: ML_REVIEWED,
         },
+        modelReplies: ['## ഭാഗം ഒന്ന്\n\nപുതുക്കിയ ഉള്ളടക്കം.'],
       })
     );
-    const log = checkedLog(run, 1);
+    // One model call, for the one section the source change edits.
+    const log = checkedLog(run, 0, 1);
 
-    // The parent at the new path, for the update's old English, and at the
-    // old path, for the plan.
+    // The new English at the new path; the old English at the old path, and
+    // never at the new one, which the parent does not have.
     expect(
       log.requests.filter((line) =>
         line.startsWith(`GET /repos/${SOURCE_REPO}/contents/lectures/q`)
       )
     ).toEqual([
       `GET /repos/${SOURCE_REPO}/contents/lectures/q2.md?ref=${SOURCE_SHA}`,
-      `GET /repos/${SOURCE_REPO}/contents/lectures/q2.md?ref=${SOURCE_SHA}^`,
       `GET /repos/${SOURCE_REPO}/contents/lectures/q1.md?ref=${SOURCE_SHA}^`,
     ]);
-    const { body } = log.comments[0];
-    expect(body).not.toContain('Decide which copy wins.');
-    expect(body).not.toContain("this PR's source change adds it too");
-    // The outcome before this stop existed, byte for byte: the update's
-    // missing-title failure, with the general advice.
-    expect(body).toContain(
-      'Error: translation produced 1 error(s); branch left untouched: Error processing ' +
-        'lectures/q2.md: MissingTitleError: Document must have a # title heading'
+    expect(log.modelPrompts[0]).toContain(
+      '[OLD en VERSION]\n## Part One\n\nBody one.\n[/OLD en VERSION]'
     );
+    // The translation moves: written at the new path, deleted at the old.
+    const written = log.trees[0].tree.find((entry) => entry.path === 'lectures/q2.md');
+    expect(written?.content).toContain('പുതുക്കിയ ഉള്ളടക്കം.');
+    expect(log.trees[0].tree.find((entry) => entry.path === 'lectures/q1.md')).toMatchObject({
+      sha: null,
+    });
+    expect(log.refUpdates).toHaveLength(1);
     expect(log.comments).toHaveLength(1);
+    expect(log.comments[0].body).toContain('Automatically rebased');
+    expect(run.stdout).not.toContain('MissingTitleError');
+  });
+
+  it('fails, with the branch untouched and a re-run advised, when the old English of an update cannot be read', () => {
+    // main and the baseline both have x.md, so the plan takes an update
+    // without asking the source parent. The update still needs that English:
+    // a failed read stops the rebase, where it used to diff against nothing.
+    const run = runRebase(
+      'update-parent-502',
+      rebaseScenario({
+        openPulls: siblingWith([{ path: 'lectures/x.md', type: 'markdown' }]),
+        source: {
+          ...base.source,
+          [`lectures/x.md@${SOURCE_SHA}`]: EN,
+          [`lectures/x.md@${SOURCE_SHA}^`]: { status: 502 },
+        },
+        target: {
+          ...base.target,
+          [`lectures/x.md@${BASE}`]: ML,
+          [`lectures/x.md@${OLD_BASE}`]: ML,
+        },
+      })
+    );
+    const log = checkedLog(run, 1);
+
     expect(log.trees).toEqual([]);
     expect(log.refUpdates).toEqual([]);
+    const { body } = log.comments[0];
+    expect(body).toContain(
+      `Could not read lectures/x.md from ${SOURCE_REPO} at ${SOURCE_SHA.slice(0, 7)}^, the ` +
+        "English this PR's update is diffed against (status 502: HTTP 502)"
+    );
+    expect(body).toContain('re-run the failed rebase workflow run');
+    expect(body).not.toContain('MissingTitleError');
+    expect(body).not.toContain('translate forward');
+  });
+
+  it('fails, naming both paths, when the edition has a lecture the source parent lacks', () => {
+    const run = runRebase(
+      'update-parent-404',
+      rebaseScenario({
+        openPulls: siblingWith([{ path: 'lectures/x.md', type: 'markdown' }]),
+        source: { ...base.source, [`lectures/x.md@${SOURCE_SHA}`]: EN },
+        target: {
+          ...base.target,
+          [`lectures/x.md@${BASE}`]: ML,
+          [`lectures/x.md@${OLD_BASE}`]: ML,
+        },
+      })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain(
+      `lectures/x.md from ${SOURCE_REPO} at ${SOURCE_SHA.slice(0, 7)}^ was not found, so ` +
+        "there is no earlier English to diff this PR's update of lectures/x.md against"
+    );
+    expect(log.comments[0].body).not.toContain('MissingTitleError');
   });
 
   it('fails when the read of main fails, rather than translate the lecture as new', () => {
@@ -1256,5 +1327,134 @@ describe("rebase mode, a lecture's state file with keys the engine does not own 
     // Not the advice for a lecture that failed to translate.
     expect(body).not.toContain('translate forward');
     expect(body).not.toContain('translate-resync');
+  });
+});
+
+describe("rebase mode, a file the PR carries that the source's commit cannot serve", () => {
+  const EN_BEFORE = '# Lecture X\n\nIntro.\n\n## Part One\n\nBody one.\n';
+  const ML = '# പാഠം X\n\nആമുഖം.\n\n## ഭാഗം ഒന്ന്\n\nഉള്ളടക്കം.\n';
+  const base = rebaseScenario();
+  const withLecture = (): Scenario['openPulls'] => [
+    {
+      number: SIBLING_PR,
+      head: { ref: SIBLING_BRANCH, sha: 'head000' },
+      body: bodyFor({
+        ...METADATA,
+        files: [...METADATA.files, { path: 'lectures/x.md', type: 'markdown' }],
+      }),
+    },
+  ];
+
+  it('fails, with the branch untouched, when a lecture read fails, and does not rebuild the PR without it', () => {
+    // Before, the lecture was skipped: the PR was rebuilt from its ToC and
+    // its removal alone, its branch moved, and the comment said "rebased".
+    const run = runRebase(
+      'source-lecture-502',
+      rebaseScenario({
+        openPulls: withLecture(),
+        source: {
+          ...base.source,
+          [`lectures/x.md@${SOURCE_SHA}`]: { status: 502 },
+          [`lectures/x.md@${SOURCE_SHA}^`]: EN_BEFORE,
+        },
+        target: { ...base.target, [`lectures/x.md@${BASE}`]: ML },
+      })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.commits).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments).toHaveLength(1);
+    const { body } = log.comments[0];
+    expect(body).toContain('Automatic rebase failed');
+    expect(body).toContain(
+      `lectures/x.md: Error: Could not read lectures/x.md from ${SOURCE_REPO} at ` +
+        `${SOURCE_SHA.slice(0, 7)} (status 502: HTTP 502)`
+    );
+    // A failed read alone: the re-run, and no regeneration.
+    expect(body).toContain('re-run the failed rebase workflow run');
+    expect(body).not.toContain('translate forward');
+    expect(run.stdout).toContain('♻️ Rebase complete: 0 rebased, 0 skipped, 1 errors.');
+  });
+
+  it('fails the same way when the ToC read fails', () => {
+    const run = runRebase(
+      'source-toc-502',
+      rebaseScenario({ source: { [`lectures/_toc.yml@${SOURCE_SHA}`]: { status: 502 } } })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    const { body } = log.comments[0];
+    expect(body).toContain(
+      `lectures/_toc.yml: Error: Could not read lectures/_toc.yml from ${SOURCE_REPO} at ` +
+        `${SOURCE_SHA.slice(0, 7)} (status 502: HTTP 502)`
+    );
+    expect(body).toContain('re-run the failed rebase workflow run');
+  });
+
+  it("fails, without the re-run advice, when the source's commit has no such file", () => {
+    const run = runRebase(
+      'source-lecture-404',
+      rebaseScenario({
+        openPulls: withLecture(),
+        target: { ...base.target, [`lectures/x.md@${BASE}`]: ML },
+      })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.refUpdates).toEqual([]);
+    const { body } = log.comments[0];
+    expect(body).toContain(
+      `lectures/x.md from ${SOURCE_REPO} at ${SOURCE_SHA.slice(0, 7)} was not found, though ` +
+        "this PR's metadata says it carries that file"
+    );
+    expect(body).not.toContain('re-run the failed rebase workflow run');
+  });
+});
+
+describe('rebase mode, a `translate forward` PR the merged PR overlaps (#169 F19)', () => {
+  const RESYNC_BRANCH = 'resync/x';
+  const ML = '# പാഠം X\n\nആമുഖം.\n';
+  const resyncPull = (metadata: object): Scenario['openPulls'] => [
+    { number: SIBLING_PR, head: { ref: RESYNC_BRANCH, sha: 'head000' }, body: bodyFor(metadata) },
+  ];
+  const RESYNC_METADATA = {
+    ...METADATA,
+    sourcePR: 0,
+    mode: 'resync',
+    files: [{ path: 'lectures/x.md', type: 'markdown' }, { path: '.translate/state/x.md.yml' }],
+  };
+  const scenario = (metadata: object) =>
+    rebaseScenario({
+      mergedPrFiles: [{ filename: 'lectures/x.md', status: 'modified' }],
+      openPulls: resyncPull(metadata),
+      source: {},
+      target: { 'lectures/x.md': ML },
+    });
+
+  it('is not rebuilt: no source or edition read, no model call, the branch left alone, and the run fails', () => {
+    const log = checkedLog(runRebase('resync-overlap', scenario(RESYNC_METADATA)), 1);
+
+    expect(log.requests.filter((line) => line.includes('/contents/'))).toEqual([]);
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments).toHaveLength(1);
+    const { body } = log.comments[0];
+    expect(body).toContain(`**Not rebased** after #${MERGED_PR} was merged.`);
+    expect(body).toContain('`translate forward -f <file>` (here: `x.md`)');
+    expect(body).not.toContain('translate-resync');
+  });
+
+  it('is told by its branch when its body records no mode', () => {
+    const withoutMode = Object.fromEntries(
+      Object.entries(RESYNC_METADATA).filter(([key]) => key !== 'mode')
+    );
+    const log = checkedLog(runRebase('resync-no-mode', scenario(withoutMode)), 1);
+
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain('**Not rebased**');
   });
 });

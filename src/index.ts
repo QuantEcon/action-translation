@@ -64,7 +64,9 @@ import {
   failureIssueTitle,
   FailureIssueInput,
   FailedRead,
+  isResyncPull,
   rebaseFailureComment,
+  resyncNotRebuiltComment,
   UnreadState,
 } from './recovery-advice.js';
 import { runReview } from './action/review.js';
@@ -251,6 +253,33 @@ async function runRebase(): Promise<void> {
         continue;
       }
 
+      if (isResyncPull(metadata, pr.head.ref)) {
+        // A `translate forward` PR is a whole lecture regenerated, with no
+        // source change to run through the section pipeline again: rebuilding
+        // it there would replace its text and move its branch (#169 F19). Its
+        // branch stays where it is, and the run fails so the conflict is seen.
+        core.error(
+          `PR #${pr.number}: a \`translate forward\` PR that overlaps the merged PR ` +
+            `(${overlapping.join(', ')}) — not rebuilt; its branch was left as it was.`
+        );
+        errorCount++;
+        try {
+          await octokit.rest.issues.createComment({
+            owner,
+            repo,
+            issue_number: pr.number,
+            body: resyncNotRebuiltComment({
+              mergedPrNumber,
+              overlapping,
+              docsFolder: inputs.docsFolder,
+            }),
+          });
+        } catch {
+          core.warning(`Could not post the not-rebased comment on PR #${pr.number}`);
+        }
+        continue;
+      }
+
       core.info(`PR #${pr.number}: ${overlapping.length} overlapping file(s) — rebasing...`);
 
       // Re-run the sync pipeline for this PR
@@ -377,6 +406,27 @@ async function rebaseSinglePR(
   // Each lecture's read at the PR's baseline, by the path read, for the cache.
   const baselineReads = new Map<string, EditionRead>();
 
+  /**
+   * A file this PR's metadata says it carries, read from the source at the
+   * PR's source commit. Any answer but the file stops the rebase before the
+   * branch moves: skipping it would rebuild the PR without that file and
+   * report it rebased. A failed read gets the re-run advice; a 404 does not,
+   * since the metadata then names a file the source commit lacks.
+   */
+  const readSourceAtCommit = async (path: string): Promise<string> => {
+    const read = await readEditionFile(octokit, sourceOwner, sourceRepoName, path, sourceCommitSha);
+    if (read.status === 'found') return read.content;
+    const name = `${path} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}`;
+    if (read.status === 'missing') {
+      throw new Error(
+        `${name} was not found, though this PR's metadata says it carries that file: it was ` +
+          'not left out of the rebuilt PR'
+      );
+    }
+    failedReads.push({ file: path, read: name, status: read.message });
+    throw new Error(`Could not read ${name} (${read.message})`);
+  };
+
   for (const file of metadata.files) {
     // Determine file type from metadata (default to 'markdown' for backward compat)
     const fileType = file.type || 'markdown';
@@ -417,20 +467,7 @@ async function rebaseSinglePR(
       if (fileType === 'toc') {
         // TOC files: mirrored from source, with the target's localised part
         // captions carried forward (#254) — same as the sync path.
-        let newContent = '';
-        try {
-          const { content } = await fetchFileContent(
-            octokit,
-            sourceOwner,
-            sourceRepoName,
-            file.path,
-            sourceCommitSha
-          );
-          newContent = content;
-        } catch {
-          core.info(`${file.path}: Could not fetch TOC content — skipping`);
-          continue;
-        }
+        const newContent = await readSourceAtCommit(file.path);
 
         let existingFileSha: string | undefined;
         let targetContent: string | undefined;
@@ -462,39 +499,53 @@ async function rebaseSinglePR(
       }
 
       // markdown and renamed: fetch source content
-      let newContent = '';
-      try {
-        const { content } = await fetchFileContent(
-          octokit,
-          sourceOwner,
-          sourceRepoName,
-          file.path,
-          sourceCommitSha
-        );
-        newContent = content;
-      } catch {
-        core.info(`${file.path}: Could not fetch source content at ${sourceCommitSha} — skipping`);
-        continue;
-      }
+      const newContent = await readSourceAtCommit(file.path);
 
-      // The English before the PR's source commit. Any failed read leaves it
-      // empty, as before; the plan below tells a 404 from another failure
-      // where that decides what the rebase does (#467).
+      // The English before the PR's source commit, which an update diffs
+      // against. A renamed lecture is at its old path there (#478): the new
+      // path always answers 404 at the parent, and an update against an empty
+      // document fails for a missing title. A failed read stops the rebase
+      // only where an update needs the English (`oldEnglish` below); a 404
+      // means the source change adds the lecture.
+      const parentPath = file.previousPath ?? file.path;
       const parentRead = await readEditionFile(
         octokit,
         sourceOwner,
         sourceRepoName,
-        file.path,
+        parentPath,
         `${sourceCommitSha}^`
       );
       const oldContent = parentRead.status === 'found' ? parentRead.content : '';
       if (parentRead.status === 'error') {
         core.info(
-          `${file.path}: could not read the parent commit's English (${parentRead.message})`
+          `${parentPath}: could not read the parent commit's English (${parentRead.message})`
         );
       } else if (oldContent === '') {
         core.info(`${file.path}: New file (no parent commit content)`);
       }
+      const parentName =
+        `${parentPath} from ${sourceOwner}/${sourceRepoName} at ` +
+        `${sourceCommitSha.slice(0, 7)}^`;
+      /** The old English for an update of a lecture the edition has. */
+      const oldEnglish = (): string => {
+        if (parentRead.status === 'error') {
+          failedReads.push({ file: file.path, read: parentName, status: parentRead.message });
+          throw new Error(
+            `Could not read ${parentName}, the English this PR's update is diffed against ` +
+              `(${parentRead.message})`
+          );
+        }
+        if (oldContent === '') {
+          // The edition has the lecture and the source's parent does not:
+          // there is nothing to diff the update against, and diffing against
+          // an empty document fails for a missing title, which names neither.
+          throw new Error(
+            `${parentName} ${parentRead.status === 'found' ? 'is empty' : 'was not found'}, so ` +
+              `there is no earlier English to diff this PR's update of ${file.path} against`
+          );
+        }
+        return oldContent;
+      };
 
       // Where the edition holds the lecture until this PR moves it: the old
       // path for a rename. A PR opened before #307's fix can record an old
@@ -517,9 +568,6 @@ async function rebaseSinglePR(
       let newOnMain: EditionRead | undefined;
       let atBaseline: EditionRead | undefined;
       let onBranch: EditionRead | undefined;
-      // The source parent as the plan reads it (see below).
-      let planParentPath = file.path;
-      let planParentRead = parentRead;
       if (onMain.status === 'missing' && renamed) {
         newOnMain = await readEditionFile(octokit, owner, repo, file.path, baseSha);
         reads.newPathOnMain = newOnMain.status;
@@ -537,25 +585,13 @@ async function rebaseSinglePR(
         if (atBaseline.status !== 'found') {
           // A failed baseline read decides nothing when the source change
           // edits the lecture: that is an update either way, with no cache.
-          // For a rename, the parent has the lecture at its old path; reading
-          // the new path, which always 404s there (#478), would take the
-          // rename for an addition. Only the plan reads it there: the update
-          // still diffs against `oldContent`, as before.
-          if (file.previousPath !== undefined) {
-            planParentPath = file.previousPath;
-            planParentRead = await readEditionFile(
-              octokit,
-              sourceOwner,
-              sourceRepoName,
-              file.previousPath,
-              `${sourceCommitSha}^`
-            );
-          }
-          // An empty parent leaves nothing to diff against, as a 404 does.
+          // The parent was read at a rename's old path (#478), so a rename is
+          // not taken for an addition. An empty parent leaves nothing to diff
+          // against, as a 404 does.
           reads.sourceParent =
-            planParentRead.status === 'error'
+            parentRead.status === 'error'
               ? 'error'
-              : planParentRead.status === 'found' && planParentRead.content !== ''
+              : parentRead.status === 'found' && parentRead.content !== ''
                 ? 'found'
                 : 'missing';
           if (reads.sourceParent === 'missing' && atBaseline.status === 'missing') {
@@ -605,9 +641,8 @@ async function rebaseSinglePR(
             throw failedRead(`${file.path} on ${pr.head.ref}`, onBranch);
           case 'source-parent-read':
             throw failedRead(
-              `${planParentPath} from ${sourceOwner}/${sourceRepoName} at ` +
-                `${sourceCommitSha.slice(0, 7)}^`,
-              planParentRead,
+              parentName,
+              parentRead,
               ", which says whether this PR's source change adds the lecture"
             );
           case 'no-baseline':
@@ -678,7 +713,7 @@ async function rebaseSinglePR(
           filename: file.path,
           type: 'markdown',
           newContent,
-          oldContent,
+          oldContent: oldEnglish(),
           targetContent: newOnMain.content,
           existingFileSha: newOnMain.sha,
           isNewFile: false,
@@ -700,7 +735,7 @@ async function rebaseSinglePR(
           filename: file.path,
           type: 'renamed',
           newContent,
-          oldContent,
+          oldContent: target ? oldEnglish() : oldContent,
           targetContent: target?.content ?? '',
           previousFilename: file.previousPath,
           oldFileSha: target?.sha,
@@ -712,7 +747,7 @@ async function rebaseSinglePR(
           filename: file.path,
           type: 'markdown',
           newContent,
-          oldContent,
+          oldContent: target ? oldEnglish() : oldContent,
           targetContent: target?.content ?? '',
           existingFileSha: target?.sha,
           isNewFile: !target,
