@@ -1,4 +1,4 @@
-verified: 2026-12-15 (Health & context, and the first Next paragraph; the rest of Next as of 2026-11-26; the other sections as of 2026-09-23)
+verified: 2026-12-22 (Health & context, and Next from 2026-12-15 on; the rest of Next as of 2026-11-26; the other sections as of 2026-09-23)
 
 # STATE
 
@@ -338,19 +338,31 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## Next
 
-**Resume here (2026-12-15, full review at `b8149ee`):**
+**Resume here (2026-12-22, v0.34.1 released and the order's first PR merged):**
+
+*Released, 2026-12-21*: **v0.34.1 is released** (`f8f01df`), a security release for advisory
+GHSA-hvmg-wf73-37fx, now published: rebase acts only on the edition's own translation PRs, and
+validates their metadata before using it. `v0` points at it. §4a read 84 of 84, 83 PASS and
+#375's WARN, and `state keys kept: 42 across 84 PRs — PASS`; §4b was not run (no key on the
+laptop, and nothing that reaches the request changed since v0.34.0); the `@v0` smoke passed.
+Log `2026-12-21-v0341-release`.
+
+*Merged, 2026-12-22*: **the first PR of the order**, #493 (`2fb170f`), #492 rebased onto
+v0.34.1. Rebase stops when it cannot read a file the PR carries, where it rebuilt the PR without
+it; reads a renamed lecture's earlier English at its old path (#478, closed); and leaves an
+overlapping `translate forward` PR's branch alone, with a comment (#169 F19, Matt's ruling of
+2026-12-16). Its harness test passed on the zh-cn lane. Log `2026-12-16-rebase-reads`.
+
+*Plan, 2026-12-21*: #257 is re-cut in place to the review's order (Matt's choice over closing it
+for #259). PRs 1 and 2 are done; **PR 3, rebase's premise check (#276's rebase path), leads**.
+Left from the release: a follow-up issue on what the fix leaves open, and a runner for §4b.
+
+**Before it (2026-12-15, full review at `b8149ee`):**
 
 *Review, 2026-12-15*: the whole project and all 104 open issues were reviewed read-only; the
 design findings, the defects no issue holds, the triage and a proposed order of twelve PRs are
 in log `2026-12-15-project-review`. Nothing is built and no issue was touched: the closable
 list (12, plus 2 to move) and the rulings the plan needs wait on Matt.
-
-*First PR of that order, 2026-12-16*: on branch `fix/478-rebase-reads-fail-loudly`, not yet
-merged; rebased 2026-12-21 onto v0.34.1, which shipped the order's PR 2 first, it replaces #492.
-Rebase stops when it cannot read a file the PR carries, where it rebuilt the PR without it;
-reads a renamed lecture's earlier English at its old path (#478); and leaves an overlapping
-`translate forward` PR's branch alone, with a comment (#169 F19, Matt's ruling of 2026-12-16).
-Log `2026-12-16-rebase-reads`.
 
 **Before it (2026-11-26, v0.34.0 released):**
 
@@ -551,8 +563,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- With the rebase-reads PR (branch `fix/478-rebase-reads-fail-loudly`, unmerged): **3,244 tests
-  across 92 suites**. With v0.34.1's fix: 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- At `2fb170f` (#493): **3,244 tests across 92 suites**. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the
