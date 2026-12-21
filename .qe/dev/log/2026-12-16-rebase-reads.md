@@ -1,7 +1,8 @@
 # 2026-12-16 — rebase reads fail loudly; a rename's old English; resync PRs are not rebuilt
 
 **Trigger**: Matt's "yes, start on the rebase reads PR with #478", the first PR of the order in
-log `2026-12-15-project-review`. Branch `claude/cool-mayer-ord1ce`, on `b8149ee`.
+log `2026-12-15-project-review`. Branch `claude/cool-mayer-ord1ce`, on `b8149ee`; rebased
+2026-12-21 onto v0.34.1 (`f8f01df`) as `fix/478-rebase-reads-fail-loudly`, which replaces #492.
 
 ## What changed
 

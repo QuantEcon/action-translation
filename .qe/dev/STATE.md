@@ -345,7 +345,8 @@ design findings, the defects no issue holds, the triage and a proposed order of 
 in log `2026-12-15-project-review`. Nothing is built and no issue was touched: the closable
 list (12, plus 2 to move) and the rulings the plan needs wait on Matt.
 
-*First PR of that order, 2026-12-16*: on branch `claude/cool-mayer-ord1ce`, not yet merged.
+*First PR of that order, 2026-12-16*: on branch `fix/478-rebase-reads-fail-loudly`, not yet
+merged; rebased 2026-12-21 onto v0.34.1, which shipped the order's PR 2 first, it replaces #492.
 Rebase stops when it cannot read a file the PR carries, where it rebuilt the PR without it;
 reads a renamed lecture's earlier English at its old path (#478); and leaves an overlapping
 `translate forward` PR's branch alone, with a comment (#169 F19, Matt's ruling of 2026-12-16).
@@ -550,8 +551,8 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- With the rebase-reads PR (branch `claude/cool-mayer-ord1ce`, unmerged): **3,208 tests across
-  91 suites**. With #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- With the rebase-reads PR (branch `fix/478-rebase-reads-fail-loudly`, unmerged): **3,244 tests
+  across 92 suites**. With v0.34.1's fix: 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the
