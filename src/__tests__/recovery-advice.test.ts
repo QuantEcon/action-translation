@@ -18,7 +18,9 @@ import {
   buildFailureIssueBody,
   failureIssueTitle,
   failureRecoveryLines,
+  isResyncPull,
   rebaseFailureComment,
+  resyncNotRebuiltComment,
 } from '../recovery-advice.js';
 import { HeldBackLecture, StillOpenLecture } from '../sync-premise.js';
 
@@ -590,6 +592,45 @@ describe('rebase-failure comment (#281)', () => {
     });
     expect(comment).toContain('Decide which copy wins.');
     expect(comment).toContain('Resolve the conflicts by hand');
+    expect(comment).not.toContain('(here:');
+  });
+});
+
+describe('a `translate forward` PR the merged PR overlaps (#169 F19)', () => {
+  it('is told by its metadata, and by its branch only when the metadata has no mode', () => {
+    expect(isResyncPull({ mode: 'resync' }, 'resync/aiyagari')).toBe(true);
+    expect(isResyncPull({ mode: 'resync' }, 'translation-sync-2026-11-01-pr-12')).toBe(true);
+    expect(isResyncPull({}, 'resync/aiyagari')).toBe(true);
+    // A sync PR is rebuilt whatever its branch is called.
+    expect(isResyncPull({ mode: 'sync' }, 'resync/aiyagari')).toBe(false);
+    expect(isResyncPull({}, 'translation-sync-2026-11-01-pr-12')).toBe(false);
+    expect(isResyncPull({}, 'resync/')).toBe(false);
+  });
+
+  it('says the branch was left alone, names the lectures, and offers no resync of a source PR', () => {
+    const comment = resyncNotRebuiltComment({
+      mergedPrNumber: 31,
+      overlapping: ['lectures/aiyagari.md', '.translate/state/aiyagari.md.yml'],
+      docsFolder: 'lectures/',
+    });
+    expect(comment).toContain('⚠️ **Not rebased** after #31 was merged.');
+    expect(comment).toContain(
+      '#31 changed `lectures/aiyagari.md` and `.translate/state/aiyagari.md.yml`, which this ' +
+        'PR changes too.'
+    );
+    expect(comment).toContain('its branch was left as it was, and nothing was translated');
+    // Only the lecture is a `-f` argument: the state file is not.
+    expect(comment).toContain('`translate forward -f <file>` (here: `aiyagari.md`)');
+    expect(comment).toContain('carry the changes in by hand instead');
+    expect(comment).not.toContain(RESYNC_COMMAND);
+  });
+
+  it('names no lecture when only other files overlap', () => {
+    const comment = resyncNotRebuiltComment({
+      mergedPrNumber: 31,
+      overlapping: ['lectures/_toc.yml'],
+      docsFolder: 'lectures/',
+    });
     expect(comment).not.toContain('(here:');
   });
 });

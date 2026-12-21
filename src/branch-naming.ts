@@ -88,3 +88,8 @@ export function isOwnTranslationPull(
   if (headRepo.toLowerCase() !== repoFullName.toLowerCase()) return false;
   return baseBranch === undefined || pull.base?.ref === baseBranch;
 }
+
+/** True when `ref` is a branch `translate forward --github` created (`resync/{stem}`). */
+export function isResyncBranch(ref: string): boolean {
+  return ref.startsWith(RESYNC_BRANCH_PREFIX) && ref.length > RESYNC_BRANCH_PREFIX.length;
+}
