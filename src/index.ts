@@ -23,10 +23,11 @@ import {
   SourcePrInfo,
   parseTranslationSyncMetadata,
   TranslationSyncMetadata,
+  validateSyncMetadata,
 } from './pr-creator.js';
 import { RebaseCache } from './types.js';
 import { BibliographySources, BibFile, parseBibtexBibfiles } from './bibliography.js';
-import { isTranslationBranch } from './branch-naming.js';
+import { isOwnTranslationPull, isTranslationBranch, PullHeadRef } from './branch-naming.js';
 import { FAILURE_ISSUE_LABEL } from './contracts.js';
 import { refreshStaleBranch } from './rebase-siblings.js';
 import { writeRebasedBranch } from './git-commit.js';
@@ -64,13 +65,14 @@ import {
   failureIssueTitle,
   FailureIssueInput,
   FailedRead,
+  invalidMetadataComment,
   rebaseFailureComment,
   UnreadState,
 } from './recovery-advice.js';
 import { runReview } from './action/review.js';
 import { coreLogger } from './action/core-logger.js';
 import { getBuiltInGlossaryDir } from './runtime-paths.js';
-import { formatUsage } from './models.js';
+import { formatUsage, isRecognizedModel } from './models.js';
 
 /**
  * Main entry point for the GitHub Action
@@ -172,11 +174,40 @@ async function runRebase(): Promise<void> {
 
   // Filter to translation PRs this tool created — both the Action's sync branches
   // and the CLI's `resync/*` branches. Matching only the former left resync waves
-  // permanently unrebased (issue #115).
-  const siblingPRs = openPRs.filter(
-    (pr: { head: { ref: string }; number: number }) =>
-      isTranslationBranch(pr.head.ref) && pr.number !== mergedPrNumber
+  // permanently unrebased (issue #115). A branch name is not enough: only a PR whose
+  // head branch is in this repository, and that targets its default branch, is acted
+  // on, since anyone can open a PR from a fork with a translation-like branch name
+  // and a metadata block of their choosing (see `isOwnTranslationPull`).
+  const repoFullName = `${owner}/${repo}`;
+  const defaultBranch: string =
+    payload.repository?.default_branch ??
+    (await octokit.rest.repos.get({ owner, repo })).data.default_branch;
+  const translationNamed = openPRs.filter(
+    (pr: PullHeadRef & { number: number }) =>
+      isTranslationBranch(pr.head?.ref ?? '') && pr.number !== mergedPrNumber
   );
+  const siblingPRs = translationNamed.filter((pr: PullHeadRef) =>
+    isOwnTranslationPull(pr, repoFullName, defaultBranch)
+  );
+  const ignoredPRs = translationNamed.filter(
+    (pr: PullHeadRef) => !isOwnTranslationPull(pr, repoFullName, defaultBranch)
+  );
+  if (ignoredPRs.length > 0) {
+    const why = (pr: PullHeadRef) => {
+      const headRepo = pr.head?.repo?.full_name;
+      if (!headRepo) return 'head in a deleted repository';
+      if (headRepo.toLowerCase() !== repoFullName.toLowerCase()) return `head in ${headRepo}`;
+      return `targets ${pr.base?.ref ?? 'no branch'}, not ${defaultBranch}`;
+    };
+    core.warning(
+      `Ignoring ${ignoredPRs.length} open PR(s) on a translation branch name that are not ` +
+        `${repoFullName}'s own translation PRs: ` +
+        ignoredPRs
+          .map((pr: PullHeadRef & { number: number }) => `#${pr.number} (${why(pr)})`)
+          .join(', ') +
+        `. Rebase acts only on PRs from branches in this repository that target ${defaultBranch}.`
+    );
+  }
 
   if (siblingPRs.length === 0) {
     core.info('No other open translation PRs found. Nothing to rebase.');
@@ -204,6 +235,38 @@ async function runRebase(): Promise<void> {
           `PR #${pr.number}: No translation-sync metadata found — skipping (pre-metadata PR).`
         );
         skippedCount++;
+        continue;
+      }
+
+      // Nothing in the block is used, not even its paths for the overlap check,
+      // until it passes: a model, a source or a path the action would never write
+      // fails this PR's rebase before any fetch, model call or commit.
+      const problems = validateSyncMetadata(metadata, inputs.docsFolder);
+      if (problems.length === 0 && !isRecognizedModel(metadata.claudeModel)) {
+        // As sync and `translate forward` do: a newer model is used, with a warning.
+        core.warning(
+          `PR #${pr.number}: unrecognised Claude model '${metadata.claudeModel}' in its metadata; ` +
+            "it is used, as the PR's writer used it, but check it is correct."
+        );
+      }
+      if (problems.length > 0) {
+        // The failure comment below builds its advice from the metadata, so this
+        // PR gets one of its own.
+        metadata = undefined;
+        core.error(
+          `PR #${pr.number}: its translation-sync metadata fails validation — ${problems.join('; ')}`
+        );
+        errorCount++;
+        try {
+          await octokit.rest.issues.createComment({
+            owner,
+            repo,
+            issue_number: pr.number,
+            body: invalidMetadataComment(mergedPrNumber, problems),
+          });
+        } catch {
+          core.warning(`Could not post invalid-metadata comment on PR #${pr.number}`);
+        }
         continue;
       }
 

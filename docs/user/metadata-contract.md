@@ -51,7 +51,17 @@ Embedded at the end of every sync and resync PR body:
 | `claudeModel` | string | Model used for the translation |
 | `files[]` | array | Files the PR touches; `type` is one of `markdown`, `renamed`, `removed`, `toc`; renames carry `previousPath`. `path` is repo-relative in canonical single-slash form (`lectures/aiyagari.md` — never `lectures//aiyagari.md`); rebase mode matches these paths byte-for-byte against the merged PR's file list, so a doubled separator silently defeats the overlap check ([#163](https://github.com/QuantEcon/action-translation/issues/163)) |
 
-Internal consumers: rebase mode reconstructs pipeline inputs from it, and review mode uses it to review resync PRs (which have no source PR reference). External consumers group sync PRs by `sourcePR`/`sourceRepo` and language.
+Internal consumers: rebase mode reconstructs pipeline inputs from it, and review mode uses it to review resync PRs (which have no source PR reference).
+
+Rebase mode acts only on PRs whose head branch is in the edition itself and that target its default branch, and checks the block before it fetches, translates or commits anything from it. It refuses a block:
+
+- whose `sourceRepo` is not `owner/repo`, or `sourcePR` is not a whole number, or `mode` is neither `sync` nor `resync`;
+- whose `sourceCommitSha`, or a non-empty `targetBaseSha`, is not a full 40-character SHA, except that a resync block's `sourceCommitSha` may be `unknown`, which `translate forward` records for a source file with no git history;
+- whose `sourceLanguage` is not a language code, or `targetLanguage` has no language configuration;
+- whose `claudeModel` is not a Claude model ID (one the engine does not list is used, with a warning, as sync and `translate forward` use it);
+- whose `files` is empty, or names a type outside the list above, a `toc` entry that is not a `_toc.yml`, or a `path` or `previousPath` that is not canonical, lies under `.github/`, or is outside `docs-folder` and `.translate/state/`.
+
+The blocks the action and `translate forward` write pass, given a Claude model ID. External consumers group sync PRs by `sourcePR`/`sourceRepo` and language.
 
 ## `translation-review-verdict`
 

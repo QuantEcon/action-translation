@@ -46,3 +46,45 @@ export function isTranslationBranch(ref: string): boolean {
     (prefix) => ref.startsWith(prefix) && ref.length > prefix.length
   );
 }
+
+/** The fields of a listed pull request that `isOwnTranslationPull` reads. */
+export interface PullHeadRef {
+  head?: {
+    ref?: string | null;
+    repo?: { full_name?: string | null } | null;
+  } | null;
+  base?: { ref?: string | null } | null;
+}
+
+/**
+ * True when `pull` is a translation PR whose head branch lives in `repoFullName`
+ * (`owner/repo`), the repository the PR was opened in, and, when `baseBranch` is
+ * given, that targets it.
+ *
+ * A branch name alone proves nothing about who wrote the PR: on a public edition
+ * anyone can open a PR from a fork whose branch is called `translation-sync-…` or
+ * `resync/…`, with a metadata block of their choosing in its body. A branch in the
+ * edition itself can only be pushed by an account with write access, so a PR on one
+ * is far narrower ground; it is not proof, since a member of the organisation can
+ * open a PR from a branch that already exists. Rebase mode acts only on these PRs,
+ * and only on those that target the default branch, as every translation PR does:
+ * GitHub refuses a second open PR with the same head and base, so no one can put a
+ * body of their own on an open translation PR's branch that way. Sync's premise check
+ * counts only these as carrying a lecture. A head whose repository was deleted
+ * (`repo: null`) is not ours either.
+ *
+ * GitHub treats owner and repository names case-insensitively, so they are compared
+ * that way.
+ */
+export function isOwnTranslationPull(
+  pull: PullHeadRef,
+  repoFullName: string,
+  baseBranch?: string
+): boolean {
+  const ref = pull.head?.ref;
+  const headRepo = pull.head?.repo?.full_name;
+  if (typeof ref !== 'string' || !isTranslationBranch(ref)) return false;
+  if (typeof headRepo !== 'string' || headRepo === '') return false;
+  if (headRepo.toLowerCase() !== repoFullName.toLowerCase()) return false;
+  return baseBranch === undefined || pull.base?.ref === baseBranch;
+}

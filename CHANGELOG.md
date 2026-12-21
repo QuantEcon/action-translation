@@ -10,6 +10,12 @@ are collected here at each release.
 
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-21
+
+### Security
+
+- **Rebase mode acts only on translation PRs from the edition's own branches, and checks each PR's metadata before using it** ([GHSA-hvmg-wf73-37fx](https://github.com/QuantEcon/action-translation/security/advisories/GHSA-hvmg-wf73-37fx)). It chose the open PRs to rebase by branch name alone, then fetched, translated and committed what each PR's `translation-sync-metadata` block named. On a public edition, a PR opened from a fork with a translation-like branch name could make every merge of a translation PR run translations of content and on a model the PR chose, with the edition's Anthropic key, and, by copying an open translation PR's branch name, have that PR's branch rewritten from the fork's content. Rebase now acts only on PRs whose head branch is in the edition and that target its default branch, and a run that meets any other warns, naming it. A block that names a source that is not `owner/repo`, a commit that is not a full SHA, an unsupported target language, something that is not a Claude model ID, or a path outside `docs-folder` and `.translate/state/` fails that PR's rebase with a comment listing the problems, before any fetch, model call or commit. A Claude model the engine does not list is used with a warning, as sync uses it. Sync's premise check counts only the edition's own PRs as carrying a lecture, so a fork's PR can no longer stop it from holding a lecture back. Every edition on `@v0` gets the fix when `v0` moves.
+
 ## [0.34.0] - 2026-11-26
 
 ### Added

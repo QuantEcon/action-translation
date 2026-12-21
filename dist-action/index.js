@@ -55338,6 +55338,17 @@ var TRANSLATION_BRANCH_PREFIXES = [SYNC_BRANCH_PREFIX, RESYNC_BRANCH_PREFIX];
 function isTranslationBranch(ref) {
   return TRANSLATION_BRANCH_PREFIXES.some((prefix) => ref.startsWith(prefix) && ref.length > prefix.length);
 }
+function isOwnTranslationPull(pull, repoFullName, baseBranch) {
+  const ref = pull.head?.ref;
+  const headRepo = pull.head?.repo?.full_name;
+  if (typeof ref !== "string" || !isTranslationBranch(ref))
+    return false;
+  if (typeof headRepo !== "string" || headRepo === "")
+    return false;
+  if (headRepo.toLowerCase() !== repoFullName.toLowerCase())
+    return false;
+  return baseBranch === void 0 || pull.base?.ref === baseBranch;
+}
 
 // dist/sync-scope.js
 function docsRelativePath(filename, docsFolder) {
@@ -56341,6 +56352,89 @@ function parseTranslationSyncMetadata(prBody) {
     return void 0;
   }
 }
+var SYNC_METADATA_FILE_TYPES = /* @__PURE__ */ new Set([
+  "markdown",
+  "renamed",
+  "removed",
+  "toc"
+]);
+var STATE_FOLDER = ".translate/state/";
+var FULL_SHA = /^[0-9a-f]{40}$/i;
+var REPO_FULL_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
+var LANGUAGE_CODE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
+var CLAUDE_MODEL_ID = /^claude-[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
+var UNKNOWN_SOURCE_SHA = "unknown";
+function metadataPathProblems(field, path9, docsFolder) {
+  if (typeof path9 !== "string" || path9 === "")
+    return [`${field} is not a non-empty string`];
+  if (/[\u0000-\u001f\u007f\\]/.test(path9)) {
+    return [`${field} ${JSON.stringify(path9)} contains a control character or a backslash`];
+  }
+  if (path9.startsWith("/"))
+    return [`${field} ${JSON.stringify(path9)} is absolute`];
+  if (path9.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return [`${field} ${JSON.stringify(path9)} is not in canonical form`];
+  }
+  if (path9.toLowerCase().startsWith(".github/")) {
+    return [`${field} ${JSON.stringify(path9)} is under .github/`];
+  }
+  if (docsFolder !== "" && !path9.startsWith(docsFolder) && !path9.startsWith(STATE_FOLDER)) {
+    return [
+      `${field} ${JSON.stringify(path9)} is outside the docs folder (${docsFolder}) and ${STATE_FOLDER}`
+    ];
+  }
+  return [];
+}
+function validateSyncMetadata(metadata, docsFolder) {
+  const problems = [];
+  const sourceRepoName = metadata.sourceRepo.split("/")[1];
+  if (!REPO_FULL_NAME.test(metadata.sourceRepo) || sourceRepoName === "." || sourceRepoName === "..") {
+    problems.push(`sourceRepo ${JSON.stringify(metadata.sourceRepo)} is not owner/repo`);
+  }
+  if (!Number.isInteger(metadata.sourcePR) || metadata.sourcePR < 0) {
+    problems.push(`sourcePR ${JSON.stringify(metadata.sourcePR)} is not a whole number`);
+  }
+  if (metadata.mode !== void 0 && metadata.mode !== "sync" && metadata.mode !== "resync") {
+    problems.push(`mode ${JSON.stringify(metadata.mode)} is not "sync" or "resync"`);
+  }
+  const unknownResyncSource = metadata.mode === "resync" && metadata.sourceCommitSha === UNKNOWN_SOURCE_SHA;
+  if (!FULL_SHA.test(metadata.sourceCommitSha) && !unknownResyncSource) {
+    problems.push(`sourceCommitSha ${JSON.stringify(metadata.sourceCommitSha)} is not a full commit SHA`);
+  }
+  if (metadata.targetBaseSha !== "" && !(typeof metadata.targetBaseSha === "string" && FULL_SHA.test(metadata.targetBaseSha))) {
+    problems.push(`targetBaseSha ${JSON.stringify(metadata.targetBaseSha)} is not a full commit SHA`);
+  }
+  if (!LANGUAGE_CODE.test(metadata.sourceLanguage)) {
+    problems.push(`sourceLanguage ${JSON.stringify(metadata.sourceLanguage)} is not a language code`);
+  }
+  if (!getSupportedLanguages().includes(metadata.targetLanguage.toLowerCase())) {
+    problems.push(`targetLanguage ${JSON.stringify(metadata.targetLanguage)} is not a supported language`);
+  }
+  if (!CLAUDE_MODEL_ID.test(metadata.claudeModel)) {
+    problems.push(`claudeModel ${JSON.stringify(metadata.claudeModel)} is not a Claude model ID`);
+  }
+  if (metadata.files.length === 0) {
+    problems.push("files is empty");
+  }
+  metadata.files.forEach((entry, index) => {
+    const at = `files[${index}]`;
+    if (entry === null || typeof entry !== "object") {
+      problems.push(`${at} is not an object`);
+      return;
+    }
+    problems.push(...metadataPathProblems(`${at}.path`, entry.path, docsFolder));
+    if (entry.type !== void 0 && !SYNC_METADATA_FILE_TYPES.has(entry.type)) {
+      problems.push(`${at}.type ${JSON.stringify(entry.type)} is not one of the contract's types`);
+    }
+    if (entry.type === "toc" && typeof entry.path === "string" && entry.path.split("/").pop() !== "_toc.yml") {
+      problems.push(`${at} is a toc entry for ${JSON.stringify(entry.path)}, not a _toc.yml`);
+    }
+    if (entry.previousPath !== void 0) {
+      problems.push(...metadataPathProblems(`${at}.previousPath`, entry.previousPath, docsFolder));
+    }
+  });
+  return problems;
+}
 
 // dist/rebase-siblings.js
 var BENIGN_422 = /no new commits|not behind|already up to date/i;
@@ -56442,11 +56536,11 @@ function judgePremise(oldEnglish, newEnglish, englishAtState) {
     return "carried";
   return "mismatch";
 }
-function findCarryingPulls(pulls, paths, sourcePr) {
+function findCarryingPulls(pulls, paths, sourcePr, edition) {
   const wanted = new Set(paths);
   const numbers = [];
   for (const pull of pulls) {
-    if (!isTranslationBranch(pull.head?.ref ?? ""))
+    if (!isOwnTranslationPull(pull, edition))
       continue;
     const metadata = parseTranslationSyncMetadata(pull.body ?? "");
     if (!metadata)
@@ -56644,10 +56738,7 @@ async function checkSyncPremise(input, reader, logger) {
       const sourceRepo = `${input.source.owner}/${input.source.repo}`;
       for (const entry of behind) {
         const { file, previousPath } = entry.mismatch;
-        const numbers = findCarryingPulls(pulls, previousPath ? [file, previousPath] : [file], {
-          repo: sourceRepo,
-          number: input.prNumber
-        });
+        const numbers = findCarryingPulls(pulls, previousPath ? [file, previousPath] : [file], { repo: sourceRepo, number: input.prNumber }, edition);
         if (numbers.length > 0) {
           entry.mismatch = {
             ...entry.mismatch,
@@ -56861,6 +56952,20 @@ function rebaseFailureComment(input) {
     lines.push("", `This PR syncs ${sourcePr}. A \`${RESYNC_COMMAND}\` on that PR rebuilds every file it changed from its merge-time snapshot, so use it only when none of those files has changed on the source's default branch since the PR merged (${STALE_SNAPSHOT_ISSUE}).`);
   }
   return lines.join("\n");
+}
+var MAX_LISTED_PROBLEMS = 20;
+var MAX_PROBLEM_LENGTH = 300;
+function invalidMetadataComment(mergedPrNumber, problems) {
+  const shown = problems.slice(0, MAX_LISTED_PROBLEMS).map((problem) => problem.length > MAX_PROBLEM_LENGTH ? `${problem.slice(0, MAX_PROBLEM_LENGTH)}\u2026` : problem);
+  const more = problems.length > shown.length ? [`- \u2026and ${problems.length - shown.length} more`] : [];
+  return [
+    `\u26A0\uFE0F **Not rebased** after #${mergedPrNumber} was merged: this PR's \`translation-sync-metadata\` block fails validation, so rebase mode did not act on it, and the PR's branch is as it was.`,
+    "",
+    ...shown.map((problem) => `- ${problem}`),
+    ...more,
+    "",
+    "If the block was edited by hand, restore it; otherwise regenerate the PR."
+  ].join("\n");
 }
 
 // dist/action/review.js
@@ -58864,7 +58969,22 @@ async function runRebase() {
     state: "open",
     per_page: 100
   });
-  const siblingPRs = openPRs.filter((pr) => isTranslationBranch(pr.head.ref) && pr.number !== mergedPrNumber);
+  const repoFullName = `${owner}/${repo}`;
+  const defaultBranch = payload.repository?.default_branch ?? (await octokit.rest.repos.get({ owner, repo })).data.default_branch;
+  const translationNamed = openPRs.filter((pr) => isTranslationBranch(pr.head?.ref ?? "") && pr.number !== mergedPrNumber);
+  const siblingPRs = translationNamed.filter((pr) => isOwnTranslationPull(pr, repoFullName, defaultBranch));
+  const ignoredPRs = translationNamed.filter((pr) => !isOwnTranslationPull(pr, repoFullName, defaultBranch));
+  if (ignoredPRs.length > 0) {
+    const why = (pr) => {
+      const headRepo = pr.head?.repo?.full_name;
+      if (!headRepo)
+        return "head in a deleted repository";
+      if (headRepo.toLowerCase() !== repoFullName.toLowerCase())
+        return `head in ${headRepo}`;
+      return `targets ${pr.base?.ref ?? "no branch"}, not ${defaultBranch}`;
+    };
+    core9.warning(`Ignoring ${ignoredPRs.length} open PR(s) on a translation branch name that are not ${repoFullName}'s own translation PRs: ` + ignoredPRs.map((pr) => `#${pr.number} (${why(pr)})`).join(", ") + `. Rebase acts only on PRs from branches in this repository that target ${defaultBranch}.`);
+  }
   if (siblingPRs.length === 0) {
     core9.info("No other open translation PRs found. Nothing to rebase.");
     return;
@@ -58883,6 +59003,26 @@ async function runRebase() {
       if (!metadata) {
         core9.info(`PR #${pr.number}: No translation-sync metadata found \u2014 skipping (pre-metadata PR).`);
         skippedCount++;
+        continue;
+      }
+      const problems = validateSyncMetadata(metadata, inputs.docsFolder);
+      if (problems.length === 0 && !isRecognizedModel(metadata.claudeModel)) {
+        core9.warning(`PR #${pr.number}: unrecognised Claude model '${metadata.claudeModel}' in its metadata; it is used, as the PR's writer used it, but check it is correct.`);
+      }
+      if (problems.length > 0) {
+        metadata = void 0;
+        core9.error(`PR #${pr.number}: its translation-sync metadata fails validation \u2014 ${problems.join("; ")}`);
+        errorCount++;
+        try {
+          await octokit.rest.issues.createComment({
+            owner,
+            repo,
+            issue_number: pr.number,
+            body: invalidMetadataComment(mergedPrNumber, problems)
+          });
+        } catch {
+          core9.warning(`Could not post invalid-metadata comment on PR #${pr.number}`);
+        }
         continue;
       }
       const prFilePaths = metadata.files.map((f) => f.path);

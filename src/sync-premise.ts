@@ -56,7 +56,7 @@
  */
 
 import * as yaml from 'js-yaml';
-import { isTranslationBranch } from './branch-naming.js';
+import { isOwnTranslationPull } from './branch-naming.js';
 import { parseTranslationSyncMetadata } from './pr-creator.js';
 import type { UnreadState } from './recovery-advice.js';
 import type { FileToSync, Logger } from './sync-orchestrator.js';
@@ -187,7 +187,7 @@ export type PremiseMismatch = HeldBackLecture | StillOpenLecture;
 /** An open PR in the edition, as `pulls.list` returns it. */
 export interface OpenPull {
   number: number;
-  head: { ref: string };
+  head: { ref: string; repo?: { full_name?: string | null } | null };
   body?: string | null;
 }
 
@@ -197,17 +197,21 @@ export interface OpenPull {
  * `paths` as a lecture it writes (a changed or renamed file, under either
  * name of a rename). A PR for this same source PR is left out: it carries
  * this change, not the English it starts from. PRs without metadata, such as
- * hand-staged seed PRs, are not recognised.
+ * hand-staged seed PRs, are not recognised, and neither is a PR whose head branch
+ * is not in `edition` (`owner/repo`): anyone can open one from a fork with a
+ * translation-like branch name and a block of their choosing, and counting it
+ * would sync a lecture this check exists to hold back.
  */
 export function findCarryingPulls(
   pulls: OpenPull[],
   paths: string[],
-  sourcePr: { repo: string; number: number }
+  sourcePr: { repo: string; number: number },
+  edition: string
 ): number[] {
   const wanted = new Set(paths);
   const numbers: number[] = [];
   for (const pull of pulls) {
-    if (!isTranslationBranch(pull.head?.ref ?? '')) continue;
+    if (!isOwnTranslationPull(pull, edition)) continue;
     const metadata = parseTranslationSyncMetadata(pull.body ?? '');
     if (!metadata) continue;
     if (metadata.sourceRepo === sourcePr.repo && metadata.sourcePR === sourcePr.number) continue;
@@ -620,10 +624,12 @@ export async function checkSyncPremise(
       const sourceRepo = `${input.source.owner}/${input.source.repo}`;
       for (const entry of behind) {
         const { file, previousPath } = entry.mismatch;
-        const numbers = findCarryingPulls(pulls, previousPath ? [file, previousPath] : [file], {
-          repo: sourceRepo,
-          number: input.prNumber,
-        });
+        const numbers = findCarryingPulls(
+          pulls,
+          previousPath ? [file, previousPath] : [file],
+          { repo: sourceRepo, number: input.prNumber },
+          edition
+        );
         if (numbers.length > 0) {
           entry.mismatch = {
             ...entry.mismatch,

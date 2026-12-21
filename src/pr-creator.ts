@@ -15,6 +15,7 @@
 import { TranslatedFile } from './types.js';
 import { Logger } from './sync-orchestrator.js';
 import { SYNC_BRANCH_PREFIX } from './branch-naming.js';
+import { getSupportedLanguages } from './language-config.js';
 import { ScopeSkip, formatScopeNotice } from './sync-scope.js';
 import { LectureSetReport, formatLectureSetNotice } from './sync-lecture-set.js';
 
@@ -688,4 +689,146 @@ export function parseTranslationSyncMetadata(prBody: string): TranslationSyncMet
   } catch {
     return undefined;
   }
+}
+
+/** The file types `files[].type` may name (docs/user/metadata-contract.md). */
+const SYNC_METADATA_FILE_TYPES: ReadonlySet<string> = new Set([
+  'markdown',
+  'renamed',
+  'removed',
+  'toc',
+]);
+
+/** Where the per-lecture state files live, which a PR may carry beside its lectures. */
+const STATE_FOLDER = '.translate/state/';
+
+const FULL_SHA = /^[0-9a-f]{40}$/i;
+const REPO_FULL_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
+const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
+/**
+ * The form of a Claude model ID. Sync and `translate forward` only warn on a
+ * model `VALID_MODEL_PATTERNS` does not list, so a block may carry a newer one;
+ * rebase warns too (`isRecognizedModel`), and refuses only what is not an ID.
+ */
+const CLAUDE_MODEL_ID = /^claude-[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
+/**
+ * What `translate forward` records as the source commit when the source file
+ * has no git history (`forward.ts`); a resync block may carry it.
+ */
+const UNKNOWN_SOURCE_SHA = 'unknown';
+
+/**
+ * The problems with one metadata path, or none: the canonical repo-relative form
+ * the contract promises (no leading `/`, no backslash, no empty, `.` or `..`
+ * segment, no control character), inside `docsFolder` or the state folder, and
+ * never under `.github/`.
+ */
+function metadataPathProblems(field: string, path: unknown, docsFolder: string): string[] {
+  if (typeof path !== 'string' || path === '') return [`${field} is not a non-empty string`];
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f\\]/.test(path)) {
+    return [`${field} ${JSON.stringify(path)} contains a control character or a backslash`];
+  }
+  if (path.startsWith('/')) return [`${field} ${JSON.stringify(path)} is absolute`];
+  if (path.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    return [`${field} ${JSON.stringify(path)} is not in canonical form`];
+  }
+  if (path.toLowerCase().startsWith('.github/')) {
+    return [`${field} ${JSON.stringify(path)} is under .github/`];
+  }
+  if (docsFolder !== '' && !path.startsWith(docsFolder) && !path.startsWith(STATE_FOLDER)) {
+    return [
+      `${field} ${JSON.stringify(path)} is outside the docs folder (${docsFolder}) and ${STATE_FOLDER}`,
+    ];
+  }
+  return [];
+}
+
+/**
+ * Check a parsed `translation-sync-metadata` block before rebase mode acts on
+ * it, and return every problem found (empty when it may be used).
+ *
+ * The block comes from a PR body, which whoever opened the PR wrote. Rebase
+ * acts only on PRs whose head branch is in the edition itself and that target
+ * its default branch (see `isOwnTranslationPull`); this is the second check, so
+ * that a block naming a path outside the lectures, a malformed commit or source,
+ * or something that is not a model ID never reaches a fetch, a model call or a
+ * commit. The blocks the writers produce (sync's `createTranslationPR`, the
+ * CLI's `buildForwardSyncMetadata`) pass, given a Claude model ID.
+ *
+ * @param docsFolder - The rebase run's normalised docs folder (`lectures/`,
+ *   or `''` for an edition whose lectures sit at the root).
+ */
+export function validateSyncMetadata(
+  metadata: TranslationSyncMetadata,
+  docsFolder: string
+): string[] {
+  const problems: string[] = [];
+  const sourceRepoName = metadata.sourceRepo.split('/')[1];
+  if (
+    !REPO_FULL_NAME.test(metadata.sourceRepo) ||
+    sourceRepoName === '.' ||
+    sourceRepoName === '..'
+  ) {
+    problems.push(`sourceRepo ${JSON.stringify(metadata.sourceRepo)} is not owner/repo`);
+  }
+  if (!Number.isInteger(metadata.sourcePR) || metadata.sourcePR < 0) {
+    problems.push(`sourcePR ${JSON.stringify(metadata.sourcePR)} is not a whole number`);
+  }
+  if (metadata.mode !== undefined && metadata.mode !== 'sync' && metadata.mode !== 'resync') {
+    problems.push(`mode ${JSON.stringify(metadata.mode)} is not "sync" or "resync"`);
+  }
+  const unknownResyncSource =
+    metadata.mode === 'resync' && metadata.sourceCommitSha === UNKNOWN_SOURCE_SHA;
+  if (!FULL_SHA.test(metadata.sourceCommitSha) && !unknownResyncSource) {
+    problems.push(
+      `sourceCommitSha ${JSON.stringify(metadata.sourceCommitSha)} is not a full commit SHA`
+    );
+  }
+  if (
+    metadata.targetBaseSha !== '' &&
+    !(typeof metadata.targetBaseSha === 'string' && FULL_SHA.test(metadata.targetBaseSha))
+  ) {
+    problems.push(
+      `targetBaseSha ${JSON.stringify(metadata.targetBaseSha)} is not a full commit SHA`
+    );
+  }
+  if (!LANGUAGE_CODE.test(metadata.sourceLanguage)) {
+    problems.push(
+      `sourceLanguage ${JSON.stringify(metadata.sourceLanguage)} is not a language code`
+    );
+  }
+  if (!getSupportedLanguages().includes(metadata.targetLanguage.toLowerCase())) {
+    problems.push(
+      `targetLanguage ${JSON.stringify(metadata.targetLanguage)} is not a supported language`
+    );
+  }
+  if (!CLAUDE_MODEL_ID.test(metadata.claudeModel)) {
+    problems.push(`claudeModel ${JSON.stringify(metadata.claudeModel)} is not a Claude model ID`);
+  }
+  if (metadata.files.length === 0) {
+    problems.push('files is empty');
+  }
+  metadata.files.forEach((entry, index) => {
+    const at = `files[${index}]`;
+    if (entry === null || typeof entry !== 'object') {
+      problems.push(`${at} is not an object`);
+      return;
+    }
+    problems.push(...metadataPathProblems(`${at}.path`, entry.path, docsFolder));
+    if (entry.type !== undefined && !SYNC_METADATA_FILE_TYPES.has(entry.type as string)) {
+      problems.push(`${at}.type ${JSON.stringify(entry.type)} is not one of the contract's types`);
+    }
+    if (
+      entry.type === 'toc' &&
+      typeof entry.path === 'string' &&
+      entry.path.split('/').pop() !== '_toc.yml'
+    ) {
+      problems.push(`${at} is a toc entry for ${JSON.stringify(entry.path)}, not a _toc.yml`);
+    }
+    if (entry.previousPath !== undefined) {
+      problems.push(...metadataPathProblems(`${at}.previousPath`, entry.previousPath, docsFolder));
+    }
+  });
+  return problems;
 }

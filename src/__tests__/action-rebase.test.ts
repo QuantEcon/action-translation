@@ -54,9 +54,11 @@ const MERGED_PR = 31;
 const SIBLING_PR = 32;
 const SIBLING_BRANCH = 'translation-sync-2026-11-01T00-00-00-pr-12';
 /** The source commit the sibling translates. */
-const SOURCE_SHA = 'feed0000';
+const SOURCE_SHA = 'feed000000000000000000000000000000000000';
 /** The edition's `main` when the sibling was opened: its rebase-cache baseline. */
-const OLD_BASE = 'old0000';
+const OLD_BASE = '01d0000000000000000000000000000000000000';
+/** `OLD_BASE` as messages print it. */
+const OLD_BASE_SHORT = OLD_BASE.slice(0, 7);
 /** The edition's `main` now, as the fake reports it, and the tree it points at. */
 const BASE = 'base000';
 const BASE_TREE = `tree-of-${BASE}`;
@@ -103,7 +105,14 @@ const SIBLING_BODY = bodyFor(METADATA);
 
 interface Scenario {
   mergedPrFiles: Array<{ filename: string; status: string }>;
-  openPulls: Array<{ number: number; head: { ref: string; sha: string }; body: string }>;
+  openPulls: Array<{
+    number: number;
+    /** `repo` left out is a branch in the edition itself; set it for a fork, or null. */
+    head: { ref: string; sha: string; repo?: { full_name: string } | null };
+    /** Left out, the PR targets `main`. */
+    base?: { ref: string };
+    body: string;
+  }>;
   /** As `target`, without the plain-path and array forms. */
   source: Record<string, string | { status: number }>;
   /** A path absent here answers 404; `{ status }` fails the read with that status. */
@@ -581,7 +590,7 @@ describe('rebase mode, a lecture main does not have (#389, #351)', () => {
     expect(log.comments).toHaveLength(1);
     const { body } = log.comments[0];
     expect(body).toContain(
-      `lectures/x.md: Error: lectures/x.md was on main when this PR opened (${OLD_BASE}) and ` +
+      `lectures/x.md: Error: lectures/x.md was on main when this PR opened (${OLD_BASE_SHORT}) and ` +
         `is not there now (${BASE}): a PR merged since deleted it, so this PR's change to it ` +
         'was not carried'
     );
@@ -626,7 +635,7 @@ describe('rebase mode, a lecture main does not have (#389, #351)', () => {
     expect(log.refUpdates).toEqual([]);
     const { body } = log.comments[0];
     expect(body).toContain(
-      `lectures/x-new.md: Error: lectures/x.md was on main when this PR opened (${OLD_BASE})`
+      `lectures/x-new.md: Error: lectures/x.md was on main when this PR opened (${OLD_BASE_SHORT})`
     );
     expect(body).toContain(
       '`lectures/x.md` (`lectures/x-new.md` in this PR) is no longer on `main`'
@@ -832,7 +841,7 @@ describe('rebase mode, a lecture main does not have (#389, #351)', () => {
     const { body } = log.comments[0];
     expect(body).toContain(`⚠️ **Automatic rebase failed** after #${MERGED_PR} was merged.`);
     expect(body).toContain(
-      `lectures/x.md: Error: lectures/x.md was not on main when this PR opened (${OLD_BASE}) ` +
+      `lectures/x.md: Error: lectures/x.md was not on main when this PR opened (${OLD_BASE_SHORT}) ` +
         `and is there now (${BASE}): a PR merged since added it, and this PR's source change ` +
         'adds it too, so neither translation was replaced'
     );
@@ -1034,14 +1043,14 @@ describe('rebase mode, a lecture main does not have (#389, #351)', () => {
     expect(log.trees).toEqual([]);
     expect(log.refUpdates).toEqual([]);
     expect(log.comments[0].body).toContain(
-      `lectures/x.md: Error: Could not read lectures/x.md at this PR's baseline ${OLD_BASE} ` +
+      `lectures/x.md: Error: Could not read lectures/x.md at this PR's baseline ${OLD_BASE_SHORT} ` +
         '(status 502: HTTP 502)'
     );
     expect(log.comments[0].body).not.toContain('Decide which copy wins.');
     // A failed read gets the re-run advice, not regeneration.
     expect(log.comments[0].body).toContain('re-run the failed rebase workflow run');
     expect(log.comments[0].body).toContain(
-      `- \`lectures/x.md\`: lectures/x.md at this PR's baseline ${OLD_BASE} (status 502: HTTP 502)`
+      `- \`lectures/x.md\`: lectures/x.md at this PR's baseline ${OLD_BASE_SHORT} (status 502: HTTP 502)`
     );
     expect(log.comments[0].body).not.toContain('translate forward');
   });
@@ -1201,7 +1210,7 @@ describe("rebase mode, a lecture's state file with keys the engine does not own 
     const entry = log.trees[0].tree.find((e) => e.path === '.translate/state/x.md.yml');
     expect(entry).toBeDefined();
     const content = String(entry!.content);
-    expect(content).toMatch(/^source-sha: feed0000\n/);
+    expect(content).toMatch(new RegExp(`^source-sha: ${SOURCE_SHA}\n`));
     expect(content).toContain('mode: UPDATE\n');
     expect(content.endsWith(SIGN_OFF)).toBe(true);
     // The state file is read once, at the pinned main, as before.
@@ -1256,5 +1265,142 @@ describe("rebase mode, a lecture's state file with keys the engine does not own 
     // Not the advice for a lecture that failed to translate.
     expect(body).not.toContain('translate forward');
     expect(body).not.toContain('translate-resync');
+  });
+});
+
+describe('rebase mode, PRs it does not act on', () => {
+  /** A fork's PR on the sibling's own branch name, whose block names its own source and model. */
+  const forkPull = (number: number, repo: { full_name: string } | null) => ({
+    number,
+    head: { ref: SIBLING_BRANCH, sha: 'fork000', repo },
+    body: bodyFor({
+      ...METADATA,
+      sourceRepo: 'someone/source',
+      claudeModel: 'claude-opus-5-5',
+      files: [{ path: 'lectures/_toc.yml', type: 'toc' }],
+    }),
+  });
+
+  it('ignores PRs from a fork, a deleted repository or aimed at another base: no read, model call, comment or move', () => {
+    const run = runRebase(
+      'not-own',
+      rebaseScenario({
+        openPulls: [
+          forkPull(40, { full_name: 'someone/edition.ml' }),
+          forkPull(41, null),
+          { ...forkPull(42, { full_name: EDITION }), base: { ref: 'dev' } },
+        ],
+      })
+    );
+    const log = checkedLog(run, 0);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.commits).toEqual([]);
+    expect(log.comments).toEqual([]);
+    expect(log.requests.filter((line) => line.includes('/contents/'))).toEqual([]);
+    expect(log.requests.filter((line) => line.includes('someone/'))).toEqual([]);
+    expect(run.stdout).toContain(
+      `Ignoring 3 open PR(s) on a translation branch name that are not ${EDITION}'s own ` +
+        'translation PRs: #40 (head in someone/edition.ml), #41 (head in a deleted repository), ' +
+        '#42 (targets dev, not main). Rebase acts only on PRs from branches in this repository ' +
+        'that target main.'
+    );
+    expect(run.stdout).toContain('No other open translation PRs found. Nothing to rebase.');
+  });
+
+  it("rebases the edition's own PR once when a fork's PR copies its branch name", () => {
+    const run = runRebase(
+      'fork-and-sibling',
+      rebaseScenario({
+        openPulls: [
+          forkPull(40, { full_name: 'someone/edition.ml' }),
+          { number: SIBLING_PR, head: { ref: SIBLING_BRANCH, sha: 'head000' }, body: SIBLING_BODY },
+        ],
+      })
+    );
+    const log = checkedLog(run, 0);
+    expect(log.refUpdates).toHaveLength(1);
+    expect(log.refUpdates[0].ref).toBe(`heads/${SIBLING_BRANCH}`);
+    expect(log.comments.map((comment) => comment.on)).toEqual([`${EDITION}#${SIBLING_PR}`]);
+    expect(log.requests.filter((line) => line.includes('someone/'))).toEqual([]);
+    expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
+  });
+
+  it('fails an own PR whose metadata fails validation, with a comment and no read or move', () => {
+    const run = runRebase(
+      'invalid-metadata',
+      rebaseScenario({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor({
+              ...METADATA,
+              claudeModel: 'gpt-9',
+              files: [...METADATA.files, { path: '.github/workflows/x.yml', type: 'toc' }],
+            }),
+          },
+        ],
+      })
+    );
+    const log = checkedLog(run, 1);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.commits).toEqual([]);
+    expect(log.requests.filter((line) => line.includes('/contents/'))).toEqual([]);
+    expect(log.comments).toHaveLength(1);
+    const { on, body } = log.comments[0];
+    expect(on).toBe(`${EDITION}#${SIBLING_PR}`);
+    expect(body).toContain(`⚠️ **Not rebased** after #${MERGED_PR} was merged`);
+    expect(body).toContain('- claudeModel "gpt-9" is not a Claude model ID');
+    expect(body).toContain('- files[2].path ".github/workflows/x.yml" is under .github/');
+    expect(body).toContain(
+      '- files[2] is a toc entry for ".github/workflows/x.yml", not a _toc.yml'
+    );
+    expect(run.stdout).toContain('Rebase complete: 0 rebased, 0 skipped, 1 errors.');
+  });
+
+  it('checks the metadata of a PR that does not overlap the merged one, before the overlap', () => {
+    const run = runRebase(
+      'invalid-no-overlap',
+      rebaseScenario({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor({
+              ...METADATA,
+              sourceCommitSha: 'main',
+              files: [{ path: 'lectures/elsewhere.md', type: 'markdown' }],
+            }),
+          },
+        ],
+      })
+    );
+    const log = checkedLog(run, 1);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments).toHaveLength(1);
+    expect(log.comments[0].body).toContain('- sourceCommitSha "main" is not a full commit SHA');
+    expect(run.stdout).not.toContain('No file overlap');
+    expect(run.stdout).toContain('Rebase complete: 0 rebased, 0 skipped, 1 errors.');
+  });
+
+  it('rebases an own PR whose block names a Claude model the engine does not list, with a warning', () => {
+    const run = runRebase(
+      'unlisted-model',
+      rebaseScenario({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor({ ...METADATA, claudeModel: 'claude-fable-5-2' }),
+          },
+        ],
+      })
+    );
+    const log = checkedLog(run, 0);
+    expect(log.refUpdates).toHaveLength(1);
+    expect(run.stdout).toContain(
+      `PR #${SIBLING_PR}: unrecognised Claude model 'claude-fable-5-2' in its metadata`
+    );
+    expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
   });
 });

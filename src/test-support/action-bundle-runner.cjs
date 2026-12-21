@@ -41,7 +41,10 @@
  * RUNNER_SOURCE_REPO the source repository. Its scenario adds:
  *
  *   mergedPrFiles  the merged edition PR's files, as `pulls.listFiles` lists them
- *   openPulls      the edition's open PRs, as `pulls.list` lists them
+ *   openPulls      the edition's open PRs, as `pulls.list` lists them; a PR
+ *                  without `head.repo` is served with the edition as its head
+ *                  repository, a branch in the edition itself, and one without
+ *                  `base` as targeting `main`
  *   pullStates     optional { "<number>": state } a PR reads back as; "open"
  *   treeUnchanged  optional: a new tree comes back as its base tree
  *   gitFailures    optional { trees | commits | refs: status } that call answers
@@ -267,7 +270,17 @@ function answerGitHub(request) {
     return json(200, scenario.mergedPrFiles);
   }
   if (method === 'GET' && path === `/repos/${TARGET}/pulls`) {
-    return json(200, scenario.openPulls ?? []);
+    // GitHub names every PR's head repository; a fixture that leaves it out is
+    // a PR from a branch in the edition itself. `head.repo` set (to a fork, or
+    // to null for a deleted one) is served as given.
+    return json(
+      200,
+      (scenario.openPulls ?? []).map((pull) => ({
+        ...pull,
+        head: { repo: { full_name: TARGET }, ...pull.head },
+        base: { ref: 'main', ...pull.base },
+      }))
+    );
   }
   if (method === 'GET' && pull && pull[1] === TARGET) {
     const number = Number(pull[2]);

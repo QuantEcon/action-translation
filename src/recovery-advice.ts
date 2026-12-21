@@ -561,3 +561,33 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
   }
   return lines.join('\n');
 }
+
+/** The most problems an invalid-metadata comment lists, and the longest each may be. */
+const MAX_LISTED_PROBLEMS = 20;
+const MAX_PROBLEM_LENGTH = 300;
+
+/**
+ * The comment rebase mode posts on a PR whose `translation-sync-metadata`
+ * fails `validateSyncMetadata`: the PR is not rebased, its branch is left as
+ * it was, and each problem is listed. Nothing in it is built from the block's
+ * values beyond the problems themselves, which quote them, shortened.
+ */
+export function invalidMetadataComment(mergedPrNumber: number, problems: string[]): string {
+  const shown = problems
+    .slice(0, MAX_LISTED_PROBLEMS)
+    .map((problem) =>
+      problem.length > MAX_PROBLEM_LENGTH ? `${problem.slice(0, MAX_PROBLEM_LENGTH)}…` : problem
+    );
+  const more =
+    problems.length > shown.length ? [`- …and ${problems.length - shown.length} more`] : [];
+  return [
+    `⚠️ **Not rebased** after #${mergedPrNumber} was merged: this PR's ` +
+      '`translation-sync-metadata` block fails validation, so rebase mode did not act on it, ' +
+      "and the PR's branch is as it was.",
+    '',
+    ...shown.map((problem) => `- ${problem}`),
+    ...more,
+    '',
+    'If the block was edited by hand, restore it; otherwise regenerate the PR.',
+  ].join('\n');
+}

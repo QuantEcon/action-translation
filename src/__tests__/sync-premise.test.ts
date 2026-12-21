@@ -113,7 +113,10 @@ function metadataBody(
 function syncPull(number: number, files: unknown[], sourcePR = 1101): OpenPull {
   return {
     number,
-    head: { ref: `translation-sync-2026-11-02T00-00-00-pr-${sourcePR}` },
+    head: {
+      ref: `translation-sync-2026-11-02T00-00-00-pr-${sourcePR}`,
+      repo: { full_name: EDITION_NAME },
+    },
     body: metadataBody(files, sourcePR),
   };
 }
@@ -256,7 +259,7 @@ describe('findCarryingPulls', () => {
       syncPull(311, [{ path: 'lectures/other.md', type: 'markdown' }, { path: 'lectures/a.md' }]),
       syncPull(310, [{ path: 'lectures/other.md', type: 'markdown' }]),
     ];
-    expect(findCarryingPulls(pulls, ['lectures/a.md'], sourcePr)).toEqual([311, 312]);
+    expect(findCarryingPulls(pulls, ['lectures/a.md'], sourcePr, EDITION_NAME)).toEqual([311, 312]);
   });
 
   it('matches either name of a rename, on either side', () => {
@@ -264,19 +267,19 @@ describe('findCarryingPulls', () => {
       syncPull(20, [{ path: 'lectures/b.md', type: 'renamed', previousPath: 'lectures/a.md' }]),
       syncPull(21, [{ path: 'lectures/a.md', type: 'markdown' }]),
     ];
-    expect(findCarryingPulls(pulls, ['lectures/a.md'], sourcePr)).toEqual([20, 21]);
-    expect(findCarryingPulls(pulls, ['lectures/b.md', 'lectures/a.md'], sourcePr)).toEqual([
-      20, 21,
-    ]);
+    expect(findCarryingPulls(pulls, ['lectures/a.md'], sourcePr, EDITION_NAME)).toEqual([20, 21]);
+    expect(
+      findCarryingPulls(pulls, ['lectures/b.md', 'lectures/a.md'], sourcePr, EDITION_NAME)
+    ).toEqual([20, 21]);
   });
 
   it('counts a forward resync PR, on a `resync/` branch', () => {
     const pull: OpenPull = {
       number: 30,
-      head: { ref: 'resync/a' },
+      head: { ref: 'resync/a', repo: { full_name: EDITION_NAME } },
       body: metadataBody([{ path: 'lectures/a.md', type: 'markdown' }], 0),
     };
-    expect(findCarryingPulls([pull], ['lectures/a.md'], sourcePr)).toEqual([30]);
+    expect(findCarryingPulls([pull], ['lectures/a.md'], sourcePr, EDITION_NAME)).toEqual([30]);
   });
 
   it('ignores removals, ToCs, other branches, PRs without metadata and this same source PR', () => {
@@ -288,7 +291,32 @@ describe('findCarryingPulls', () => {
       { number: 44, head: { ref: 'translation-sync-x-pr-1' }, body: null },
       syncPull(45, [{ path: 'lectures/a.md', type: 'markdown' }], PR),
     ];
-    expect(findCarryingPulls(pulls, ['lectures/a.md'], sourcePr)).toEqual([]);
+    expect(findCarryingPulls(pulls, ['lectures/a.md'], sourcePr, EDITION_NAME)).toEqual([]);
+  });
+
+  it('ignores a PR whose head branch is in a fork or a deleted repository', () => {
+    // Anyone can open such a PR on a public edition, with any branch name and
+    // any metadata; counting it would sync a lecture the check holds back.
+    const declaring = syncPull(50, [{ path: 'lectures/a.md', type: 'markdown' }]);
+    const pulls: OpenPull[] = [
+      {
+        ...declaring,
+        number: 50,
+        head: { ...declaring.head, repo: { full_name: 'someone/lecture-python.zh-cn' } },
+      },
+      { ...declaring, number: 51, head: { ...declaring.head, repo: null } },
+      { ...declaring, number: 52, head: { ref: declaring.head.ref } },
+    ];
+    expect(findCarryingPulls(pulls, ['lectures/a.md'], sourcePr, EDITION_NAME)).toEqual([]);
+  });
+
+  it('compares the head repository case-insensitively, as GitHub does', () => {
+    const declaring = syncPull(53, [{ path: 'lectures/a.md', type: 'markdown' }]);
+    const pull: OpenPull = {
+      ...declaring,
+      head: { ...declaring.head, repo: { full_name: 'quantecon/Lecture-Python.zh-CN' } },
+    };
+    expect(findCarryingPulls([pull], ['lectures/a.md'], sourcePr, EDITION_NAME)).toEqual([53]);
   });
 });
 
@@ -476,6 +504,24 @@ describe('checkSyncPremise', () => {
       `compare ${STATE_SHA}...${MERGE}`,
       'list pulls',
     ]);
+  });
+
+  it('holds back a lecture behind a change when only a PR from a fork declares it', async () => {
+    const forked = syncPull(313, [{ path: A, type: 'markdown' }]);
+    const { reader } = fakeReader({
+      source: { [atState(A)]: OLDER },
+      compare: { [`${STATE_SHA}...${MERGE}`]: 'ahead' },
+      pulls: [{ ...forked, head: { ...forked.head, repo: { full_name: 'someone/fork' } } }],
+    });
+    const { logger } = recordingLogger();
+    const result = await checkSyncPremise(
+      input([updated(A)], { [A_STATE]: found(state(STATE_SHA)) }),
+      reader,
+      logger
+    );
+    expect(result.files).toEqual([]);
+    expect(result.stillOpen).toEqual([]);
+    expect(result.heldBack.map((lecture) => lecture.case)).toEqual(['behind']);
   });
 
   it('syncs a lecture behind an open translation PR that carries it, and records the diagnosis', async () => {
