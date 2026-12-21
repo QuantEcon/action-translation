@@ -351,7 +351,8 @@ Log `2026-12-21-v0341-release`.
 v0.34.1. Rebase stops when it cannot read a file the PR carries, where it rebuilt the PR without
 it; reads a renamed lecture's earlier English at its old path (#478, closed); and leaves an
 overlapping `translate forward` PR's branch alone, with a comment (#169 F19, Matt's ruling of
-2026-12-16). Its harness test passed on the zh-cn lane. Log `2026-12-16-rebase-reads`.
+2026-12-16). Its harness test passed on the zh-cn lane. Logs `2026-12-16-rebase-reads` (the
+change) and `2026-12-21-v0341-release` (the rebase, the test and the merge).
 
 *Plan, 2026-12-21*: #257 is re-cut in place to the review's order (Matt's choice over closing it
 for #259). PRs 1 and 2 are done; **PR 3, rebase's premise check (#276's rebase path), leads**.
