@@ -44,7 +44,11 @@ reverted (`34430a2`, `a612481`): they had been taken for items of PR 5, they cha
 during the shadow window, and @mmcky has not ruled on them. They are kept on
 `fix/review-gate-counts-every-finding`.
 
-**Tests.** 3,436 across 92 suites (3,331 at `9ec6a5c`). Every new guard was mutated, and a test
+The one re-review of those fixes found no must-fix or should-fix, only nits: the refusal's reply now
+shows where it cut a long line and never splits a character, a lone carriage return ends the
+command's line too, and the FAQ says that nothing is translated on an open PR.
+
+**Tests.** 3,437 across 92 suites (3,331 at `9ec6a5c`). Every new guard was mutated, and a test
 caught each mutation.
 
 **Not done.**

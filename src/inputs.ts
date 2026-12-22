@@ -400,9 +400,8 @@ function validateResyncComment(payload: any): PREventResult {
 
   // Parse optional language argument: \translate-resync fa
   // Only the first line is the command. A note below it is prose, and may well
-  // start with a language's code. (`trim` also takes the carriage return of a
-  // comment with CRLF line breaks.)
-  const commandLine = commentBody.split('\n', 1)[0].trim();
+  // start with a language's code.
+  const commandLine = commentBody.split(/\r\n|\r|\n/, 1)[0].trim();
   const [command, argument, ...rest] = commandLine.split(/\s+/);
   const requestedLang = rest.length === 0 ? argument?.toLowerCase() : undefined;
   const resyncLanguage =

@@ -3872,10 +3872,13 @@ describe("a \\translate-resync comment in the built bundle's runSync (#257)", ()
     });
   }, 90_000);
 
-  it('cuts a long word down in the reply', () => {
-    const run = resync('resync-long', `\\translate-resync ${'x'.repeat(70_000)}`);
+  it('cuts a long line down in the reply, by whole characters, and shows the cut', () => {
+    // The emoji is the 60th character, and takes two UTF-16 units.
+    const start = `\\translate-resync ${'x'.repeat(41)}\u{1f600}`;
+    const run = resync('resync-long', `${start}${'x'.repeat(70_000)}`);
     check(run, (log) => {
       expect(log.comments).toHaveLength(1);
+      expect(log.comments[0].body).toContain(`\n\n\`${start}…\` is not a command`);
       expect(log.comments[0].body.length).toBeLessThan(400);
     });
   }, 90_000);

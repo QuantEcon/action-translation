@@ -611,6 +611,7 @@ describe('validatePREvent (sync mode)', () => {
       ['\\translate-resync\r\n\r\nfa and zh-cn both need this', undefined],
       ['\\translate-resync\r\nen', undefined],
       ['\\translate-resync\nfa', undefined],
+      ['\\translate-resync\rfa', undefined],
       ['\\translate-resync fa\n\nzh-cn is fine as it is.', 'fa'],
       ['\\translate-resync zh-cn\r\n\r\nfa is fine as it is.', 'zh-cn'],
       ['\\translate-resync\tfa \r\nplease', 'fa'],

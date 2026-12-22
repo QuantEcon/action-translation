@@ -53182,7 +53182,7 @@ function validateResyncComment(payload) {
     core2.info("Ignoring issue_comment without resync command.");
     return noOp;
   }
-  const commandLine = commentBody.split("\n", 1)[0].trim();
+  const commandLine = commentBody.split(/\r\n|\r|\n/, 1)[0].trim();
   const [command, argument, ...rest] = commandLine.split(/\s+/);
   const requestedLang = rest.length === 0 ? argument?.toLowerCase() : void 0;
   const resyncLanguage = requestedLang && getSupportedLanguages().includes(requestedLang) ? requestedLang : void 0;
@@ -60321,7 +60321,8 @@ async function postSuccessComment(octokit, prNumber, targetLanguage, targetRepo,
   }
 }
 async function refuseResync(octokit, prNumber, targetLanguage, refusedCommand) {
-  const command = refusedCommand.slice(0, 60).replace(/`/g, "'");
+  const characters = Array.from(refusedCommand.replace(/`/g, "'"));
+  const command = characters.slice(0, 60).join("") + (characters.length > 60 ? "\u2026" : "");
   const reason = `\`${command}\` is not a command this action knows, so nothing was translated. Comment \`${RESYNC_COMMAND} ${targetLanguage}\` to resync this language, or \`${RESYNC_COMMAND}\` alone to resync every language.`;
   try {
     await octokit.rest.issues.createComment({

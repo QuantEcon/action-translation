@@ -2328,8 +2328,10 @@ async function refuseResync(
   targetLanguage: string,
   refusedCommand: string
 ): Promise<void> {
-  // The comment's own text: cut to a length, and kept inside its code span.
-  const command = refusedCommand.slice(0, 60).replace(/`/g, "'");
+  // The comment's own text: cut to a length, by whole characters, and kept
+  // inside its code span.
+  const characters = Array.from(refusedCommand.replace(/`/g, "'"));
+  const command = characters.slice(0, 60).join('') + (characters.length > 60 ? '…' : '');
   const reason =
     `\`${command}\` is not a command this action knows, so nothing was translated. ` +
     `Comment \`${RESYNC_COMMAND} ${targetLanguage}\` to resync this language, ` +
