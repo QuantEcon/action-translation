@@ -2026,3 +2026,138 @@ describe("rebase mode, the premise of the rebuild: main's translation starts fro
     expect(log.refUpdates).toHaveLength(1);
   });
 });
+
+describe('rebase mode, the bibliography entries of a lecture the PR adds (#368)', () => {
+  const EN = '# Lecture X\n\nIntro {cite}`NewKey`.\n';
+  const ML = '# പാഠം X\n\nആമുഖം {cite}`NewKey`.\n';
+  const NEW_STATE = STATE.replace('source-sha: 1111111', `source-sha: ${SOURCE_SHA}`);
+  const CONFIG = 'title: T\nbibtex_bibfiles:\n  - _static/refs.bib\n';
+  const BIB = 'lectures/_static/refs.bib';
+  const PRESENT = '@article{Present,\n  year = {2000}\n}\n';
+  const FROM_SOURCE = '@book{NewKey,\n  title = {From the source}\n}';
+  const REVIEWED = '@book{NewKey,\n  title = {Corrected by a reviewer}\n}';
+  /** `main`'s bibliography with `entry` appended, as a sync or a rebase writes it. */
+  const withEntry = (entry: string) =>
+    `${PRESENT}\n% --- Entries below added automatically by action-translation (#117) ---\n\n${entry}\n`;
+
+  /** The sibling adds `new.md`, its citation's entry and a ToC line; the merged PR changed the ToC. */
+  const adds = (
+    branchBib: string | { status: number } | undefined,
+    sourceBib: string,
+    extra: Partial<Scenario> = {}
+  ): Scenario =>
+    rebaseScenario({
+      openPulls: [
+        {
+          number: SIBLING_PR,
+          head: { ref: SIBLING_BRANCH, sha: 'head000' },
+          body: bodyFor({
+            ...METADATA,
+            files: [
+              { path: 'lectures/_toc.yml', type: 'toc' },
+              { path: 'lectures/new.md', type: 'markdown' },
+            ],
+          }),
+        },
+      ],
+      source: {
+        [`lectures/_toc.yml@${SOURCE_SHA}`]: TOC_AFTER,
+        [`lectures/new.md@${SOURCE_SHA}`]: EN,
+        [`${BIB}@${SOURCE_SHA}`]: sourceBib,
+      },
+      target: {
+        'lectures/_toc.yml': TOC_BEFORE,
+        'lectures/_config.yml': CONFIG,
+        [`${BIB}@${BASE}`]: PRESENT,
+        ...(branchBib === undefined ? {} : { [`${BIB}@${SIBLING_BRANCH}`]: branchBib }),
+        [`lectures/new.md@${SIBLING_BRANCH}`]: ML,
+        [`.translate/state/new.md.yml@${SIBLING_BRANCH}`]: NEW_STATE,
+      },
+      ...extra,
+    });
+  const written = (log: RunLog) =>
+    Object.fromEntries(log.trees[0].tree.map((entry) => [entry.path, entry.content]));
+
+  it("keeps the entry the PR adds, in the branch's text", () => {
+    const run = runRebase('bib-kept', adds(withEntry(REVIEWED), `${PRESENT}\n${FROM_SOURCE}\n`));
+    const log = checkedLog(run, 0);
+
+    expect(written(log)).toEqual({
+      'lectures/_toc.yml': TOC_AFTER,
+      'lectures/new.md': ML,
+      '.translate/state/new.md.yml': NEW_STATE,
+      [BIB]: withEntry(REVIEWED),
+    });
+    expect(log.refUpdates).toHaveLength(1);
+    expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
+  });
+
+  it('gives a PR that an earlier rebase stripped of its entry the entry back, from the source', () => {
+    // The branch's bibliography is `main`'s own, as lecture-python.zh-cn#340's was.
+    const run = runRebase('bib-restored', adds(PRESENT, `${PRESENT}\n${FROM_SOURCE}\n`));
+
+    expect(written(checkedLog(run, 0))[BIB]).toBe(withEntry(FROM_SOURCE));
+  });
+
+  it('keeps an entry added by hand that the source lacks, rather than refuse the PR', () => {
+    const run = runRebase('bib-by-hand', adds(withEntry(REVIEWED), PRESENT));
+
+    expect(written(checkedLog(run, 0))[BIB]).toBe(withEntry(REVIEWED));
+  });
+
+  it('writes the entry when the carried lecture is all the rebuild has', () => {
+    const run = runRebase(
+      'bib-carried-only',
+      adds(undefined, `${PRESENT}\n${FROM_SOURCE}\n`, {
+        // The merged PR removed old.md, which the sibling removes too, so
+        // `main` has nothing left for the sibling to change but new.md.
+        mergedPrFiles: [{ filename: 'lectures/old.md', status: 'removed' }],
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor({
+              ...METADATA,
+              files: [
+                { path: 'lectures/old.md', type: 'removed' },
+                { path: 'lectures/new.md', type: 'markdown' },
+              ],
+            }),
+          },
+        ],
+      })
+    );
+
+    expect(written(checkedLog(run, 0))).toEqual({
+      'lectures/new.md': ML,
+      '.translate/state/new.md.yml': NEW_STATE,
+      [BIB]: withEntry(FROM_SOURCE),
+    });
+  });
+
+  it('stops, with the branch untouched, for a citation that resolves nowhere', () => {
+    const run = runRebase('bib-unresolved', adds(PRESENT, PRESENT));
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments).toHaveLength(1);
+    expect(log.comments[0].body).toContain(
+      "lectures/new.md:3: citation 'NewKey' resolves in neither the target nor the source " +
+        'bibliography'
+    );
+  });
+
+  it("stops, with a re-run advised, when the branch's bibliography cannot be read", () => {
+    const run = runRebase(
+      'bib-branch-read-failed',
+      adds({ status: 502 }, `${PRESENT}\n${FROM_SOURCE}\n`)
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain('re-run the failed rebase workflow run');
+    expect(log.comments[0].body).toContain(`\`${BIB}\`: ${BIB} on ${SIBLING_BRANCH} (status 502`);
+  });
+});

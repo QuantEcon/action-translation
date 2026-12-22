@@ -48004,6 +48004,12 @@ function planCitationBackfill(input) {
         sourceByKey.set(key, [...list]);
     }
   }
+  const branchByKey = /* @__PURE__ */ new Map();
+  for (const file of bib.branch ?? []) {
+    for (const [key, list] of parseBib(file.content).byKey) {
+      branchByKey.set(key, [...branchByKey.get(key) ?? [], ...list]);
+    }
+  }
   const toAppend = [];
   const appended = /* @__PURE__ */ new Set();
   for (const doc of docs) {
@@ -48028,7 +48034,9 @@ function planCitationBackfill(input) {
       if (ledger?.has(key)) {
         continue;
       }
-      const sourceEntries = sourceByKey.get(key);
+      const own = branchByKey.get(key);
+      const fromBranch = own?.length === 1;
+      const sourceEntries = fromBranch ? own : sourceByKey.get(key);
       if (!sourceEntries || sourceEntries.length === 0) {
         push(plan.unresolved, doc.file, key);
         const near = nearestKey(key, targetKeysLower, sourceByKey);
@@ -48046,7 +48054,7 @@ function planCitationBackfill(input) {
         plan.errors.push(`${doc.file}:${line}: citation '${key}' differs only in case from '${collision}' already in the target bibliography \u2014 appending would create an ambiguous reference`);
         continue;
       }
-      if (mode === "backfill") {
+      if (mode === "backfill" || fromBranch) {
         toAppend.push(sourceEntries[0]);
         appended.add(key);
         ledger?.add(key);
@@ -56120,6 +56128,7 @@ var SyncOrchestrator = class {
       before: beforeByPath.get(f.path) ?? "",
       after: f.content
     }));
+    docs.push(...bibliography.carried ?? []);
     if (docs.length === 0)
       return;
     const plan = planCitationBackfill({ docs, bib: bibliography, mode });
@@ -59630,7 +59639,10 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
     // The source at the commit this PR translates, as sync mode reads it.
     { owner: sourceOwner, repo: sourceRepoName, ref: sourceCommitSha },
     { owner, repo, ref: baseSha },
-    inputs.docsFolder
+    inputs.docsFolder,
+    // The lectures the PR adds are committed as its branch has them, so
+    // the entries they cite go with them, in the branch's own text (#368).
+    { branch: pr.head.ref, carried }
   );
   const result = await orchestrator.processFiles(filesToSync, glossary, rebaseCache, bibliography);
   if (result.errors.length > 0) {
@@ -60351,7 +60363,7 @@ async function createFailureIssue(octokit, prNumber, targetLanguage, targetRepo,
   }
 }
 run();
-async function fetchBibliographies(octokit, source, target, docsFolder) {
+async function fetchBibliographies(octokit, source, target, docsFolder, rebase) {
   const configPath = `${docsFolder}_config.yml`;
   let configYaml;
   try {
@@ -60379,8 +60391,18 @@ async function fetchBibliographies(octokit, source, target, docsFolder) {
   }
   const targets = [];
   const sources = [];
+  const branch = [];
   for (const rel of bibPaths) {
     const repoPath = `${docsFolder}${rel}`;
+    if (rebase) {
+      const read = await readEditionFile(octokit, target.owner, target.repo, repoPath, rebase.branch);
+      if (read.status === "error") {
+        const what = `${repoPath} on ${rebase.branch}`;
+        throw new RebaseReadError(`Could not read ${what} (${read.message}); branch left untouched`, [], [], [], false, [{ file: repoPath, read: what, status: read.message }]);
+      }
+      if (read.status === "found")
+        branch.push({ path: repoPath, content: read.content });
+    }
     try {
       const { data } = await octokit.rest.repos.getContent({
         owner: target.owner,
@@ -60420,7 +60442,14 @@ async function fetchBibliographies(octokit, source, target, docsFolder) {
     }
   }
   core9.info(`Bibliography: ${targets.length} target file(s), ${sources.length} source file(s) available for backfill`);
-  return { targets, sources };
+  return {
+    targets,
+    sources,
+    branch,
+    // A carried lecture is new to the edition, so every key it cites is one
+    // the PR introduces. State files are carried beside them; they cite nothing.
+    carried: rebase?.carried.filter((file) => file.path.endsWith(".md")).map((file) => ({ file: file.path, before: "", after: file.content }))
+  };
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

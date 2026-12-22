@@ -1,0 +1,3 @@
+### Fixed
+
+- **A rebase keeps the bibliography entries of the lectures a PR adds** (#368). A lecture the PR adds is carried from its branch with no model call, and the citation check never looked at it, so the rebuilt PR lost every `.bib` entry it was adding while the lecture still cited them, and the run reported success. Four open PRs on `lecture-python.zh-cn` lost theirs, 56 entries in all, when its #308 merged on 2026-12-22. The citations of a carried lecture are now resolved as a translated one's are: against `main`, then the PR's branch, whose text for an entry wins over the source's, then the source. A PR that has already lost its entries gets them back when it is next rebuilt. A citation that resolves nowhere stops the rebase with the branch as it was.

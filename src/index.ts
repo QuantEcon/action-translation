@@ -1027,7 +1027,10 @@ async function rebaseSinglePR(
           // The source at the commit this PR translates, as sync mode reads it.
           { owner: sourceOwner, repo: sourceRepoName, ref: sourceCommitSha },
           { owner, repo, ref: baseSha },
-          inputs.docsFolder
+          inputs.docsFolder,
+          // The lectures the PR adds are committed as its branch has them, so
+          // the entries they cite go with them, in the branch's own text (#368).
+          { branch: pr.head.ref, carried }
         );
 
   const result = await orchestrator.processFiles(filesToSync, glossary, rebaseCache, bibliography);
@@ -2459,6 +2462,9 @@ run();
  * harness targets DO carry a minimal `_config.yml` + `references.bib` since
  * scenario 27, precisely so this path is exercisable end-to-end.)
  *
+ * `rebase` adds what a rebuilt PR brings with it: the bibliographies as its
+ * branch has them, and the lectures it carries from there.
+ *
  * Fails closed on a configured-but-unreadable bibliography: silently skipping
  * would restore the exact silence this guard exists to remove.
  */
@@ -2467,7 +2473,8 @@ export async function fetchBibliographies(
   octokit: any,
   source: { owner: string; repo: string; ref?: string },
   target: { owner: string; repo: string; ref?: string },
-  docsFolder: string
+  docsFolder: string,
+  rebase?: { branch: string; carried: Array<{ path: string; content: string }> }
 ): Promise<BibliographySources | undefined> {
   const configPath = `${docsFolder}_config.yml`;
 
@@ -2505,9 +2512,34 @@ export async function fetchBibliographies(
 
   const targets: BibFile[] = [];
   const sources: BibFile[] = [];
+  const branch: BibFile[] = [];
 
   for (const rel of bibPaths) {
     const repoPath = `${docsFolder}${rel}`;
+
+    if (rebase) {
+      // Without the file the branch has no entry of its own. A failed read
+      // cannot say that, and could cost a reviewer's edit, so it stops the rebase.
+      const read = await readEditionFile(
+        octokit,
+        target.owner,
+        target.repo,
+        repoPath,
+        rebase.branch
+      );
+      if (read.status === 'error') {
+        const what = `${repoPath} on ${rebase.branch}`;
+        throw new RebaseReadError(
+          `Could not read ${what} (${read.message}); branch left untouched`,
+          [],
+          [],
+          [],
+          false,
+          [{ file: repoPath, read: what, status: read.message }]
+        );
+      }
+      if (read.status === 'found') branch.push({ path: repoPath, content: read.content });
+    }
 
     try {
       const { data } = await octokit.rest.repos.getContent({
@@ -2561,5 +2593,14 @@ export async function fetchBibliographies(
   core.info(
     `Bibliography: ${targets.length} target file(s), ${sources.length} source file(s) available for backfill`
   );
-  return { targets, sources };
+  return {
+    targets,
+    sources,
+    branch,
+    // A carried lecture is new to the edition, so every key it cites is one
+    // the PR introduces. State files are carried beside them; they cite nothing.
+    carried: rebase?.carried
+      .filter((file) => file.path.endsWith('.md'))
+      .map((file) => ({ file: file.path, before: '', after: file.content })),
+  };
 }

@@ -305,6 +305,36 @@ describe('planCitationBackfill', () => {
     expect(plan.errors[0]).toMatch(/bibliography mode is 'lint'/);
   });
 
+  describe("with a rebased PR's branch", () => {
+    const target = '@article{Present,\n}\n';
+    const reviewed = '@book{NewKey,\n  title = {Reviewed}\n}\n';
+    const plan = (branch: string, mode: 'backfill' | 'lint' = 'backfill') =>
+      planCitationBackfill({
+        docs: [{ file: 'lectures/a.md', before: '', after: '{cite}`NewKey`' }],
+        bib: {
+          ...sources(target),
+          branch: [{ path: 'lectures/_static/quant-econ.bib', content: branch }],
+        },
+        mode,
+      });
+
+    it("takes the branch's text for an entry before the source's", () => {
+      expect(plan(target + reviewed).mergedBib).toContain('title = {Reviewed}');
+    });
+
+    it('leaves a key the branch declares twice to the source', () => {
+      const { mergedBib, errors } = plan(target + reviewed + reviewed);
+      expect(errors).toEqual([]);
+      expect(mergedBib).toContain('@book{NewKey,');
+      expect(mergedBib).not.toContain('title = {Reviewed}');
+    });
+
+    it("carries the branch's entry in lint mode, which only stops copies from the source", () => {
+      expect(plan(target + reviewed, 'lint').mergedBib).toContain('title = {Reviewed}');
+      expect(plan(target, 'lint').errors[0]).toMatch(/bibliography mode is 'lint'/);
+    });
+  });
+
   it('appends a key once when several documents introduce it', () => {
     const plan = planCitationBackfill({
       docs: [

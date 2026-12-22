@@ -115,6 +115,18 @@ export interface BibliographySources {
   targets: BibFile[];
   /** Source bibliographies at the same docs-relative paths. */
   sources: BibFile[];
+  /**
+   * In a rebase, the target bibliographies as the PR's branch has them. An
+   * entry the target lacks is taken from here before the source, in the
+   * branch's text, which a reviewer may have written or edited.
+   */
+  branch?: BibFile[];
+  /**
+   * In a rebase, the lectures the PR adds, which are carried from its branch
+   * and so are not among the run's translated files. Their citations are
+   * resolved with the others'.
+   */
+  carried?: CitationDoc[];
 }
 
 /** One document this run produced: what will be committed, and what the target had before. */
@@ -448,6 +460,15 @@ export function planCitationBackfill(input: {
     }
   }
 
+  // The PR branch's own entries (rebase only). A key it declares twice is
+  // ambiguous, so that one is left to the source.
+  const branchByKey = new Map<string, BibEntry[]>();
+  for (const file of bib.branch ?? []) {
+    for (const [key, list] of parseBib(file.content).byKey) {
+      branchByKey.set(key, [...(branchByKey.get(key) ?? []), ...list]);
+    }
+  }
+
   const toAppend: BibEntry[] = [];
   const appended = new Set<string>();
 
@@ -482,7 +503,9 @@ export function planCitationBackfill(input: {
         continue;
       }
 
-      const sourceEntries = sourceByKey.get(key);
+      const own = branchByKey.get(key);
+      const fromBranch = own?.length === 1;
+      const sourceEntries = fromBranch ? own : sourceByKey.get(key);
 
       if (!sourceEntries || sourceEntries.length === 0) {
         push(plan.unresolved, doc.file, key);
@@ -511,7 +534,8 @@ export function planCitationBackfill(input: {
         continue;
       }
 
-      if (mode === 'backfill') {
+      // `lint` stops copies from the source. The branch's entry is the PR's own.
+      if (mode === 'backfill' || fromBranch) {
         toAppend.push(sourceEntries[0]);
         appended.add(key);
         ledger?.add(key);

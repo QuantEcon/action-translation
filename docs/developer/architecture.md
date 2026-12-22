@@ -124,7 +124,7 @@ src/
 ├── structural-parity.ts # Deterministic directive/anchor parity guard on every write path
 ├── whole-document.ts    # Whole-document response repairs in code: the code-fence unwrap (#363), the head region taken from the source (#326); checkWrittenDocument, every write path's check (parity, #288's front-matter rule, and no fence left open that the source closes)
 ├── verbatim-directives.ts # Per-language verbatim directive families (ml exercise blocks), restored in code on every write path
-├── bibliography.ts      # Citation-key extraction + bibliography backfill for shared .bib assets (#117)
+├── bibliography.ts      # Citation-key extraction + bibliography backfill for shared .bib assets (#117), a rebased PR's carried lectures and its branch's own entries included (#368)
 ├── review-verdict.ts    # Verdict v2 block: build/parse/sanitize + recommendation logic
 ├── diff-checks.ts       # Deterministic halves of the four review diffChecks (#148)
 ├── rebase-siblings.ts   # Stale-sibling branch refresh for rebase mode (#123)
