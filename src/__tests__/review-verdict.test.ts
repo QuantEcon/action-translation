@@ -175,6 +175,7 @@ const CLEAN_INPUT = {
     headingMapCorrect: true,
   },
   syntaxErrorCount: 0,
+  syntaxErrorsMalformed: false,
   findings: [] as ReviewFinding[],
   findingsMalformed: false,
 };
@@ -299,6 +300,12 @@ describe('computeRecommendation', () => {
     const out = computeRecommendation({ ...CLEAN_INPUT, findingsMalformed: true });
     expect(out.recommendation).toBe('editor');
     expect(out.reasons.join()).toContain('malformed');
+  });
+
+  it('routes a malformed syntaxErrors payload to editor', () => {
+    const out = computeRecommendation({ ...CLEAN_INPUT, syntaxErrorsMalformed: true });
+    expect(out.recommendation).toBe('editor');
+    expect(out.reasons).toEqual(['syntaxErrors payload missing or malformed (fail-closed)']);
   });
 
   it('blocker and major findings gate in any category', () => {
@@ -1139,6 +1146,32 @@ describe('reviewPR verdict block emission', () => {
     expect(block!.autoMergeMode).toBe('shadow');
     expect(block!.wouldAutoMerge).toBe(true);
     expect(captured.comment).toContain('**Shadow gate**: would auto-merge');
+  });
+
+  // A reply that reports its syntax errors in another shape was read as
+  // reporting none, so a review that had just said "unclosed fence" could
+  // record auto-merge (#257).
+  it.each([
+    ['a bare string', 'Unclosed code fence in the Model section'],
+    ['an object', { line: 12, error: 'unclosed code fence' }],
+    ['a number', 1],
+    ['null', null],
+    ['a missing key', undefined],
+  ])('a syntaxErrors payload that is not an array fails closed: %s', async (_shape, value) => {
+    const captured: { comment?: string } = {};
+    const reply: Record<string, unknown> = { ...CLEAN_RESPONSE, syntaxErrors: value };
+    if (value === undefined) delete reply.syntaxErrors;
+    const result = await runReview(reply, 'shadow', captured);
+
+    expect(result.recommendation).toBe('editor');
+    expect(result.wouldAutoMerge).toBe(false);
+    const block = parseReviewVerdict(captured.comment!);
+    expect(block!.recommendation).toBe('editor');
+    expect(block!.recommendationReasons).toEqual([
+      'syntaxErrors payload missing or malformed (fail-closed)',
+    ]);
+    // Nothing was counted, so the count says nothing: the reason does.
+    expect(block!.syntaxErrorCount).toBe(0);
   });
 
   it('diff-quality prose does not gate on its own; the diffChecks booleans do', async () => {
