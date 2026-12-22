@@ -22,6 +22,10 @@ Each target language can have specific translation rules that are automatically 
 ### Chinese (Simplified) — `zh-cn`
 
 - Use proper full-width Chinese punctuation marks (，：。！？) not ASCII punctuation (,.!?) in prose text
+- Put a space on both sides of an inline MyST role ({doc}, {ref}, {cite}, {eq}, etc.) or Markdown link where it meets a Chinese character, but no space next to full-width punctuation (请参阅 {doc}`介绍 <intro>` 中的例子; 见 {cite:t}`x`。)
+- In prose, use full-width parentheses （） around Chinese asides and around Latin glosses or abbreviations that follow a Chinese term (正常增长（normal growth）, 常相对风险厌恶（CRRA）); keep ASCII parentheses in function and model notation (AR(1), f(x)), enumerators ((i)), citation years (Weil (1967)), and inside code, math and Markdown or MyST syntax
+
+The spacing and parentheses rules were ruled on 2026-12-22 (decision record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). Both mostly encode what the edition's model-written text already does; they guard it against drift.
 
 ### Farsi — `fa`
 

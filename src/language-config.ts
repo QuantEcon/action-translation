@@ -31,9 +31,13 @@ export const LANGUAGE_CONFIGS: Record<string, LanguageConfig> = {
   'zh-cn': {
     code: 'zh-cn',
     name: 'Chinese (Simplified)',
+    // Rule 2 (both sides) and rule 3 (parentheses) ruled 2026-12-22, as insurance alongside
+    // an edition sweep; both mostly encode what the model already writes. Recorded in
+    // .qe/dev/decisions/D-2026-12-22-zh-cn-parentheses-and-role-spacing.md.
     additionalRules: [
       'Use proper full-width Chinese punctuation marks (，：。！？) not ASCII punctuation (,.!?) in prose text',
-      'Always insert a space between Chinese characters and inline MyST directives ({doc}, {ref}, {any}, {term}, etc.) or Markdown links ([text](url)), e.g., "请参阅 {doc}`介绍 <intro>`" not "请参阅{doc}`介绍 <intro>`"',
+      'Put a space on both sides of an inline MyST role ({doc}, {ref}, {cite}, {eq}, {any}, {term}, etc.) or Markdown link ([text](url)) where it meets a Chinese character, but no space next to full-width punctuation: "请参阅 {doc}`介绍 <intro>` 中的例子" not "请参阅{doc}`介绍 <intro>`中的例子", and "见 {cite:t}`x`。"',
+      'In prose, use full-width parentheses （） around Chinese asides and around Latin glosses or abbreviations that follow a Chinese term (正常增长（normal growth）, 常相对风险厌恶（CRRA）); keep ASCII parentheses in function and model notation (AR(1), f(x)), enumerators ((i)), citation years (Weil (1967)), and inside code, math and Markdown or MyST syntax',
     ],
   },
   fa: {
