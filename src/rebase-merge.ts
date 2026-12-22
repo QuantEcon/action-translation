@@ -50,7 +50,7 @@ type Tree = ReadonlyMap<string, TreeFile>;
 export interface MergeOctokit extends GitWriteOctokit {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   paginate(endpoint: any, params: object): Promise<any[]>;
-  rest: GitWriteOctokit['rest'] & {
+  rest: Omit<GitWriteOctokit['rest'], 'pulls'> & {
     git: {
       getRef(params: {
         owner: string;
@@ -69,7 +69,14 @@ export interface MergeOctokit extends GitWriteOctokit {
         file_sha: string;
       }): Promise<{ data: { content: string } }>;
     };
-    pulls: { listFiles: unknown };
+    pulls: Omit<GitWriteOctokit['rest']['pulls'], 'get'> & {
+      listFiles: unknown;
+      get(params: {
+        owner: string;
+        repo: string;
+        pull_number: number;
+      }): Promise<{ data: { state: string; head: { ref: string } } }>;
+    };
     repos: {
       compareCommitsWithBasehead(params: {
         owner: string;
@@ -93,6 +100,9 @@ export interface SiblingMergeParams {
   mergedPrNumber: number;
   mergedFiles: ReadonlySet<string>;
 }
+
+/** The sibling was merged or closed after the run listed the open PRs. */
+class NoLongerOpen extends Error {}
 
 const isBibliography = (path: string): boolean => path.endsWith('.bib');
 const short = (sha: string): string => sha.slice(0, 7);
@@ -134,11 +144,13 @@ export function planBranchMerge(
  * The move is not forced, so a commit pushed to the branch meanwhile stops it.
  * Returns the bibliographies merged. With none in conflict (a person has merged
  * `main` already, say) nothing is written. Throws, with the branch where it was,
- * on a failed request or a conflict a person has to settle.
+ * on a failed request, a conflict a person has to settle, or a PR `checkOpen`
+ * refuses: it is asked last thing before the move.
  */
 async function mergeMain(
   octokit: MergeOctokit,
   params: SiblingMergeParams,
+  checkOpen: () => Promise<void>,
   logger: GitWriteLogger,
   policy: RetryPolicy
 ): Promise<string[]> {
@@ -176,7 +188,7 @@ async function mergeMain(
   const main = await treeOf(mainSha);
   const head = await treeOf(headSha);
   const { entries, bibliographies, conflicts } = planBranchMerge(fork, main, head);
-  if (bibliographies.length === 0) return [];
+  if (![...bibliographies, ...conflicts].some(isBibliography)) return [];
   if (conflicts.length > 0) {
     throw new Error(`${baseBranch} and this PR have both changed ${named(conflicts)}`);
   }
@@ -189,8 +201,8 @@ async function mergeMain(
     );
     if (merge.conflicts.length > 0) {
       throw new Error(
-        `${baseBranch} and this PR have each changed the same part of \`${path}\`: ` +
-          merge.conflicts.join(', ')
+        `\`${path}\` cannot be merged entry by entry with ${baseBranch}'s; to be settled by ` +
+          `hand: ${merge.conflicts.join(', ')}`
       );
     }
     files.push({ path, content: merge.merged });
@@ -214,6 +226,7 @@ async function mergeMain(
     policy
   );
   if (built.unchanged) throw new Error(`${baseBranch} already holds everything this PR changes`);
+  await checkOpen();
   await git.updateRef({ owner, repo, ref: `heads/${branch}`, sha: built.sha, force: false });
   return bibliographies;
 }
@@ -226,7 +239,9 @@ async function mergeMain(
  *
  * 'merged' when the branch now holds `main`, 'failed' when it should and could
  * not; either way the PR has a comment. 'none' when there was nothing to merge,
- * which leaves the PR to its usual treatment. A file other than a bibliography
+ * which leaves the PR to its usual treatment. 'closed' when it was merged or
+ * closed since the run listed the open PRs: a run can take minutes, and the
+ * branch may be gone. A file other than a bibliography
  * that both changed, such as one pushed to the branch by hand, is only warned
  * about: rebase mode has no way to merge it, and GitHub may merge it cleanly.
  */
@@ -235,7 +250,7 @@ export async function mergeSharedBibliography(
   params: SiblingMergeParams,
   logger: GitWriteLogger & { error(message: string): void },
   policy: RetryPolicy = DEFAULT_RETRY
-): Promise<'merged' | 'failed' | 'none'> {
+): Promise<'merged' | 'failed' | 'closed' | 'none'> {
   const { owner, repo, pullNumber, baseBranch, mergedPrNumber } = params;
   const comment = async (body: string): Promise<void> => {
     try {
@@ -245,8 +260,25 @@ export async function mergeSharedBibliography(
     }
   };
 
+  const checkOpen = async (): Promise<void> => {
+    const { data } = await withRetry(
+      `reading PR #${pullNumber}`,
+      () => octokit.rest.pulls.get({ owner, repo, pull_number: pullNumber }),
+      logger,
+      policy
+    );
+    if (data.state !== 'open') throw new NoLongerOpen();
+    if (data.head.ref !== params.branch) {
+      throw new Error(
+        `its head branch was ${params.branch} when the run began and is now ${data.head.ref}, ` +
+          'which a re-run of the workflow will use'
+      );
+    }
+  };
+
   let merged: string[];
   try {
+    await checkOpen();
     const changed: Array<{ filename: string }> = await withRetry(
       `listing the files of PR #${pullNumber}`,
       () =>
@@ -270,8 +302,20 @@ export async function mergeSharedBibliography(
       }
       return 'none';
     }
-    merged = await mergeMain(octokit, params, logger, policy);
+    merged = await mergeMain(octokit, params, checkOpen, logger, policy);
   } catch (error) {
+    // A PR merged while the run was at work may have lost its branch, and a read
+    // of it then fails: ask once more before calling that a failure.
+    const closed =
+      error instanceof NoLongerOpen ||
+      (await checkOpen().then(
+        () => false,
+        (now) => now instanceof NoLongerOpen
+      ));
+    if (closed) {
+      logger.info(`PR #${pullNumber}: merged or closed since the run began; left alone.`);
+      return 'closed';
+    }
     const message = error instanceof Error ? error.message : String(error);
     logger.error(`PR #${pullNumber}: could not merge ${baseBranch} into it — ${message}`);
     await comment(mergeFailureComment({ mergedPrNumber, baseBranch, error: message }));
@@ -288,8 +332,9 @@ export async function mergeSharedBibliography(
   );
   await comment(
     `♻️ **Merged \`${baseBranch}\` into this branch** after #${mergedPrNumber} was merged.\n\n` +
-      `Both PRs change ${named(merged)}. Both sides' entries are kept, and nothing else on this ` +
-      'branch was changed: no lecture was rebuilt or translated.'
+      `Both PRs change ${named(merged)}. Both sides' entries are kept. The rest of what this PR ` +
+      `changes is as it was, with no lecture rebuilt or translated, and \`${baseBranch}\`'s ` +
+      'other changes since the branch last had it came in too.'
   );
   return 'merged';
 }

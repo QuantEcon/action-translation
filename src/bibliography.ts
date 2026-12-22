@@ -371,6 +371,10 @@ export function appendBibEntries(targetBib: string, entries: BibEntry[]): string
  * `conflicts` for a person to settle, by key: nothing is dropped quietly. The
  * text outside the entries (comments, `@string`s) counts as one more of them.
  *
+ * An entry with no closing brace cannot be compared, so one in any of the three
+ * files stops the merge. The merged text is parsed again before it is returned,
+ * and a key that does not hold the text the merge meant for it is a conflict.
+ *
  * The result is `main`'s file with the branch's changes made to it, so the PR's
  * diff shows those alone; or the reverse, when the branch is the side that
  * changed the text outside the entries.
@@ -380,6 +384,12 @@ export function mergeBibliographies(
   main: string,
   branch: string
 ): { merged: string; conflicts: string[] } {
+  const sides = { main, 'this PR': branch, 'the commit where the two parted': fork };
+  const unclosed = Object.entries(sides).flatMap(([side, content]) =>
+    parseBib(content).unterminated.map((key) => `${key} has no closing brace in ${side}`)
+  );
+  if (unclosed.length > 0) return { merged: main, conflicts: unclosed };
+
   const outside = (content: string) =>
     parseBib(content)
       .entries.reduce(
@@ -403,18 +413,25 @@ export function mergeBibliographies(
 
   let merged = start;
   const added: BibEntry[] = [];
+  const expected = new Map([...startBib.byKey.keys()].map((key) => [key, textOf(startBib, key)]));
   for (const key of new Set([...forkBib.byKey.keys(), ...otherBib.byKey.keys()])) {
     const [before, mine, theirs] = [forkBib, startBib, otherBib].map((bib) => textOf(bib, key));
     if (theirs === before || theirs === mine) continue;
-    if (mine === before && mine !== undefined && merged.includes(mine)) {
-      merged = merged.replace(mine, () => theirs ?? '');
-    } else if (mine === before && !startKeys.has(key.toLowerCase())) {
-      added.push(...(otherBib.byKey.get(key) ?? []));
-    } else {
+    if (mine !== before || (mine === undefined && startKeys.has(key.toLowerCase()))) {
       conflicts.push(key);
+      continue;
     }
+    expected.set(key, theirs);
+    if (mine === undefined) added.push(...(otherBib.byKey.get(key) ?? []));
+    else merged = merged.replace(mine, () => theirs ?? '');
   }
-  return { merged: appendBibEntries(merged, added), conflicts };
+  merged = appendBibEntries(merged, added);
+
+  const result = parseBib(merged);
+  for (const key of new Set([...expected.keys(), ...result.byKey.keys()])) {
+    if (textOf(result, key) !== expected.get(key)) conflicts.push(key);
+  }
+  return { merged, conflicts };
 }
 
 /**

@@ -118,13 +118,19 @@ interface Scenario {
   source: Record<string, string | { status: number }>;
   /** A path absent here answers 404; `{ status }` fails the read with that status. */
   target: Record<string, string | { status: number }>;
-  pullStates?: Record<string, string>;
+  /** What an open PR reads back as, in turn when a list; `ref` is a renamed head branch. */
+  pullStates?: Record<string, string | Array<string | { state: string; ref: string }>>;
   treeUnchanged?: boolean;
   gitFailures?: { trees?: number; commits?: number; refs?: number };
   /** The files an open PR changes on GitHub, by its number; one not listed changes none. */
   pullFiles?: Record<string, string[] | { status: number }>;
   /** The edition's whole tree at a commit, by its SHA. */
-  commits?: Record<string, Record<string, string> | { status: number } | { truncated: true }>;
+  commits?: Record<
+    string,
+    | Record<string, string | { content: string; mode: string; type?: string }>
+    | { status: number }
+    | { truncated: true }
+  >;
   /** Where `main` and a PR's branch parted. */
   mergeBase?: string;
   /** The model's replies, in turn; with none, every model call fails. */
@@ -2142,6 +2148,17 @@ describe('rebase mode, the bibliography entries of a lecture the PR adds (#368)'
     });
   });
 
+  it("does not take a note in a carried lecture's state file for a citation", () => {
+    const noted = `${NEW_STATE}reviewed: "see {cite}\`Nowhere\`"\n`;
+    const base = adds(withEntry(REVIEWED), PRESENT);
+    const run = runRebase('bib-state-note', {
+      ...base,
+      target: { ...base.target, [`.translate/state/new.md.yml@${SIBLING_BRANCH}`]: noted },
+    });
+
+    expect(written(checkedLog(run, 0))['.translate/state/new.md.yml']).toBe(noted);
+  });
+
   it('stops, with the branch untouched, for a citation that resolves nowhere', () => {
     const run = runRebase('bib-unresolved', adds(PRESENT, PRESENT));
     const log = checkedLog(run, 1);
@@ -2271,6 +2288,7 @@ describe('rebase mode, a PR that shares only the bibliography with the merged on
     expect(log.comments[0].on).toBe(`${EDITION}#${SIBLING_PR}`);
     expect(log.comments[0].body).toContain('♻️ **Merged `main` into this branch**');
     expect(log.comments[0].body).toContain(`Both PRs change \`${BIB}\``);
+    expect(log.comments[0].body).toContain("`main`'s other changes since the branch last had it");
     expect(run.stdout).toContain(
       '♻️ Rebase complete: 0 rebased, 1 merged with main, 0 skipped, 0 errors.'
     );
@@ -2362,7 +2380,7 @@ describe('rebase mode, a PR that shares only the bibliography with the merged on
     const log = checkedLog(run, 1);
 
     untouched(log);
-    expect(log.comments[0].body).toContain(`the same part of \`${BIB}\`: FromTheMergedPR`);
+    expect(log.comments[0].body).toContain('to be settled by hand: FromTheMergedPR');
   });
 
   it('writes nothing when the branch has main in it already', () => {
@@ -2391,6 +2409,113 @@ describe('rebase mode, a PR that shares only the bibliography with the merged on
     expect(log.refUpdates[0].force).toBe(false);
     expect(log.comments[0].body).toContain('ref refused');
     expect(run.stdout).toContain('Rebase complete: 0 rebased, 0 skipped, 1 errors.');
+  });
+
+  const without = (tree: Record<string, string>, name: string) =>
+    Object.fromEntries(Object.entries(tree).filter(([key]) => key !== name));
+  const BOTH_CHANGED = `have both changed \`${BIB}\``;
+  it.each([
+    ['was deleted on main', without(ON_MAIN, BIB), ON_BRANCH, BOTH_CHANGED],
+    ['was deleted by the PR', ON_MAIN, without(ON_BRANCH, BIB), BOTH_CHANGED],
+    [
+      'has an entry with no closing brace on the branch',
+      ON_MAIN,
+      { ...ON_BRANCH, [BIB]: appended(OURS.replace(/\}\n$/, '')) },
+      'FromThisPR has no closing brace in this PR',
+    ],
+  ])('leaves the branch alone when the bibliography %s', (_what, main, branch, error) => {
+    const commits = { [FORK]: AT_FORK, [BASE]: main, [HEAD]: branch };
+    const log = checkedLog(runRebase('shared-bib-unmergeable', shares({ commits })), 1);
+
+    untouched(log);
+    expect(log.comments[0].body).toContain(error);
+  });
+
+  it('keeps an executable file, a link, a submodule and a mode the branch changed', () => {
+    const script = { content: '#!/bin/sh\n', mode: '100755' };
+    const link = { content: 'x.md', mode: '120000' };
+    const submodule = { content: 'theme commit', mode: '160000', type: 'commit' };
+    const run = runRebase(
+      'shared-modes',
+      shares({
+        commits: {
+          [FORK]: { ...AT_FORK, 'tools/run.sh': script.content },
+          [BASE]: { ...ON_MAIN, 'tools/run.sh': script.content },
+          [HEAD]: {
+            ...ON_BRANCH,
+            'tools/run.sh': script,
+            'lectures/link.md': link,
+            theme: submodule,
+          },
+        },
+      })
+    );
+    const { tree } = checkedLog(run, 0).trees[0];
+    const entry = (name: string) => tree.find((item) => item.path === name);
+
+    expect(entry('tools/run.sh')).toMatchObject({ mode: '100755', type: 'blob' });
+    expect(entry('lectures/link.md')).toMatchObject({ mode: '120000', type: 'blob' });
+    expect(entry('theme')).toMatchObject({ mode: '160000', type: 'commit' });
+  });
+
+  it('moves nothing, and says so, when main already holds all that the PR changes', () => {
+    const run = runRebase('shared-nothing-left', shares({ treeUnchanged: true }));
+    const log = checkedLog(run, 1);
+
+    expect(log.commits).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain('main already holds everything this PR changes');
+  });
+
+  it.each([
+    ['before its turn', ['closed'], {}, 0],
+    // Its branch is deleted, so the read of its files fails.
+    ['while its files are read', ['open', 'closed'], { [HEAD]: { status: 404 } }, 0],
+    ['once its commit is ready', ['open', 'closed'], {}, 1],
+  ])('leaves a PR merged or closed %s alone, with no comment', (_when, states, commits, made) => {
+    const base = shares();
+    const run = runRebase('shared-closed', {
+      ...base,
+      pullStates: { [SIBLING_PR]: states },
+      commits: { ...base.commits, ...commits },
+    });
+    const log = checkedLog(run, 0);
+
+    expect(log.commits).toHaveLength(made);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments).toEqual([]);
+    expect(run.stdout).toContain(`PR #${SIBLING_PR}: merged or closed since the run began`);
+    expect(run.stdout).not.toContain('No file overlap');
+    expect(run.stdout).toContain('♻️ Rebase complete: 0 rebased, 1 skipped, 0 errors.');
+  });
+
+  it("does not refresh a closed PR's branch with `rebase-stale-siblings` on", () => {
+    const run = runRebase(
+      'shared-closed-stale',
+      shares({ pullStates: { [SIBLING_PR]: 'closed' } }),
+      {
+        'INPUT_REBASE-STALE-SIBLINGS': 'true',
+      }
+    );
+
+    expect(checkedLog(run, 0).comments).toEqual([]);
+  });
+
+  it('fails when the head branch was renamed meanwhile', () => {
+    const run = runRebase(
+      'shared-renamed',
+      shares({ pullStates: { [SIBLING_PR]: ['open', { state: 'open', ref: 'renamed' }] } })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain('is now renamed, which a re-run of the workflow');
+  });
+
+  it('merges with `bibliography: off` too', () => {
+    const run = runRebase('shared-off', shares(), { INPUT_BIBLIOGRAPHY: 'off' });
+
+    expect(committed(checkedLog(run, 0))[BIB]).toBe(appended(THEIRS, OURS));
   });
 
   it('leaves a `translate forward` PR to its usual treatment, its files unread', () => {

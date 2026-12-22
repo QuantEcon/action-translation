@@ -224,6 +224,46 @@ describe('mergeBibliographies', () => {
     expect(mergeBibliographies(FORK, main, branch).conflicts).toEqual([conflict]);
   });
 
+  it('takes the same change outside the entries on both sides for no conflict', () => {
+    const [main, branch] = ['Main', 'Branch'].map((key) => `% note\n${added(key)}`);
+    const { merged, conflicts } = mergeBibliographies(FORK, main, branch);
+    expect(conflicts).toEqual([]);
+    expect(merged).toBe(appendBibEntries(main, entriesOf('Branch')));
+  });
+
+  it('stops for an entry with no closing brace in any of the files, naming the side', () => {
+    // As QuantEcon/lecture-python.zh-cn#311 stood at 7ff93267, after a merge by hand.
+    const broken =
+      '@article{MalmendierNagel2016,\n  title   = {Learning from Inflation Experiences},\n' +
+      '  pages   = {53--87}\n\n' +
+      "@article{Hayashi1982,\n  title   = {Tobin's Marginal $q$ and Average $q$}\n}\n";
+    const whole = broken.replace('{53--87}\n', '{53--87}\n}\n');
+    const conflicts = (fork: string, main: string, branch: string) =>
+      mergeBibliographies(fork, main, branch).conflicts;
+    const inSide = (side: string) => [`MalmendierNagel2016 has no closing brace in ${side}`];
+
+    // Both added it: without the stop, the result held the broken entry and the whole one.
+    expect(conflicts(FORK, `${FORK}\n${whole}`, `${FORK}\n${broken}`)).toEqual(inSide('this PR'));
+    expect(conflicts(FORK, `${FORK}\n${broken}`, added('Branch'))).toEqual(inSide('main'));
+    // `main` removed it, and the branch has it broken.
+    expect(conflicts(`${FORK}\n${whole}`, FORK, `${FORK}\n${broken}`)).toEqual(inSide('this PR'));
+    expect(conflicts(`${FORK}\n${broken}`, FORK, FORK)).toEqual(
+      inSide('the commit where the two parted')
+    );
+  });
+
+  it.each([
+    // The edit would land in the comment, which holds the same text first.
+    ['a comment holding the same text', `% ${entry('A').trim().replace(/\n */g, ' ')}`],
+    ['the key twice', entry('A', 'Again')],
+  ])('reports an edit it cannot place: %s', (_what, above) => {
+    const one = '@book{A, title = {A}}';
+    const fork = `${above.startsWith('%') ? '% @book{A, title = {A}}' : above}\n${one}\n`;
+    const main = appendBibEntries(fork, entriesOf('Main'));
+    const branch = `${fork.slice(0, fork.lastIndexOf(one))}@book{A, title = {New}}\n`;
+    expect(mergeBibliographies(fork, main, branch).conflicts).toEqual(['A']);
+  });
+
   it('keeps what the branch changed outside the entries, with the entries of both', () => {
     const branch = `@string{jpe = {JPE}}\n${added('Branch')}`;
     const { merged, conflicts } = mergeBibliographies(FORK, added('Main'), branch);

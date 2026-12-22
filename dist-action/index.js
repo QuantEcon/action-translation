@@ -47937,6 +47937,10 @@ ${needsHeader ? `${BACKFILL_HEADER}
 `;
 }
 function mergeBibliographies(fork, main, branch) {
+  const sides = { main, "this PR": branch, "the commit where the two parted": fork };
+  const unclosed = Object.entries(sides).flatMap(([side, content]) => parseBib(content).unterminated.map((key) => `${key} has no closing brace in ${side}`));
+  if (unclosed.length > 0)
+    return { merged: main, conflicts: unclosed };
   const outside = (content) => parseBib(content).entries.reduce((text, entry) => text.replace(entry.raw, ""), content.replace(BACKFILL_HEADER, "")).replace(/\s+/g, " ").trim();
   const onMain = outside(branch) === outside(fork) || outside(branch) === outside(main);
   const [start, other] = onMain ? [main, branch] : [branch, main];
@@ -47948,19 +47952,28 @@ function mergeBibliographies(fork, main, branch) {
   const startKeys = new Set([...startBib.byKey.keys()].map((key) => key.toLowerCase()));
   let merged = start;
   const added = [];
+  const expected = new Map([...startBib.byKey.keys()].map((key) => [key, textOf(startBib, key)]));
   for (const key of /* @__PURE__ */ new Set([...forkBib.byKey.keys(), ...otherBib.byKey.keys()])) {
     const [before, mine, theirs] = [forkBib, startBib, otherBib].map((bib) => textOf(bib, key));
     if (theirs === before || theirs === mine)
       continue;
-    if (mine === before && mine !== void 0 && merged.includes(mine)) {
-      merged = merged.replace(mine, () => theirs ?? "");
-    } else if (mine === before && !startKeys.has(key.toLowerCase())) {
-      added.push(...otherBib.byKey.get(key) ?? []);
-    } else {
+    if (mine !== before || mine === void 0 && startKeys.has(key.toLowerCase())) {
       conflicts.push(key);
+      continue;
     }
+    expected.set(key, theirs);
+    if (mine === void 0)
+      added.push(...otherBib.byKey.get(key) ?? []);
+    else
+      merged = merged.replace(mine, () => theirs ?? "");
   }
-  return { merged: appendBibEntries(merged, added), conflicts };
+  merged = appendBibEntries(merged, added);
+  const result = parseBib(merged);
+  for (const key of /* @__PURE__ */ new Set([...expected.keys(), ...result.byKey.keys()])) {
+    if (textOf(result, key) !== expected.get(key))
+      conflicts.push(key);
+  }
+  return { merged, conflicts };
 }
 function parseBibtexBibfiles(configYaml) {
   const lines = configYaml.split("\n");
@@ -57131,6 +57144,8 @@ function invalidMetadataComment(mergedPrNumber, problems, workflowSource) {
 }
 
 // dist/rebase-merge.js
+var NoLongerOpen = class extends Error {
+};
 var isBibliography = (path9) => path9.endsWith(".bib");
 var short2 = (sha) => sha.slice(0, 7);
 var named = (paths) => paths.map((path9) => `\`${path9}\``).join(", ");
@@ -57153,7 +57168,7 @@ function planBranchMerge(fork, main, branch) {
   }
   return { entries, bibliographies, conflicts };
 }
-async function mergeMain(octokit, params, logger, policy) {
+async function mergeMain(octokit, params, checkOpen, logger, policy) {
   const { owner, repo, branch, baseBranch } = params;
   const { git, repos } = octokit.rest;
   const read = (what, call) => withRetry(`reading ${what}`, call, logger, policy).then(({ data }) => data);
@@ -57182,7 +57197,7 @@ async function mergeMain(octokit, params, logger, policy) {
   const main = await treeOf(mainSha);
   const head = await treeOf(headSha);
   const { entries, bibliographies, conflicts } = planBranchMerge(fork, main, head);
-  if (bibliographies.length === 0)
+  if (![...bibliographies, ...conflicts].some(isBibliography))
     return [];
   if (conflicts.length > 0) {
     throw new Error(`${baseBranch} and this PR have both changed ${named(conflicts)}`);
@@ -57191,7 +57206,7 @@ async function mergeMain(octokit, params, logger, policy) {
   for (const path9 of bibliographies) {
     const merge3 = mergeBibliographies(await textOf(fork.get(path9)), await textOf(main.get(path9)), await textOf(head.get(path9)));
     if (merge3.conflicts.length > 0) {
-      throw new Error(`${baseBranch} and this PR have each changed the same part of \`${path9}\`: ` + merge3.conflicts.join(", "));
+      throw new Error(`\`${path9}\` cannot be merged entry by entry with ${baseBranch}'s; to be settled by hand: ${merge3.conflicts.join(", ")}`);
     }
     files.push({ path: path9, content: merge3.merged });
   }
@@ -57209,6 +57224,7 @@ Both sides' bibliography entries are kept: ${bibliographies.join(", ")}`
   }, logger, policy);
   if (built.unchanged)
     throw new Error(`${baseBranch} already holds everything this PR changes`);
+  await checkOpen();
   await git.updateRef({ owner, repo, ref: `heads/${branch}`, sha: built.sha, force: false });
   return bibliographies;
 }
@@ -57221,8 +57237,17 @@ async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT
       logger.warning(`Could not post a comment on PR #${pullNumber}`);
     }
   };
+  const checkOpen = async () => {
+    const { data } = await withRetry(`reading PR #${pullNumber}`, () => octokit.rest.pulls.get({ owner, repo, pull_number: pullNumber }), logger, policy);
+    if (data.state !== "open")
+      throw new NoLongerOpen();
+    if (data.head.ref !== params.branch) {
+      throw new Error(`its head branch was ${params.branch} when the run began and is now ${data.head.ref}, which a re-run of the workflow will use`);
+    }
+  };
   let merged;
   try {
+    await checkOpen();
     const changed = await withRetry(`listing the files of PR #${pullNumber}`, () => octokit.paginate(octokit.rest.pulls.listFiles, {
       owner,
       repo,
@@ -57236,8 +57261,13 @@ async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT
       }
       return "none";
     }
-    merged = await mergeMain(octokit, params, logger, policy);
+    merged = await mergeMain(octokit, params, checkOpen, logger, policy);
   } catch (error4) {
+    const closed = error4 instanceof NoLongerOpen || await checkOpen().then(() => false, (now) => now instanceof NoLongerOpen);
+    if (closed) {
+      logger.info(`PR #${pullNumber}: merged or closed since the run began; left alone.`);
+      return "closed";
+    }
     const message = error4 instanceof Error ? error4.message : String(error4);
     logger.error(`PR #${pullNumber}: could not merge ${baseBranch} into it \u2014 ${message}`);
     await comment(mergeFailureComment({ mergedPrNumber, baseBranch, error: message }));
@@ -57250,7 +57280,7 @@ async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT
   logger.info(`PR #${pullNumber}: merged ${baseBranch} into it, keeping both sides' entries in ${merged.join(", ")}. No lecture was rebuilt.`);
   await comment(`\u267B\uFE0F **Merged \`${baseBranch}\` into this branch** after #${mergedPrNumber} was merged.
 
-Both PRs change ${named(merged)}. Both sides' entries are kept, and nothing else on this branch was changed: no lecture was rebuilt or translated.`);
+Both PRs change ${named(merged)}. Both sides' entries are kept. The rest of what this PR changes is as it was, with no lecture rebuilt or translated, and \`${baseBranch}\`'s other changes since the branch last had it came in too.`);
   return "merged";
 }
 
@@ -59388,6 +59418,8 @@ async function runRebase() {
             mergedCount++;
           if (outcome2 === "failed")
             errorCount++;
+          if (outcome2 === "closed")
+            skippedCount++;
           if (outcome2 !== "none")
             continue;
         }

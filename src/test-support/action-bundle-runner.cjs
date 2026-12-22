@@ -45,7 +45,9 @@
  *                  without `head.repo` is served with the edition as its head
  *                  repository, a branch in the edition itself, and one without
  *                  `base` as targeting `main`
- *   pullStates     optional { "<number>": state } a PR reads back as; "open"
+ *   pullStates     optional { "<number>": answer | [answers, in turn] } a PR
+ *                  reads back as: a state, or { state, ref } for one whose head
+ *                  branch was renamed. "open", on its own branch, when not listed
  *   treeUnchanged  optional: a new tree comes back as its base tree
  *   gitFailures    optional { trees | commits | refs: status } that call answers
  *   pullFiles      optional { "<number>": [paths] | { status } }: the files an
@@ -53,7 +55,9 @@
  *                  listed changes none
  *   commits        optional { "<sha>": { "<path>": content } | { status } |
  *                  { truncated: true } }: the edition's whole tree at a commit,
- *                  whose blobs are then served too (#368)
+ *                  whose blobs are then served too (#368). { content, mode, type }
+ *                  in place of a content is a file that is not a plain one.
+ *                  Directories are listed as well, as GitHub lists them
  *   mergeBase      optional: the SHA where the edition's `main` and a PR's
  *                  branch parted, as a comparison of the two reports it
  *
@@ -215,6 +219,9 @@ function readSourceTree(ref) {
   return json(200, { sha: ref, tree, truncated: Boolean(answer && answer.truncated) });
 }
 
+/** How many times each edition PR has been read. */
+const pullReads = new Map();
+
 /** The edition's blobs, by SHA, for the files of `scenario.commits`. */
 const blobs = new Map();
 function readEditionTree(sha) {
@@ -222,11 +229,20 @@ function readEditionTree(sha) {
   if (answer === undefined) return notFound();
   if (typeof answer.status === 'number') return json(answer.status, { message: 'tree unread' });
   if (answer.truncated === true) return json(200, { sha, tree: [], truncated: true });
-  const tree = Object.entries(answer).map(([path, content]) => {
-    const blob = crypto.createHash('sha1').update(content).digest('hex');
+  const sha1 = (text) => crypto.createHash('sha1').update(text).digest('hex');
+  const directories = new Map();
+  const tree = Object.entries(answer).map(([path, file]) => {
+    const { content, mode, type } = typeof file === 'string' ? { content: file } : file;
+    const blob = sha1(content);
     blobs.set(blob, content);
-    return { path, mode: '100644', type: 'blob', sha: blob };
+    // A directory's SHA changes with anything under it.
+    for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
+      const directory = path.slice(0, end);
+      directories.set(directory, sha1(`${directories.get(directory)}${path}${mode}${blob}`));
+    }
+    return { path, mode: mode ?? '100644', type: type ?? 'blob', sha: blob };
   });
+  for (const [path, sha] of directories) tree.push({ path, mode: '040000', type: 'tree', sha });
   return json(200, { sha, tree, truncated: false });
 }
 
@@ -335,7 +351,13 @@ function answerGitHub(request) {
   }
   if (method === 'GET' && pull && pull[1] === TARGET) {
     const number = Number(pull[2]);
-    return json(200, { number, state: scenario.pullStates?.[number] ?? 'open' });
+    const answers = [scenario.pullStates?.[number] ?? 'open'].flat();
+    const reads = pullReads.get(number) ?? 0;
+    pullReads.set(number, reads + 1);
+    const answer = answers[Math.min(reads, answers.length - 1)];
+    const { state, ref } = typeof answer === 'string' ? { state: answer } : answer;
+    const listed = (scenario.openPulls ?? []).find((open) => open.number === number);
+    return json(200, { number, state, head: { ref: ref ?? listed?.head.ref } });
   }
   if (method === 'PATCH' && pull && pull[1] === TARGET) {
     const number = Number(pull[2]);

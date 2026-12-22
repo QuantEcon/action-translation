@@ -321,6 +321,7 @@ async function runRebase(): Promise<void> {
           );
           if (outcome === 'merged') mergedCount++;
           if (outcome === 'failed') errorCount++;
+          if (outcome === 'closed') skippedCount++;
           if (outcome !== 'none') continue;
         }
 
