@@ -23,6 +23,8 @@
  * `formatPremiseRecovery` gives for its case instead. A lecture the check
  * found behind an open translation PR is synced; if it then fails, the issue
  * puts that diagnosis beside its error and advises merging the open PR first.
+ * A rebase the same check stops (#276, #287) gets `formatRebasePremiseRecovery`'s
+ * advice in its comment, and no resync.
  *
  * It lives outside `src/index.ts`, which cannot be imported (#169), so the
  * text is tested directly.
@@ -33,6 +35,7 @@ import { RESYNC_COMMAND } from './inputs.js';
 import type { TranslationSyncMetadata } from './pr-creator.js';
 import {
   formatPremiseRecovery,
+  formatRebasePremiseRecovery,
   formatStillOpenDiagnosis,
   HeldBackLecture,
   listOf,
@@ -470,8 +473,14 @@ export interface RebaseFailureInput {
    */
   failedReads?: FailedRead[];
   /**
-   * With `unreadStates` or `failedReads`: whether the rebase failed for
-   * anything else too, which keeps the general advice below theirs.
+   * Lectures whose translation on `main` does not start from the English the
+   * PR's change was written against (#276, #287): the premise check stopped
+   * the rebase for them, and each gets its own advice.
+   */
+  heldBack?: HeldBackLecture[];
+  /**
+   * With `unreadStates`, `failedReads` or `heldBack`: whether the rebase
+   * failed for anything else too, which keeps the general advice below theirs.
    */
   otherErrors?: boolean;
 }
@@ -554,6 +563,39 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
   ) {
     return lines.slice(0, -1).join('\n');
   }
+  const heldBack = input.heldBack ?? [];
+  if (heldBack.length > 0) {
+    lines.push(
+      ...formatRebasePremiseRecovery(
+        heldBack,
+        input.docsFolder,
+        input.metadata?.targetLanguage ?? '<language>'
+      ),
+      ''
+    );
+    // The stop leaves the whole PR as it was, so a file that overlaps the
+    // merged PR and was never in question is not rebuilt either.
+    const others = input.overlapping.filter(
+      (path) => !heldBack.some((lecture) => lecture.file === path || lecture.previousPath === path)
+    );
+    if (others.length > 0) {
+      const one = others.length === 1;
+      lines.push(
+        `The rest of this PR was left as it was too. Where it overlaps #${input.mergedPrNumber}, ` +
+          `in ${listOf(others.map((path) => `\`${path}\``))}, its branch may now conflict with ` +
+          `\`main\`: resolve ${one ? 'that' : 'those'} by hand on this branch, since the rebase ` +
+          `does not rebuild this PR while ${heldBack.length === 1 ? 'the lecture above stops' : 'the lectures above stop'} it.`,
+        ''
+      );
+    }
+    // A premise stop gets only its own advice, and the re-run advice for a
+    // failed read beside it: the general advice would offer a resync, which
+    // rebuilds from the same snapshot, and regenerating lectures that were
+    // never in question.
+    if (unread.length === 0 && failedReads.length === 0 && !input.otherErrors) {
+      return lines.slice(0, -1).join('\n');
+    }
+  }
   if (unread.length > 0) {
     const one = unread.length === 1;
     lines.push(
@@ -575,12 +617,18 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
   }
   if (failedReads.length > 0) {
     const one = failedReads.length === 1;
+    // Beside a premise stop, a re-run stops again until that lecture is settled.
+    const rerun =
+      heldBack.length > 0
+        ? `once it reads again, and ${heldBack.length === 1 ? 'the lecture above is' : 'the lectures above are'} ` +
+          'settled, re-run the failed rebase workflow run.'
+        : 'once it reads again, re-run the failed rebase workflow run, which rebuilds this PR ' +
+          'on the current `main`.';
     lines.push(
       `The rebase stopped before the branch moved, and translated nothing: ` +
         `${one ? 'the read below' : 'each read below'} answered something other than ` +
         '"not found", and what the rebase does with the lecture depends on it. A failed read ' +
-        'is transient more often than not: once it reads again, re-run the failed rebase ' +
-        'workflow run, which rebuilds this PR on the current `main`.',
+        `is transient more often than not: ${rerun}`,
       '',
       ...failedReads.map((read) => `- \`${read.file}\`: ${read.read} (${read.status})`)
     );

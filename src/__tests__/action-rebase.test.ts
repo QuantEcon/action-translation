@@ -122,6 +122,11 @@ interface Scenario {
   gitFailures?: { trees?: number; commits?: number; refs?: number };
   /** The model's replies, in turn; with none, every model call fails. */
   modelReplies?: string[];
+  /**
+   * The source's commit comparisons, by `<base>...<head>`: a status string, or
+   * `{ status }` to fail the request. One not listed answers 404.
+   */
+  compare?: Record<string, string | { status: number }>;
 }
 
 function rebaseScenario(extra: Partial<Scenario> = {}): Scenario {
@@ -1642,5 +1647,278 @@ describe('rebase mode, a `translate forward` PR the merged PR overlaps (#169 F19
     expect(log.requests.filter((line) => line.includes('/contents/'))).toEqual([]);
     expect(log.refUpdates).toEqual([]);
     expect(log.comments[0].body).toContain('**Not rebased**');
+  });
+});
+
+describe("rebase mode, the premise of the rebuild: main's translation starts from this PR's English (#276, #287)", () => {
+  const EN_BEFORE = '# Lecture X\n\nIntro.\n\n## Part One\n\nBody one.\n';
+  // The English the PR's source change leaves is the English it starts from,
+  // so a rebuild that goes ahead needs no model call.
+  const EN = EN_BEFORE;
+  /** English from a source change `main` got that this PR's change predates. */
+  const LATER = '# Lecture X\n\nIntro.\n\n## Part One\n\nBody one, revised later.\n';
+  /** English from a source change that never reached the edition. */
+  const OLDER = '# Lecture X\n\nIntro.\n\n## Part One\n\nBody one, as first written.\n';
+  const ML = '# പാഠം X\n\nആമുഖം.\n\n## ഭാഗം ഒന്ന്\n\nഉള്ളടക്കം.\n';
+  /** The source commit `main`'s state file for x.md records. */
+  const STATE_SHA = 'cafe000000000000000000000000000000000000';
+  const STATE_SHORT = STATE_SHA.slice(0, 7);
+  const SOURCE_SHORT = SOURCE_SHA.slice(0, 7);
+  const COMPARE_KEY = `${STATE_SHA}...${SOURCE_SHA}`;
+  const X_STATE = STATE.replace('source-sha: 1111111', `source-sha: ${STATE_SHA}`).replace(
+    'mode: NEW',
+    'mode: UPDATE'
+  );
+  /** An open translation PR in the edition, for another source PR, that carries x.md. */
+  const CARRIER = 33;
+  const carrierPull = {
+    number: CARRIER,
+    head: { ref: 'translation-sync-2026-10-30T00-00-00-pr-11', sha: 'head033' },
+    body: bodyFor({
+      ...METADATA,
+      sourcePR: 11,
+      sourceCommitSha: 'bead000000000000000000000000000000000000',
+      files: [{ path: 'lectures/x.md', type: 'markdown' }],
+    }),
+  };
+  const base = rebaseScenario();
+  /** The sibling rebuilds x.md as an update of main's copy; `main` records `STATE_SHA` for it. */
+  const scenario = (
+    englishAtState: string | { status: number },
+    compare: Record<string, string | { status: number }> = {},
+    extraPulls: Scenario['openPulls'] = []
+  ) =>
+    rebaseScenario({
+      openPulls: [
+        {
+          number: SIBLING_PR,
+          head: { ref: SIBLING_BRANCH, sha: 'head000' },
+          body: bodyFor({
+            ...METADATA,
+            files: [...METADATA.files, { path: 'lectures/x.md', type: 'markdown' }],
+          }),
+        },
+        ...extraPulls,
+      ],
+      source: {
+        ...base.source,
+        [`lectures/x.md@${SOURCE_SHA}`]: EN,
+        [`lectures/x.md@${SOURCE_SHA}^`]: EN_BEFORE,
+        [`lectures/x.md@${STATE_SHA}`]: englishAtState,
+      },
+      target: {
+        ...base.target,
+        'lectures/x.md': ML,
+        [`.translate/state/x.md.yml@${BASE}`]: X_STATE,
+      },
+      compare,
+    });
+  const sourceRead = `GET /repos/${SOURCE_REPO}/contents/lectures/x.md?ref=${STATE_SHA}`;
+  const compareRead = `GET /repos/${SOURCE_REPO}/compare/${COMPARE_KEY}`;
+  const pullListings = (log: RunLog) =>
+    log.requests.filter((line) => line === `GET /repos/${EDITION}/pulls`);
+
+  it("stops, with no model call and the branch untouched, for a lecture main's translation has carried past this PR's source commit", () => {
+    const run = runRebase('premise-ahead', scenario(LATER, { [COMPARE_KEY]: 'behind' }));
+    const log = checkedLog(run, 1);
+
+    expect(log.requests).toContain(sourceRead);
+    expect(log.requests).toContain(compareRead);
+    // Nothing to look for in the open PRs: a lecture ahead has no carrier.
+    expect(pullListings(log)).toHaveLength(1);
+    expect(log.trees).toEqual([]);
+    expect(log.commits).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments).toHaveLength(1);
+    const { body } = log.comments[0];
+    expect(body).toContain(
+      'premise check stopped 1 lecture(s); branch left untouched: Translation ahead: ' +
+        "lectures/x.md: the translation of it on the edition's default branch is at source " +
+        `\`${STATE_SHORT}\`, which is later than the source commit this PR translates, ` +
+        `\`${SOURCE_SHORT}\`.`
+    );
+    expect(body).toContain(
+      `- \`lectures/x.md\`: \`main\`'s translation is at source \`${STATE_SHORT}\`, later than ` +
+        `\`${SOURCE_SHORT}\`, the source commit this PR translates.`
+    );
+    expect(body).toContain(
+      "A later rebase checks it again against `main`'s state file, whatever this PR's branch " +
+        'then holds'
+    );
+    // Its own advice only: no resync, which rebuilds from the same snapshot,
+    // and no regeneration of lectures that were never in question.
+    expect(body).not.toContain('translate-resync');
+    expect(body).not.toContain('Resolve the conflicts by hand');
+    expect(body).not.toContain('re-run the failed rebase workflow run');
+  });
+
+  it('stops, with no model call and the branch untouched, for a lecture behind a change no open PR carries', () => {
+    const run = runRebase('premise-behind', scenario(OLDER, { [COMPARE_KEY]: 'ahead' }));
+    const log = checkedLog(run, 1);
+
+    // The run's own listing, and the check's, which finds only this PR.
+    expect(pullListings(log)).toHaveLength(2);
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    const { body } = log.comments[0];
+    expect(body).toContain(
+      "Translation behind: lectures/x.md: the translation of it on the edition's default " +
+        `branch is at source \`${STATE_SHORT}\`.`
+    );
+    expect(body).toContain('QuantEcon/action-translation#287');
+    expect(body).toContain(
+      'Recover the lecture on `main` first with `translate forward -f x.md`, run from a ' +
+        "checkout of the source's default branch."
+    );
+    expect(body).toContain(
+      '`translate status -s <source clone> -t <edition clone> -l ml -d lectures -f x.md ' +
+        '--write-state --carried`'
+    );
+    expect(body).not.toContain('translate-resync');
+  });
+
+  it('rebuilds, as a stacked PR, a lecture behind a change an open translation PR carries', () => {
+    const run = runRebase(
+      'premise-still-open',
+      scenario(OLDER, { [COMPARE_KEY]: 'ahead' }, [carrierPull])
+    );
+    const log = checkedLog(run, 0);
+
+    expect(run.stdout).toContain(
+      `lectures/x.md: the translation is at source ${STATE_SHORT}, behind the English this PR ` +
+        `changed; translation PR ${EDITION}#${CARRIER}, still open in the edition, carries the ` +
+        'lecture. Rebuilding as before'
+    );
+    expect(log.refUpdates).toHaveLength(1);
+    expect(log.comments.map((c) => c.body)).toEqual([
+      expect.stringContaining('**Automatically rebased**'),
+    ]);
+    const entry = log.trees[0].tree.find((e) => e.path === '.translate/state/x.md.yml');
+    expect(String(entry!.content)).toMatch(new RegExp(`^source-sha: ${SOURCE_SHA}\n`));
+  });
+
+  it("rebuilds a lecture whose translation on main starts from this PR's English at an earlier commit", () => {
+    const run = runRebase('premise-holds', scenario(EN_BEFORE, { [COMPARE_KEY]: 'ahead' }));
+    const log = checkedLog(run, 0);
+
+    expect(log.requests).toContain(sourceRead);
+    expect(log.requests).toContain(compareRead);
+    expect(run.stdout).toContain(
+      `lectures/x.md: premise holds — the translation is at source ${STATE_SHORT}, whose ` +
+        'English is the English this PR changed'
+    );
+    expect(log.refUpdates).toHaveLength(1);
+  });
+
+  it('stops for a lecture whose English matches but whose state file on main is at a later commit: source-sha never moves back', () => {
+    const run = runRebase('premise-holds-later', scenario(EN_BEFORE, { [COMPARE_KEY]: 'behind' }));
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain(
+      "Translation ahead: lectures/x.md: the translation of it on the edition's default branch " +
+        `is at source \`${STATE_SHORT}\`, which is later than the source commit this PR translates`
+    );
+    expect(log.comments[0].body).not.toContain('translate-resync');
+  });
+
+  it('stops, with the re-run advice, when the comparison that tells ahead from behind fails', () => {
+    const run = runRebase(
+      'premise-compare-502',
+      scenario(LATER, { [COMPARE_KEY]: { status: 502 } }, [carrierPull])
+    );
+    const log = checkedLog(run, 1);
+
+    // Not taken as behind: the open PRs are not looked at for it.
+    expect(pullListings(log)).toHaveLength(1);
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    const { body } = log.comments[0];
+    expect(body).toContain('re-run the failed rebase workflow run');
+    expect(body).toContain(
+      `- \`lectures/x.md\`: the comparison of ${STATE_SHORT} with ${SOURCE_SHORT} in ` +
+        `${SOURCE_REPO} (status 502: HTTP 502)`
+    );
+    expect(body).not.toContain('translate forward');
+    expect(body).not.toContain('translate-resync');
+  });
+
+  it("stops, with the re-run advice, when the English at main's recorded commit cannot be read", () => {
+    const run = runRebase('premise-source-502', scenario({ status: 502 }));
+    const log = checkedLog(run, 1);
+
+    expect(log.requests.filter((line) => line.includes('/compare/'))).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    const { body } = log.comments[0];
+    expect(body).toContain(
+      `- \`lectures/x.md\`: lectures/x.md from ${SOURCE_REPO} at ${STATE_SHORT} ` +
+        '(status 502: HTTP 502)'
+    );
+    expect(body).toContain('re-run the failed rebase workflow run');
+    expect(body).not.toContain('translate forward');
+  });
+
+  it('stops a rename whose new path main already holds at a later commit, rather than overwrite that copy', () => {
+    // A later source PR edited q2.md, and its sync translated q2.md as new and
+    // merged first: main has q1.md at STATE_SHA and q2.md at a later commit.
+    const DEST_SHA = 'dade000000000000000000000000000000000000';
+    const run = runRebase(
+      'premise-rename-destination',
+      rebaseScenario({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor({
+              ...METADATA,
+              files: [
+                ...METADATA.files,
+                { path: 'lectures/q2.md', type: 'renamed', previousPath: 'lectures/q1.md' },
+              ],
+            }),
+          },
+        ],
+        source: {
+          ...base.source,
+          [`lectures/q2.md@${SOURCE_SHA}`]: EN,
+          [`lectures/q1.md@${SOURCE_SHA}^`]: EN_BEFORE,
+          [`lectures/q1.md@${STATE_SHA}`]: EN_BEFORE,
+        },
+        target: {
+          ...base.target,
+          [`lectures/q1.md@${BASE}`]: ML,
+          [`lectures/q2.md@${BASE}`]: ML,
+          [`.translate/state/q1.md.yml@${BASE}`]: X_STATE,
+          [`.translate/state/q2.md.yml@${BASE}`]: X_STATE.replace(STATE_SHA, DEST_SHA),
+        },
+        compare: { [`${DEST_SHA}...${SOURCE_SHA}`]: 'behind' },
+      })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    const { body } = log.comments[0];
+    expect(body).toContain(
+      "Translation ahead: lectures/q2.md (renamed from lectures/q1.md): the edition's default " +
+        'branch already has the lecture under its new name, translated at source `dade000`'
+    );
+    expect(body).toContain("keeping this PR's removal of `lectures/q1.md` and its state file");
+    expect(body).toContain('Where it overlaps #' + MERGED_PR + ', in `lectures/_toc.yml`');
+    expect(body).not.toContain('translate-resync');
+  });
+
+  it('rebuilds as before when the source has no file at the recorded commit', () => {
+    const base404 = scenario(EN_BEFORE);
+    delete (base404.source as Record<string, unknown>)[`lectures/x.md@${STATE_SHA}`];
+    const run = runRebase('premise-uncheckable', base404);
+    const log = checkedLog(run, 0);
+
+    expect(run.stdout).toContain(
+      `lectures/x.md: premise not checked — the source has no lectures/x.md at ${STATE_SHORT}; ` +
+        'rebuilding as before'
+    );
+    expect(log.refUpdates).toHaveLength(1);
   });
 });

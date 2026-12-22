@@ -51,6 +51,22 @@
  * commit comparison; and a run with a lecture behind lists the edition's open
  * PRs once.
  *
+ * Rebase mode runs the same check before it rebuilds a PR on the edition's
+ * current `main` (#276's rebase path, #287): the state files are `main`'s and
+ * the source commit is the one the PR translates. A lecture `behind` or
+ * `ahead` stops that PR's rebuild before its branch moves, since rebase
+ * never commits only part of a PR. Rebase also compares the commits when the
+ * English is equal, to the old English or the new, and takes a state file at
+ * a later commit for `ahead`: the rebuilt state file records the PR's source
+ * commit, so rebase never moves a lecture's `source-sha` backwards. For a
+ * rename it compares the new path's state file too, when `main` already holds
+ * one, since the rebuild would overwrite that copy. There a
+ * read or comparison that would decide the case and fails stops the lecture
+ * too, as every read that decides a rebase does
+ * (`D-2026-11-15-only-a-404-means-absent`), where sync lets it through. A
+ * rebase therefore costs a source read and a comparison for each lecture it
+ * rebuilds as an update with a usable `source-sha`.
+ *
  * It lives outside `src/index.ts`, which cannot be imported (#169), so its
  * logic is tested directly.
  */
@@ -58,7 +74,7 @@
 import * as yaml from 'js-yaml';
 import { isOwnTranslationPull } from './branch-naming.js';
 import { parseTranslationSyncMetadata } from './pr-creator.js';
-import type { UnreadState } from './recovery-advice.js';
+import type { FailedRead, UnreadState } from './recovery-advice.js';
 import type { FileToSync, Logger } from './sync-orchestrator.js';
 import { docsRelativePath, stateFileFor } from './sync-scope.js';
 
@@ -168,6 +184,12 @@ interface MismatchDetails {
 /** A lecture the check kept out of the run: `behind` or `ahead`. */
 export interface HeldBackLecture extends MismatchDetails {
   case: 'behind' | 'ahead';
+  /**
+   * Rebase only, for a rename: `main` already holds the lecture under its new
+   * path, and that copy's state file (`statePath`) is at a later commit than
+   * the one this PR translates.
+   */
+  atDestination?: boolean;
 }
 
 /**
@@ -234,6 +256,20 @@ export function findCarryingPulls(
  */
 export const STALE_SNAPSHOT_ISSUE = 'QuantEcon/action-translation#276';
 
+/**
+ * The engine's issue on a state file advanced past a change that never
+ * landed (#287), as messages cite it, for the same reason.
+ */
+export const UNAPPLIED_CHANGE_ISSUE = 'QuantEcon/action-translation#287';
+
+/**
+ * Which run the check serves. `sync` (the default) lets a lecture through
+ * when a read that would decide its case fails, and words its errors for a
+ * sync; `rebase` stops the lecture instead, and words them for a rebuild of
+ * a translation PR on the edition's current `main`.
+ */
+export type PremiseCaller = 'sync' | 'rebase';
+
 /** A commit SHA as messages print it. */
 export function shortSha(sha: string): string {
   return sha.slice(0, 7);
@@ -253,12 +289,46 @@ export function listOf(items: string[]): string {
 
 /**
  * The error a held-back lecture records, which the failure issue lists in
- * place of a parity listing. It says which case the lecture is in, and that
- * nothing was sent to the model.
+ * place of a parity listing, or which a rebase's failure comment quotes. It
+ * says which case the lecture is in, and that nothing was sent to the model.
  */
-export function formatHeldBackError(lecture: HeldBackLecture, targetLanguage: string): string {
-  const at = `${targetLanguage}'s translation of it is at source \`${shortSha(lecture.stateSha)}\``;
+export function formatHeldBackError(
+  lecture: HeldBackLecture,
+  targetLanguage: string,
+  caller: PremiseCaller = 'sync'
+): string {
   const label = lectureLabel(lecture);
+  if (caller === 'rebase') {
+    const at = `the translation of it on the edition's default branch is at source \`${shortSha(lecture.stateSha)}\``;
+    const tail = 'This PR was not rebuilt, and no model call was made.';
+    switch (lecture.case) {
+      case 'behind':
+        return (
+          `Translation behind: ${label}: ${at}. The source changed the lecture after that and ` +
+          `before the change this PR carries, that change never reached the edition, and no ` +
+          `open translation PR carries it, so rebuilding this PR on it would record the lecture ` +
+          `as synced past a change it never got (${UNAPPLIED_CHANGE_ISSUE}). ${tail}`
+        );
+      case 'ahead':
+        if (lecture.atDestination) {
+          return (
+            `Translation ahead: ${label}: the edition's default branch already has the lecture ` +
+            `under its new name, translated at source \`${shortSha(lecture.stateSha)}\`, which ` +
+            `is later than the source commit this PR translates, ` +
+            `\`${shortSha(lecture.sourceSha)}\`. Rebuilding this PR's rename would overwrite ` +
+            `that copy, and move its state file back to the older commit ` +
+            `(${STALE_SNAPSHOT_ISSUE}). ${tail}`
+          );
+        }
+        return (
+          `Translation ahead: ${label}: ${at}, which is later than the source commit this PR ` +
+          `translates, \`${shortSha(lecture.sourceSha)}\`. Rebuilding this PR's change on it ` +
+          `would move its state file back to that older commit, and undo any change the source ` +
+          `made to the lecture since (${STALE_SNAPSHOT_ISSUE}). ${tail}`
+        );
+    }
+  }
+  const at = `${targetLanguage}'s translation of it is at source \`${shortSha(lecture.stateSha)}\``;
   const tail = 'It was not synced, and no model call was made.';
   switch (lecture.case) {
     case 'behind':
@@ -373,6 +443,92 @@ export function formatPremiseRecovery(
   ];
 }
 
+/**
+ * The advice a rebase's failure comment gives for the lectures the premise
+ * check stopped (#276, #287), one item per lecture, or an empty list when
+ * there are none. The PR's branch was left as it was, so each item says how
+ * to settle the lecture on `main` or on the branch; a later rebase of the PR
+ * stops on it again until one of them changes.
+ */
+export function formatRebasePremiseRecovery(
+  heldBack: HeldBackLecture[],
+  docsFolder: string,
+  targetLanguage: string
+): string[] {
+  if (heldBack.length === 0) return [];
+  const match =
+    "make the lecture and its state file on this PR's branch match `main`'s, or close the " +
+    'PR if nothing else is left in it';
+  const items = heldBack.map((lecture) => {
+    const label = lecture.previousPath
+      ? `\`${lecture.file}\` (renamed from \`${lecture.previousPath}\`)`
+      : `\`${lecture.file}\``;
+    const state = `\`${shortSha(lecture.stateSha)}\``;
+    const forward = `\`translate forward -f ${docsRelativePath(lecture.file, docsFolder)}\``;
+    const move = lecture.previousPath
+      ? `, after moving the edition's \`${lecture.previousPath}\` and its state file to the new name`
+      : '';
+    switch (lecture.case) {
+      case 'ahead':
+        if (lecture.atDestination && lecture.previousPath) {
+          return (
+            `- ${label}: \`main\` already has the lecture under its new name, translated at ` +
+            `source ${state}, later than \`${shortSha(lecture.sourceSha)}\`, the source commit ` +
+            `this PR translates, so that copy is newer than this PR's rebuild would be. Keep ` +
+            `it: make \`${lecture.file}\` and its state file on this PR's branch match ` +
+            `\`main\`'s, keeping this PR's removal of \`${lecture.previousPath}\` and its state ` +
+            `file. If nothing else is left in the PR, close it and remove ` +
+            `\`${lecture.previousPath}\` and its state file from \`main\` by PR instead.`
+          );
+        }
+        return (
+          `- ${label}: \`main\`'s translation is at source ${state}, later than ` +
+          `\`${shortSha(lecture.sourceSha)}\`, the source commit this PR translates. If it ` +
+          `already has this PR's change, nothing is owed for the lecture: ${match}. If it does ` +
+          `not, carry this PR's change into \`main\`'s translation by hand on this branch, ` +
+          `keeping \`main\`'s state file, or bring the lecture up to date on \`main\` with ` +
+          `${forward}${move}, run from a checkout of the source's default branch, and then ` +
+          `${match}.`
+        );
+      case 'behind': {
+        const statusFile = docsRelativePath(lecture.previousPath ?? lecture.file, docsFolder);
+        const status =
+          `\`translate status -s <source clone> -t <edition clone> -l ${targetLanguage} ` +
+          `-d ${cliDocsFolder(docsFolder)} -f ${statusFile} --write-state --carried\``;
+        return [
+          `- ${label}: \`main\`'s translation is at source ${state}, behind the English this ` +
+            `PR's change starts from, and no open translation PR carries the changes in ` +
+            `between. Recover the lecture on \`main\` first with ${forward}${move}, run from a ` +
+            `checkout of the source's default branch. That includes this PR's change, so then ` +
+            `${match}.`,
+          `  - If \`main\` already has the changes made since ${state}, the state file is ` +
+            `wrong, not the lecture: sibling sync PRs merged out of source order can leave it ` +
+            `at the older PR's commit. Correct it instead of regenerating the lecture: check ` +
+            `out \`${shortSha(lecture.sourceSha)}^\`, the parent of this PR's source commit, in ` +
+            `a source clone, run ${status}, bring the state file to \`main\` by PR, and then ` +
+            `re-run the failed rebase workflow run.`,
+        ].join('\n');
+      }
+    }
+  });
+  const one = heldBack.length === 1;
+  return [
+    `The rebase stopped before the branch moved, and translated nothing: \`main\`'s ` +
+      `translation of ${one ? 'the lecture' : 'each lecture'} below is at a source commit ` +
+      `this PR's change cannot be rebuilt on. A later rebase checks ` +
+      `${one ? 'it' : 'them'} again against \`main\`'s state ${one ? 'file' : 'files'}, ` +
+      `whatever this PR's branch then holds, since a rebase rebuilds the PR from its source ` +
+      `change and not from its branch: once \`main\` is past this PR's source commit, as ` +
+      `after \`translate forward\`, every later rebase of this PR stops here until it merges ` +
+      `or closes.`,
+    '',
+    ...items,
+    '',
+    '`translate forward` regenerates the whole lecture. On a lecture that has been natively ' +
+      'reviewed, carry the missed changes in by hand instead.',
+  ];
+}
+
 // =============================================================================
 // THE CHECK
 // =============================================================================
@@ -459,6 +615,8 @@ export interface PremiseInput {
   prNumber: number;
   edition: Repo;
   targetLanguage: string;
+  /** Which run the check serves; `sync` when left out. */
+  caller?: PremiseCaller;
 }
 
 /** What the check decided. */
@@ -483,13 +641,21 @@ export interface PremiseResult {
    * transient. Absent when there are none.
    */
   unreadStates?: UnreadState[];
+  /**
+   * For `caller: 'rebase'` only: the reads among those `errors` name that
+   * would have decided a lecture's case and failed, for the re-run advice. A
+   * failed read is usually transient. Absent when there are none.
+   */
+  failedReads?: FailedRead[];
 }
 
 /**
  * Check each lecture in update mode, before any model call. Hold back those
  * whose translation does not start from this PR's old English, unless an open
  * translation PR in the edition carries the lecture: that one syncs as before,
- * with its diagnosis recorded. Other files pass through untouched.
+ * with its diagnosis recorded. Other files pass through untouched. With
+ * `caller: 'rebase'`, a failed read that would decide a lecture's case holds
+ * it back too, with a `failedReads` entry.
  */
 export async function checkSyncPremise(
   input: PremiseInput,
@@ -497,13 +663,29 @@ export async function checkSyncPremise(
   logger: Logger
 ): Promise<PremiseResult> {
   const edition = `${input.edition.owner}/${input.edition.repo}`;
+  const source = `${input.source.owner}/${input.source.repo}`;
+  const rebase = input.caller === 'rebase';
+  const asBefore = rebase ? 'rebuilding as before' : 'syncing as before';
   // In file order: a file to sync, a held-back file's error, or a file whose
   // English differs, whose case the listing of open PRs below may still change.
   const outcomes: Array<
     | { keep: FileToSync }
-    | { error: string; unread?: UnreadState }
+    | { error: string; unread?: UnreadState; failedRead?: FailedRead }
     | { mismatch: PremiseMismatch; file: FileToSync }
   > = [];
+  /**
+   * Rebase only: a read that would have decided a lecture's case failed, so
+   * the lecture stops with the re-run advice, where sync lets it through.
+   */
+  const failedReadOutcome = (filename: string, what: string, error: unknown) => {
+    const status = `status ${statusOf(error) ?? 'unknown'}: ${messageOf(error)}`;
+    const message =
+      `Fetch failed (premise): ${filename}: could not read ${what} (${status}), so whether ` +
+      `its translation starts from this PR's English could not be checked. This PR was not ` +
+      `rebuilt.`;
+    logger.error(message);
+    return { error: message, failedRead: { file: filename, read: what, status } };
+  };
 
   for (const file of input.files) {
     if (!takesUpdateMode(file)) {
@@ -513,16 +695,58 @@ export async function checkSyncPremise(
     const lecturePath = editionPath(file);
     const statePath = stateFileFor(lecturePath, input.docsFolder);
     const uncheckable = (why: string) => {
-      logger.info(`${file.filename}: premise not checked — ${why}; syncing as before`);
+      logger.info(`${file.filename}: premise not checked — ${why}; ${asBefore}`);
       outcomes.push({ keep: file });
     };
+
+    // A rebuilt rename writes its new path. When `main` already holds that
+    // path, as when a later source PR's sync translated it there first, the
+    // rebuild would overwrite that copy and stamp it with this PR's older
+    // commit: in a rebase, the new path's state file is compared too (#276).
+    // Its read is the one the run makes for the state file it writes.
+    if (rebase && file.type === 'renamed' && file.previousFilename) {
+      const destinationPath = stateFileFor(file.filename, input.docsFolder);
+      const destination = input.stateReads.get(destinationPath);
+      const destinationSha =
+        destination?.status === 'found' ? recordedSourceSha(destination.content) : undefined;
+      if (destinationSha) {
+        let comparison: string;
+        try {
+          comparison = await reader.compareSource(destinationSha, input.sourceSha);
+        } catch (error) {
+          outcomes.push(
+            failedReadOutcome(
+              file.filename,
+              `the comparison of ${shortSha(destinationSha)} with ${shortSha(input.sourceSha)} in ${source}`,
+              error
+            )
+          );
+          continue;
+        }
+        if (comparison === 'behind') {
+          outcomes.push({
+            file,
+            mismatch: {
+              file: file.filename,
+              previousPath: file.previousFilename,
+              statePath: destinationPath,
+              stateSha: destinationSha,
+              sourceSha: input.sourceSha,
+              case: 'ahead',
+              atDestination: true,
+            },
+          });
+          continue;
+        }
+      }
+    }
 
     const read = input.stateReads.get(statePath) ?? { status: 'missing' };
     if (read.status === 'error') {
       const error =
         `Fetch failed (state): ${file.filename}: could not read ${statePath} from ${edition} ` +
         `(${read.message}), so whether its translation starts from this PR's English could not ` +
-        `be checked. It was not synced.`;
+        `be checked. ${rebase ? 'This PR was not rebuilt.' : 'It was not synced.'}`;
       logger.error(error);
       outcomes.push({ error, unread: { file: file.filename, statePath, status: read.message } });
       continue;
@@ -545,6 +769,16 @@ export async function checkSyncPremise(
     try {
       englishAtState = await reader.readSource(lecturePath, stateSha);
     } catch (error) {
+      if (rebase) {
+        outcomes.push(
+          failedReadOutcome(
+            file.filename,
+            `${lecturePath} from ${source} at ${shortSha(stateSha)}`,
+            error
+          )
+        );
+        continue;
+      }
       logger.warning(
         `${file.filename}: premise not checked — could not read ${lecturePath} at ` +
           `${shortSha(stateSha)} from the source (status ${statusOf(error) ?? 'unknown'}): ` +
@@ -559,7 +793,40 @@ export async function checkSyncPremise(
     }
 
     const judgement = judgePremise(file.oldContent, file.newContent, englishAtState);
-    if (judgement === 'holds') {
+
+    // When the translation is not at this change's starting English, which
+    // side of the change it is on decides the advice; when the comparison
+    // fails, a sync assumes the usual case, behind. In a rebase it decides
+    // more: whether an open PR can let the lecture through, or nothing can.
+    // A rebase compares even when the English matches, because the rebuilt
+    // state file records this PR's source commit: on a translation whose
+    // state is at a later commit, the rebuild would move `source-sha`
+    // backwards, and, where the later English is the old English again (a
+    // revert), carry in a change the source has since undone (#276).
+    let comparison: string | undefined;
+    if (judgement === 'mismatch' || rebase) {
+      try {
+        comparison = await reader.compareSource(stateSha, input.sourceSha);
+      } catch (error) {
+        if (rebase) {
+          outcomes.push(
+            failedReadOutcome(
+              file.filename,
+              `the comparison of ${shortSha(stateSha)} with ${shortSha(input.sourceSha)} in ${source}`,
+              error
+            )
+          );
+          continue;
+        }
+        logger.warning(
+          `${file.filename}: could not compare source ${shortSha(stateSha)} with ` +
+            `${shortSha(input.sourceSha)} (${messageOf(error)}); reporting it as behind`
+        );
+      }
+    }
+    // `behind`: this PR's source commit is behind the recorded commit.
+    const later = comparison === 'behind';
+    if (judgement === 'holds' && !later) {
       logger.info(
         `${file.filename}: premise holds — the translation is at source ${shortSha(stateSha)}, ` +
           `whose English is the English this PR changed`
@@ -567,26 +834,13 @@ export async function checkSyncPremise(
       outcomes.push({ keep: file });
       continue;
     }
-    if (judgement === 'carried') {
+    if (judgement === 'carried' && !later) {
       logger.info(
         `${file.filename}: the translation is at source ${shortSha(stateSha)}, whose English ` +
-          `is this PR's new English; syncing as before`
+          `is this PR's new English; ${asBefore}`
       );
       outcomes.push({ keep: file });
       continue;
-    }
-
-    // The translation is not at this change's starting English. Which side of
-    // the change it is on decides the advice; when the comparison fails, the
-    // usual case, behind, is assumed.
-    let comparison: string | undefined;
-    try {
-      comparison = await reader.compareSource(stateSha, input.sourceSha);
-    } catch (error) {
-      logger.warning(
-        `${file.filename}: could not compare source ${shortSha(stateSha)} with ` +
-          `${shortSha(input.sourceSha)} (${messageOf(error)}); reporting it as behind`
-      );
     }
     outcomes.push({
       file,
@@ -598,8 +852,7 @@ export async function checkSyncPremise(
         statePath,
         stateSha,
         sourceSha: input.sourceSha,
-        // `behind`: this PR's merge commit is behind the recorded commit.
-        case: comparison === 'behind' ? 'ahead' : 'behind',
+        case: later ? 'ahead' : 'behind',
       },
     });
   }
@@ -610,24 +863,34 @@ export async function checkSyncPremise(
   if (behind.length > 0) {
     // One listing for the whole run, and only when a lecture is behind. A
     // listing that fails leaves each lecture reported as behind, without a PR,
-    // and so held back.
+    // and so held back; in a rebase, each stops with the re-run advice.
     let pulls: OpenPull[] | undefined;
     try {
       pulls = await reader.listOpenPulls();
     } catch (error) {
-      logger.warning(
-        `Could not list the open PRs in ${edition} (${messageOf(error)}); the lectures behind ` +
-          `are reported without one`
-      );
+      if (rebase) {
+        for (const entry of behind) {
+          const index = outcomes.indexOf(entry);
+          outcomes[index] = failedReadOutcome(
+            entry.mismatch.file,
+            `the open PRs in ${edition}, one of which may carry the lecture`,
+            error
+          );
+        }
+      } else {
+        logger.warning(
+          `Could not list the open PRs in ${edition} (${messageOf(error)}); the lectures ` +
+            `behind are reported without one`
+        );
+      }
     }
     if (pulls) {
-      const sourceRepo = `${input.source.owner}/${input.source.repo}`;
       for (const entry of behind) {
         const { file, previousPath } = entry.mismatch;
         const numbers = findCarryingPulls(
           pulls,
           previousPath ? [file, previousPath] : [file],
-          { repo: sourceRepo, number: input.prNumber },
+          { repo: source, number: input.prNumber },
           edition
         );
         if (numbers.length > 0) {
@@ -648,6 +911,7 @@ export async function checkSyncPremise(
     } else if ('error' in entry) {
       result.errors.push(entry.error);
       if (entry.unread) (result.unreadStates ??= []).push(entry.unread);
+      if (entry.failedRead) (result.failedReads ??= []).push(entry.failedRead);
     } else if (entry.mismatch.case === 'still-open') {
       const lecture = entry.mismatch;
       const one = lecture.openPulls.length === 1;
@@ -655,12 +919,12 @@ export async function checkSyncPremise(
         `${lecture.file}: the translation is at source ${shortSha(lecture.stateSha)}, behind ` +
           `the English this PR changed; ${one ? 'translation PR' : 'translation PRs'} ` +
           `${listOf(lecture.openPulls)}, still open in the edition, ${one ? 'carries' : 'carry'} ` +
-          `the lecture. Syncing as before`
+          `the lecture. ${rebase ? 'Rebuilding' : 'Syncing'} as before`
       );
       result.files.push(entry.file);
       result.stillOpen.push(lecture);
     } else {
-      const error = formatHeldBackError(entry.mismatch, input.targetLanguage);
+      const error = formatHeldBackError(entry.mismatch, input.targetLanguage, input.caller);
       logger.error(error);
       result.heldBack.push(entry.mismatch);
       result.errors.push(error);

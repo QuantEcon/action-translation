@@ -56495,13 +56495,15 @@ var RebaseReadError = class extends Error {
   unreadStates;
   otherErrors;
   failedReads;
-  constructor(message, deletedSinceOpened, addedOnMainSinceOpened = [], unreadStates = [], otherErrors = false, failedReads = []) {
+  heldBack;
+  constructor(message, deletedSinceOpened, addedOnMainSinceOpened = [], unreadStates = [], otherErrors = false, failedReads = [], heldBack = []) {
     super(message);
     this.deletedSinceOpened = deletedSinceOpened;
     this.addedOnMainSinceOpened = addedOnMainSinceOpened;
     this.unreadStates = unreadStates;
     this.otherErrors = otherErrors;
     this.failedReads = failedReads;
+    this.heldBack = heldBack;
     this.name = "RebaseReadError";
   }
 };
@@ -56557,6 +56559,7 @@ function findCarryingPulls(pulls, paths, sourcePr, edition) {
   return numbers.sort((a, b) => a - b);
 }
 var STALE_SNAPSHOT_ISSUE = "QuantEcon/action-translation#276";
+var UNAPPLIED_CHANGE_ISSUE = "QuantEcon/action-translation#287";
 function shortSha(sha) {
   return sha.slice(0, 7);
 }
@@ -56568,9 +56571,22 @@ function listOf(items) {
     return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
-function formatHeldBackError(lecture, targetLanguage) {
-  const at = `${targetLanguage}'s translation of it is at source \`${shortSha(lecture.stateSha)}\``;
+function formatHeldBackError(lecture, targetLanguage, caller = "sync") {
   const label = lectureLabel2(lecture);
+  if (caller === "rebase") {
+    const at2 = `the translation of it on the edition's default branch is at source \`${shortSha(lecture.stateSha)}\``;
+    const tail2 = "This PR was not rebuilt, and no model call was made.";
+    switch (lecture.case) {
+      case "behind":
+        return `Translation behind: ${label}: ${at2}. The source changed the lecture after that and before the change this PR carries, that change never reached the edition, and no open translation PR carries it, so rebuilding this PR on it would record the lecture as synced past a change it never got (${UNAPPLIED_CHANGE_ISSUE}). ${tail2}`;
+      case "ahead":
+        if (lecture.atDestination) {
+          return `Translation ahead: ${label}: the edition's default branch already has the lecture under its new name, translated at source \`${shortSha(lecture.stateSha)}\`, which is later than the source commit this PR translates, \`${shortSha(lecture.sourceSha)}\`. Rebuilding this PR's rename would overwrite that copy, and move its state file back to the older commit (${STALE_SNAPSHOT_ISSUE}). ${tail2}`;
+        }
+        return `Translation ahead: ${label}: ${at2}, which is later than the source commit this PR translates, \`${shortSha(lecture.sourceSha)}\`. Rebuilding this PR's change on it would move its state file back to that older commit, and undo any change the source made to the lecture since (${STALE_SNAPSHOT_ISSUE}). ${tail2}`;
+    }
+  }
+  const at = `${targetLanguage}'s translation of it is at source \`${shortSha(lecture.stateSha)}\``;
   const tail = "It was not synced, and no model call was made.";
   switch (lecture.case) {
     case "behind":
@@ -56609,6 +56625,40 @@ function formatPremiseRecovery(heldBack, docsFolder, targetLanguage) {
   });
   return [
     `These lectures were not synced: ${targetLanguage}'s translation of each does not start from the English this PR changed, so its change cannot be carried in.`,
+    "",
+    ...items,
+    "",
+    "`translate forward` regenerates the whole lecture. On a lecture that has been natively reviewed, carry the missed changes in by hand instead."
+  ];
+}
+function formatRebasePremiseRecovery(heldBack, docsFolder, targetLanguage) {
+  if (heldBack.length === 0)
+    return [];
+  const match = "make the lecture and its state file on this PR's branch match `main`'s, or close the PR if nothing else is left in it";
+  const items = heldBack.map((lecture) => {
+    const label = lecture.previousPath ? `\`${lecture.file}\` (renamed from \`${lecture.previousPath}\`)` : `\`${lecture.file}\``;
+    const state = `\`${shortSha(lecture.stateSha)}\``;
+    const forward = `\`translate forward -f ${docsRelativePath(lecture.file, docsFolder)}\``;
+    const move = lecture.previousPath ? `, after moving the edition's \`${lecture.previousPath}\` and its state file to the new name` : "";
+    switch (lecture.case) {
+      case "ahead":
+        if (lecture.atDestination && lecture.previousPath) {
+          return `- ${label}: \`main\` already has the lecture under its new name, translated at source ${state}, later than \`${shortSha(lecture.sourceSha)}\`, the source commit this PR translates, so that copy is newer than this PR's rebuild would be. Keep it: make \`${lecture.file}\` and its state file on this PR's branch match \`main\`'s, keeping this PR's removal of \`${lecture.previousPath}\` and its state file. If nothing else is left in the PR, close it and remove \`${lecture.previousPath}\` and its state file from \`main\` by PR instead.`;
+        }
+        return `- ${label}: \`main\`'s translation is at source ${state}, later than \`${shortSha(lecture.sourceSha)}\`, the source commit this PR translates. If it already has this PR's change, nothing is owed for the lecture: ${match}. If it does not, carry this PR's change into \`main\`'s translation by hand on this branch, keeping \`main\`'s state file, or bring the lecture up to date on \`main\` with ${forward}${move}, run from a checkout of the source's default branch, and then ${match}.`;
+      case "behind": {
+        const statusFile = docsRelativePath(lecture.previousPath ?? lecture.file, docsFolder);
+        const status = `\`translate status -s <source clone> -t <edition clone> -l ${targetLanguage} -d ${cliDocsFolder(docsFolder)} -f ${statusFile} --write-state --carried\``;
+        return [
+          `- ${label}: \`main\`'s translation is at source ${state}, behind the English this PR's change starts from, and no open translation PR carries the changes in between. Recover the lecture on \`main\` first with ${forward}${move}, run from a checkout of the source's default branch. That includes this PR's change, so then ${match}.`,
+          `  - If \`main\` already has the changes made since ${state}, the state file is wrong, not the lecture: sibling sync PRs merged out of source order can leave it at the older PR's commit. Correct it instead of regenerating the lecture: check out \`${shortSha(lecture.sourceSha)}^\`, the parent of this PR's source commit, in a source clone, run ${status}, bring the state file to \`main\` by PR, and then re-run the failed rebase workflow run.`
+        ].join("\n");
+      }
+    }
+  });
+  const one = heldBack.length === 1;
+  return [
+    `The rebase stopped before the branch moved, and translated nothing: \`main\`'s translation of ${one ? "the lecture" : "each lecture"} below is at a source commit this PR's change cannot be rebuilt on. A later rebase checks ${one ? "it" : "them"} again against \`main\`'s state ${one ? "file" : "files"}, whatever this PR's branch then holds, since a rebase rebuilds the PR from its source change and not from its branch: once \`main\` is past this PR's source commit, as after \`translate forward\`, every later rebase of this PR stops here until it merges or closes.`,
     "",
     ...items,
     "",
@@ -56655,7 +56705,16 @@ function githubPremiseReader(octokit, source, edition) {
 }
 async function checkSyncPremise(input, reader, logger) {
   const edition = `${input.edition.owner}/${input.edition.repo}`;
+  const source = `${input.source.owner}/${input.source.repo}`;
+  const rebase = input.caller === "rebase";
+  const asBefore = rebase ? "rebuilding as before" : "syncing as before";
   const outcomes = [];
+  const failedReadOutcome = (filename, what, error4) => {
+    const status = `status ${statusOf4(error4) ?? "unknown"}: ${messageOf4(error4)}`;
+    const message = `Fetch failed (premise): ${filename}: could not read ${what} (${status}), so whether its translation starts from this PR's English could not be checked. This PR was not rebuilt.`;
+    logger.error(message);
+    return { error: message, failedRead: { file: filename, read: what, status } };
+  };
   for (const file of input.files) {
     if (!takesUpdateMode(file)) {
       outcomes.push({ keep: file });
@@ -56664,12 +56723,41 @@ async function checkSyncPremise(input, reader, logger) {
     const lecturePath = editionPath(file);
     const statePath = stateFileFor(lecturePath, input.docsFolder);
     const uncheckable = (why) => {
-      logger.info(`${file.filename}: premise not checked \u2014 ${why}; syncing as before`);
+      logger.info(`${file.filename}: premise not checked \u2014 ${why}; ${asBefore}`);
       outcomes.push({ keep: file });
     };
+    if (rebase && file.type === "renamed" && file.previousFilename) {
+      const destinationPath = stateFileFor(file.filename, input.docsFolder);
+      const destination = input.stateReads.get(destinationPath);
+      const destinationSha = destination?.status === "found" ? recordedSourceSha(destination.content) : void 0;
+      if (destinationSha) {
+        let comparison2;
+        try {
+          comparison2 = await reader.compareSource(destinationSha, input.sourceSha);
+        } catch (error4) {
+          outcomes.push(failedReadOutcome(file.filename, `the comparison of ${shortSha(destinationSha)} with ${shortSha(input.sourceSha)} in ${source}`, error4));
+          continue;
+        }
+        if (comparison2 === "behind") {
+          outcomes.push({
+            file,
+            mismatch: {
+              file: file.filename,
+              previousPath: file.previousFilename,
+              statePath: destinationPath,
+              stateSha: destinationSha,
+              sourceSha: input.sourceSha,
+              case: "ahead",
+              atDestination: true
+            }
+          });
+          continue;
+        }
+      }
+    }
     const read = input.stateReads.get(statePath) ?? { status: "missing" };
     if (read.status === "error") {
-      const error4 = `Fetch failed (state): ${file.filename}: could not read ${statePath} from ${edition} (${read.message}), so whether its translation starts from this PR's English could not be checked. It was not synced.`;
+      const error4 = `Fetch failed (state): ${file.filename}: could not read ${statePath} from ${edition} (${read.message}), so whether its translation starts from this PR's English could not be checked. ${rebase ? "This PR was not rebuilt." : "It was not synced."}`;
       logger.error(error4);
       outcomes.push({ error: error4, unread: { file: file.filename, statePath, status: read.message } });
       continue;
@@ -56691,6 +56779,10 @@ async function checkSyncPremise(input, reader, logger) {
     try {
       englishAtState = await reader.readSource(lecturePath, stateSha);
     } catch (error4) {
+      if (rebase) {
+        outcomes.push(failedReadOutcome(file.filename, `${lecturePath} from ${source} at ${shortSha(stateSha)}`, error4));
+        continue;
+      }
       logger.warning(`${file.filename}: premise not checked \u2014 could not read ${lecturePath} at ${shortSha(stateSha)} from the source (status ${statusOf4(error4) ?? "unknown"}): ${messageOf4(error4)}; syncing as before`);
       outcomes.push({ keep: file });
       continue;
@@ -56700,21 +56792,28 @@ async function checkSyncPremise(input, reader, logger) {
       continue;
     }
     const judgement = judgePremise(file.oldContent, file.newContent, englishAtState);
-    if (judgement === "holds") {
+    let comparison;
+    if (judgement === "mismatch" || rebase) {
+      try {
+        comparison = await reader.compareSource(stateSha, input.sourceSha);
+      } catch (error4) {
+        if (rebase) {
+          outcomes.push(failedReadOutcome(file.filename, `the comparison of ${shortSha(stateSha)} with ${shortSha(input.sourceSha)} in ${source}`, error4));
+          continue;
+        }
+        logger.warning(`${file.filename}: could not compare source ${shortSha(stateSha)} with ${shortSha(input.sourceSha)} (${messageOf4(error4)}); reporting it as behind`);
+      }
+    }
+    const later = comparison === "behind";
+    if (judgement === "holds" && !later) {
       logger.info(`${file.filename}: premise holds \u2014 the translation is at source ${shortSha(stateSha)}, whose English is the English this PR changed`);
       outcomes.push({ keep: file });
       continue;
     }
-    if (judgement === "carried") {
-      logger.info(`${file.filename}: the translation is at source ${shortSha(stateSha)}, whose English is this PR's new English; syncing as before`);
+    if (judgement === "carried" && !later) {
+      logger.info(`${file.filename}: the translation is at source ${shortSha(stateSha)}, whose English is this PR's new English; ${asBefore}`);
       outcomes.push({ keep: file });
       continue;
-    }
-    let comparison;
-    try {
-      comparison = await reader.compareSource(stateSha, input.sourceSha);
-    } catch (error4) {
-      logger.warning(`${file.filename}: could not compare source ${shortSha(stateSha)} with ${shortSha(input.sourceSha)} (${messageOf4(error4)}); reporting it as behind`);
     }
     outcomes.push({
       file,
@@ -56724,8 +56823,7 @@ async function checkSyncPremise(input, reader, logger) {
         statePath,
         stateSha,
         sourceSha: input.sourceSha,
-        // `behind`: this PR's merge commit is behind the recorded commit.
-        case: comparison === "behind" ? "ahead" : "behind"
+        case: later ? "ahead" : "behind"
       }
     });
   }
@@ -56735,13 +56833,19 @@ async function checkSyncPremise(input, reader, logger) {
     try {
       pulls = await reader.listOpenPulls();
     } catch (error4) {
-      logger.warning(`Could not list the open PRs in ${edition} (${messageOf4(error4)}); the lectures behind are reported without one`);
+      if (rebase) {
+        for (const entry of behind) {
+          const index = outcomes.indexOf(entry);
+          outcomes[index] = failedReadOutcome(entry.mismatch.file, `the open PRs in ${edition}, one of which may carry the lecture`, error4);
+        }
+      } else {
+        logger.warning(`Could not list the open PRs in ${edition} (${messageOf4(error4)}); the lectures behind are reported without one`);
+      }
     }
     if (pulls) {
-      const sourceRepo = `${input.source.owner}/${input.source.repo}`;
       for (const entry of behind) {
         const { file, previousPath } = entry.mismatch;
-        const numbers = findCarryingPulls(pulls, previousPath ? [file, previousPath] : [file], { repo: sourceRepo, number: input.prNumber }, edition);
+        const numbers = findCarryingPulls(pulls, previousPath ? [file, previousPath] : [file], { repo: source, number: input.prNumber }, edition);
         if (numbers.length > 0) {
           entry.mismatch = {
             ...entry.mismatch,
@@ -56760,14 +56864,16 @@ async function checkSyncPremise(input, reader, logger) {
       result.errors.push(entry.error);
       if (entry.unread)
         (result.unreadStates ??= []).push(entry.unread);
+      if (entry.failedRead)
+        (result.failedReads ??= []).push(entry.failedRead);
     } else if (entry.mismatch.case === "still-open") {
       const lecture = entry.mismatch;
       const one = lecture.openPulls.length === 1;
-      logger.warning(`${lecture.file}: the translation is at source ${shortSha(lecture.stateSha)}, behind the English this PR changed; ${one ? "translation PR" : "translation PRs"} ${listOf(lecture.openPulls)}, still open in the edition, ${one ? "carries" : "carry"} the lecture. Syncing as before`);
+      logger.warning(`${lecture.file}: the translation is at source ${shortSha(lecture.stateSha)}, behind the English this PR changed; ${one ? "translation PR" : "translation PRs"} ${listOf(lecture.openPulls)}, still open in the edition, ${one ? "carries" : "carry"} the lecture. ${rebase ? "Rebuilding" : "Syncing"} as before`);
       result.files.push(entry.file);
       result.stillOpen.push(lecture);
     } else {
-      const error4 = formatHeldBackError(entry.mismatch, input.targetLanguage);
+      const error4 = formatHeldBackError(entry.mismatch, input.targetLanguage, input.caller);
       logger.error(error4);
       result.heldBack.push(entry.mismatch);
       result.errors.push(error4);
@@ -56948,6 +57054,18 @@ function rebaseFailureComment(input) {
   if (added.length > 0 && deleted.length === 0 && lectures.length === 0 && unread.length === 0 && failedReads.length === 0) {
     return lines.slice(0, -1).join("\n");
   }
+  const heldBack = input.heldBack ?? [];
+  if (heldBack.length > 0) {
+    lines.push(...formatRebasePremiseRecovery(heldBack, input.docsFolder, input.metadata?.targetLanguage ?? "<language>"), "");
+    const others = input.overlapping.filter((path9) => !heldBack.some((lecture) => lecture.file === path9 || lecture.previousPath === path9));
+    if (others.length > 0) {
+      const one = others.length === 1;
+      lines.push(`The rest of this PR was left as it was too. Where it overlaps #${input.mergedPrNumber}, in ${listOf(others.map((path9) => `\`${path9}\``))}, its branch may now conflict with \`main\`: resolve ${one ? "that" : "those"} by hand on this branch, since the rebase does not rebuild this PR while ${heldBack.length === 1 ? "the lecture above stops" : "the lectures above stop"} it.`, "");
+    }
+    if (unread.length === 0 && failedReads.length === 0 && !input.otherErrors) {
+      return lines.slice(0, -1).join("\n");
+    }
+  }
   if (unread.length > 0) {
     const one = unread.length === 1;
     lines.push(`The rebase stopped before the branch moved, and translated nothing: the read of ${one ? "the state file" : "each state file"} below answered something other than "not found", and the rebase keeps the keys a state file holds besides its own, so it does not write over a file it could not read. A failed read is transient more often than not: once it reads again, re-run the failed rebase workflow run, which rebuilds this PR on the current \`main\`.`, "", ...unread.map((lecture) => `- \`${lecture.file}\`: \`${lecture.statePath}\` (${lecture.status})`));
@@ -56957,7 +57075,8 @@ function rebaseFailureComment(input) {
   }
   if (failedReads.length > 0) {
     const one = failedReads.length === 1;
-    lines.push(`The rebase stopped before the branch moved, and translated nothing: ${one ? "the read below" : "each read below"} answered something other than "not found", and what the rebase does with the lecture depends on it. A failed read is transient more often than not: once it reads again, re-run the failed rebase workflow run, which rebuilds this PR on the current \`main\`.`, "", ...failedReads.map((read) => `- \`${read.file}\`: ${read.read} (${read.status})`));
+    const rerun = heldBack.length > 0 ? `once it reads again, and ${heldBack.length === 1 ? "the lecture above is" : "the lectures above are"} settled, re-run the failed rebase workflow run.` : "once it reads again, re-run the failed rebase workflow run, which rebuilds this PR on the current `main`.";
+    lines.push(`The rebase stopped before the branch moved, and translated nothing: ${one ? "the read below" : "each read below"} answered something other than "not found", and what the rebase does with the lecture depends on it. A failed read is transient more often than not: ${rerun}`, "", ...failedReads.map((read) => `- \`${read.file}\`: ${read.read} (${read.status})`));
     if (!input.otherErrors)
       return lines.join("\n");
     lines.push("");
@@ -59141,6 +59260,7 @@ The translation content is preserved; only unchanged sections were updated to ma
             addedOnMainSinceOpened: error4 instanceof RebaseReadError ? error4.addedOnMainSinceOpened : void 0,
             unreadStates: error4 instanceof RebaseReadError ? error4.unreadStates : void 0,
             failedReads: error4 instanceof RebaseReadError ? error4.failedReads : void 0,
+            heldBack: error4 instanceof RebaseReadError ? error4.heldBack : void 0,
             otherErrors: error4 instanceof RebaseReadError ? error4.otherErrors : void 0
           })
         });
@@ -59436,6 +59556,20 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
   const stateErrors = [...unreadStates.errors, ...unreadWritten.errors];
   if (stateErrors.length > 0) {
     throw new RebaseReadError(`state read failed for ${stateErrors.length} file(s); branch left untouched: ` + stateErrors.join("; "), [], [], unreadWritten.unread, unreadStates.errors.length > 0);
+  }
+  const premise = await checkSyncPremise({
+    files: filesToSync,
+    stateReads,
+    docsFolder: inputs.docsFolder,
+    sourceSha: sourceCommitSha,
+    source: { owner: sourceOwner, repo: sourceRepoName },
+    prNumber: metadata.sourcePR,
+    edition: { owner, repo },
+    targetLanguage: metadata.targetLanguage,
+    caller: "rebase"
+  }, githubPremiseReader(octokit, { owner: sourceOwner, repo: sourceRepoName }, { owner, repo }), coreLogger);
+  if (premise.errors.length > 0) {
+    throw new RebaseReadError(`premise check stopped ${premise.errors.length} lecture(s); branch left untouched: ` + premise.errors.join("; "), [], [], premise.unreadStates ?? [], false, premise.failedReads ?? [], premise.heldBack);
   }
   const stateConfig = {
     sourceCommitSha,

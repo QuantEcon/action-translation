@@ -393,6 +393,7 @@ async function runRebase(): Promise<void> {
               error instanceof RebaseReadError ? error.addedOnMainSinceOpened : undefined,
             unreadStates: error instanceof RebaseReadError ? error.unreadStates : undefined,
             failedReads: error instanceof RebaseReadError ? error.failedReads : undefined,
+            heldBack: error instanceof RebaseReadError ? error.heldBack : undefined,
             otherErrors: error instanceof RebaseReadError ? error.otherErrors : undefined,
           }),
         });
@@ -424,8 +425,10 @@ async function runRebase(): Promise<void> {
  * its branch left alone; 'skipped' when there was nothing to do. Throws, with
  * the branch where it was, when a content fetch or the translation failed
  * (#165, #160/F37: committing only the files that succeeded would drop the
- * others' translations while reporting success) or when the commit could not
- * be built; and throws after the move when the PR did not stay open.
+ * others' translations while reporting success), when a lecture's translation
+ * on `main` does not start from this PR's English (#276, #287), or when the
+ * commit could not be built; and throws after the move when the PR did not
+ * stay open.
  */
 async function rebaseSinglePR(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -936,6 +939,47 @@ async function rebaseSinglePR(
       unreadStates.errors.length > 0
     );
   }
+
+  // The premise of the rebuild (#276's rebase path, #287), checked as sync
+  // checks it before it translates (#420), against `main`'s state files: each
+  // lecture rebuilt as an update must start from the English this PR's change
+  // was written against. One whose state file on `main` is at a later commit
+  // than this PR's source commit, whatever its English, would have its state
+  // file moved back to the older commit and any later source change undone;
+  // one behind it, with no open translation PR to carry the gap,
+  // would be stamped as synced past a change it never got. Either stops the
+  // whole rebuild before the branch moves, as every other stop here does. One
+  // behind an open PR that carries the lecture is rebuilt as before, a stacked
+  // PR; a failed read that would decide a case stops it, with the re-run
+  // advice. The state files come from the read above.
+  const premise = await checkSyncPremise(
+    {
+      files: filesToSync,
+      stateReads,
+      docsFolder: inputs.docsFolder,
+      sourceSha: sourceCommitSha,
+      source: { owner: sourceOwner, repo: sourceRepoName },
+      prNumber: metadata.sourcePR,
+      edition: { owner, repo },
+      targetLanguage: metadata.targetLanguage,
+      caller: 'rebase',
+    },
+    githubPremiseReader(octokit, { owner: sourceOwner, repo: sourceRepoName }, { owner, repo }),
+    coreLogger
+  );
+  if (premise.errors.length > 0) {
+    throw new RebaseReadError(
+      `premise check stopped ${premise.errors.length} lecture(s); branch left untouched: ` +
+        premise.errors.join('; '),
+      [],
+      [],
+      premise.unreadStates ?? [],
+      false,
+      premise.failedReads ?? [],
+      premise.heldBack
+    );
+  }
+
   const stateConfig: StateGenerationConfig = {
     sourceCommitSha,
     existingStateShas,

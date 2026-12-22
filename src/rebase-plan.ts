@@ -42,6 +42,7 @@
  */
 
 import type { FailedRead, UnreadState } from './recovery-advice.js';
+import type { HeldBackLecture } from './sync-premise.js';
 
 /** One read of the edition: the file is there, GitHub answered 404, or the read failed. */
 export type ReadStatus = 'found' | 'missing' | 'error';
@@ -189,8 +190,9 @@ export type AddedLecture = DeletedLecture;
 /**
  * A rebase that failed before the branch moved, carrying the lectures a PR
  * merged since the rebased PR opened deleted, those it added that this PR
- * adds too, and those whose state file could not be read, so the failure
- * comment can say what to do about them.
+ * adds too, those whose state file could not be read, and those whose
+ * translation on `main` does not start from this PR's English, so the
+ * failure comment can say what to do about them.
  */
 export class RebaseReadError extends Error {
   constructor(
@@ -203,8 +205,13 @@ export class RebaseReadError extends Error {
      */
     readonly unreadStates: UnreadState[] = [],
     readonly otherErrors = false,
-    /** Reads the plan needed that failed (#467), for the re-run advice. */
-    readonly failedReads: FailedRead[] = []
+    /**
+     * Reads the plan (#467) or the premise check (#276) needed that failed,
+     * for the re-run advice.
+     */
+    readonly failedReads: FailedRead[] = [],
+    /** Lectures the premise check stopped, `behind` or `ahead` (#276, #287). */
+    readonly heldBack: HeldBackLecture[] = []
   ) {
     super(message);
     this.name = 'RebaseReadError';
