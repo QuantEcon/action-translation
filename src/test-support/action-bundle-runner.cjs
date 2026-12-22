@@ -54,8 +54,9 @@
  *                  open PR changes, as `pulls.listFiles` lists them; a PR not
  *                  listed changes none
  *   commits        optional { "<sha>": { "<path>": content } | { status } |
- *                  { truncated: true } }: the edition's whole tree at a commit,
- *                  whose blobs are then served too (#368). { content, mode, type }
+ *                  { truncated: { "<path>": content } } }: the edition's whole tree
+ *                  at a commit, whose blobs are then served too (#368), or the part
+ *                  of one that GitHub lists when it cuts it. { content, mode, type }
  *                  in place of a content is a file that is not a plain one.
  *                  Directories are listed as well, as GitHub lists them
  *   mergeBase      optional: the SHA where the edition's `main` and a PR's
@@ -228,10 +229,9 @@ function readEditionTree(sha) {
   const answer = (scenario.commits ?? {})[sha];
   if (answer === undefined) return notFound();
   if (typeof answer.status === 'number') return json(answer.status, { message: 'tree unread' });
-  if (answer.truncated === true) return json(200, { sha, tree: [], truncated: true });
   const sha1 = (text) => crypto.createHash('sha1').update(text).digest('hex');
   const directories = new Map();
-  const tree = Object.entries(answer).map(([path, file]) => {
+  const tree = Object.entries(answer.truncated ?? answer).map(([path, file]) => {
     const { content, mode, type } = typeof file === 'string' ? { content: file } : file;
     const blob = sha1(content);
     blobs.set(blob, content);
@@ -243,7 +243,7 @@ function readEditionTree(sha) {
     return { path, mode: mode ?? '100644', type: type ?? 'blob', sha: blob };
   });
   for (const [path, sha] of directories) tree.push({ path, mode: '040000', type: 'tree', sha });
-  return json(200, { sha, tree, truncated: false });
+  return json(200, { sha, tree, truncated: answer.truncated !== undefined });
 }
 
 const CONTENTS = /^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/;

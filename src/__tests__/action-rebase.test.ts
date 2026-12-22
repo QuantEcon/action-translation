@@ -129,7 +129,7 @@ interface Scenario {
     string,
     | Record<string, string | { content: string; mode: string; type?: string }>
     | { status: number }
-    | { truncated: true }
+    | { truncated: Record<string, string> }
   >;
   /** Where `main` and a PR's branch parted. */
   mergeBase?: string;
@@ -2589,12 +2589,17 @@ describe('rebase mode, a PR that shares only the bibliography with the merged on
   });
 
   it('leaves the branch alone when GitHub does not list all its files', () => {
-    const run = runRebase(
-      'shared-truncated',
-      shares({ commits: { [FORK]: AT_FORK, [BASE]: ON_MAIN, [HEAD]: { truncated: true } } })
-    );
+    // Taken for the whole branch, the cut list would say that the PR deletes z.md.
+    const z = { 'lectures/z.md': 'on every side\n' };
+    const commits = {
+      [FORK]: { ...AT_FORK, ...z },
+      [BASE]: { ...ON_MAIN, ...z },
+      [HEAD]: { truncated: ON_BRANCH },
+    };
+    const log = checkedLog(runRebase('shared-truncated', shares({ commits })), 1);
 
-    untouched(checkedLog(run, 1));
+    untouched(log);
+    expect(log.comments[0].body).toContain('GitHub did not list every file at ');
   });
 
   it('fails when the branch moved meanwhile, and the PR is told', () => {
