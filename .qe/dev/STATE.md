@@ -13,9 +13,9 @@ Roadmap detail lives in the project trackers (reading order in
   (QuantEcon/lecture-python.zh-cn#340, #337, #320 and #315 lost theirs that day); it now carries
   them, and restores them on the next rebuild. A PR in conflict on the bibliography alone was
   skipped; rebase now merges `main` into its branch, with no model call and no rebuild, so hand
-  edits are kept (record `D-2026-12-22-bibliography-overlap-merges-main`). Open: ten zh-cn sync
-  PRs declare lectures their diff does not hold, 26 in all, and the merge's comment does not name
-  them. Log `2026-12-22-rebase-bibliography`.
+  edits are kept (record `D-2026-12-22-bibliography-overlap-merges-main`). Ten zh-cn sync
+  PRs declare lectures their diff does not hold, 26 in all; the merge's comment names them. Log
+  `2026-12-22-rebase-bibliography`.
 - **zh-cn parentheses and role spacing (#499, merged 2026-12-22 as `9ec6a5c`, unreleased).** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changes, so its release needs the full gate and §4b's rate-check where the key is.
 - **#344 `sync-scope: existing` — #376 (2026-10-19), released in v0.30.0 (2026-10-22)**; #344
   is closed. A partial edition syncs only the lectures that have a state file on its default
@@ -594,7 +594,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- On `fix/368-rebase-bibliography`, from `9ec6a5c`: **3,377 tests across 92 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- On `fix/368-rebase-bibliography`, from `9ec6a5c`: **3,392 tests across 93 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the

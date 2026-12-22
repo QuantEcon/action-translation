@@ -2294,6 +2294,90 @@ describe('rebase mode, a PR that shares only the bibliography with the merged on
     );
   });
 
+  describe('naming the declared lectures the PR does not change', () => {
+    const NOTICE = '**Not delivered by this PR.**';
+    /** The PR also declares two lectures the sync refused: one the edition has, one it lacks. */
+    const declares = (extra: Partial<Scenario> = {}) => {
+      const files = [
+        { path: 'lectures/refused.md', type: 'markdown' },
+        { path: 'lectures/refused-new.md', type: 'markdown' },
+        ...FILES,
+      ];
+      const base = shares();
+      return shares({
+        openPulls: [{ ...base.openPulls[0], body: bodyFor({ ...METADATA, files }) }],
+        commits: {
+          [FORK]: { ...AT_FORK, 'lectures/refused.md': 'old\n' },
+          [BASE]: { ...ON_MAIN, 'lectures/refused.md': 'old\n' },
+          [HEAD]: { ...ON_BRANCH, 'lectures/refused.md': 'old\n' },
+        },
+        ...extra,
+      });
+    };
+
+    it('names them in the comment of a merge, and warns in the log', () => {
+      const run = runRebase('undelivered-merged', declares());
+      const { comments, refUpdates } = checkedLog(run, 0);
+
+      expect(refUpdates).toHaveLength(1);
+      const [done, notice] = comments[0].body.split(`\n\n⚠️ ${NOTICE}`);
+      expect(done).toMatch(/^♻️ \*\*Merged `main` into this branch\*\*.*came in too\.$/s);
+      expect(notice.split('\n').filter((line) => line.startsWith('- '))).toEqual([
+        '- `lectures/refused.md`',
+        '- `lectures/refused-new.md` (`main` does not have it either)',
+      ]);
+      expect(notice).toContain(`the source PR, ${SOURCE_REPO}#12, if one was opened`);
+      expect(notice).toContain('`Translation sync failed for PR #12 (ml)`');
+      expect(run.stdout).toContain(
+        `::warning::PR #${SIBLING_PR}: declares 2 lecture(s) that its diff does not change, so ` +
+          'merging it does not deliver them: lectures/refused.md, lectures/refused-new.md'
+      );
+    });
+
+    it('names them when the merge is left to a person, who would clear the conflict too', () => {
+      const base = declares();
+      const run = runRebase('undelivered-conflict', {
+        ...base,
+        commits: { ...base.commits, [HEAD]: { ...ON_BRANCH, 'lectures/other.md': 'mine\n' } },
+      });
+      const { comments } = checkedLog(run, 1);
+
+      expect(comments[0].body).toContain('**Not brought up to date**');
+      expect(comments[0].body).toContain(NOTICE);
+      expect(comments[0].body).toContain('- `lectures/refused-new.md` (`main` does not have');
+      expect(run.stdout).toContain('declares 2 lecture(s) that its diff does not change');
+    });
+
+    it('names what the two lists show when a tree cannot be read', () => {
+      const base = declares();
+      const run = runRebase('undelivered-half-read', {
+        ...base,
+        commits: { ...base.commits, [BASE]: { status: 403 } },
+      });
+      const { body } = checkedLog(run, 1).comments[0];
+
+      expect(body).toContain('- `lectures/refused.md`\n- `lectures/refused-new.md`\n');
+    });
+
+    it("says nothing of them when the PR's files are unread, or it is no longer open", () => {
+      const pullFiles = { [SIBLING_PR]: { status: 403 } };
+      const unread = checkedLog(runRebase('undelivered-unread', declares({ pullFiles })), 1);
+      expect(unread.comments[0].body).not.toContain(NOTICE);
+
+      const pullStates = { [SIBLING_PR]: ['open', 'closed'] };
+      const closed = runRebase('undelivered-closed', declares({ pullStates }));
+      expect(checkedLog(closed, 0).comments).toEqual([]);
+      expect(closed.stdout).not.toContain('declares 2 lecture(s)');
+    });
+
+    it('says nothing on a PR whose diff changes all it declares', () => {
+      const run = runRebase('undelivered-none', shares());
+
+      expect(checkedLog(run, 0).comments[0].body).not.toContain(NOTICE);
+      expect(run.stdout).not.toContain('that its diff does not change');
+    });
+  });
+
   it('skips a PR that shares no file with the merged one, state files included', () => {
     const run = runRebase(
       'shared-nothing',

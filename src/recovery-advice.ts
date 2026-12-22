@@ -677,6 +677,54 @@ export function mergeFailureComment(input: {
   ].join('\n');
 }
 
+/** A lecture a sync PR's metadata declares and its diff does not change. */
+export interface UndeliveredLecture {
+  path: string;
+  type: 'markdown' | 'renamed' | 'removed' | 'toc';
+  /** For a rename, the old path. */
+  previousPath?: string;
+  /** Whether the edition's default branch has it, when that was read. */
+  onMain?: boolean;
+}
+
+/**
+ * The part of a merge's comment that names what the PR declares and does not
+ * deliver, whether the merge was made or is left to a person: with the conflict
+ * gone, nothing else on the PR shows it. It says what the PR's metadata and
+ * diff show, and not why, except where `main` settles it.
+ */
+export function undeliveredLines(
+  lectures: readonly UndeliveredLecture[],
+  source: Pick<TranslationSyncMetadata, 'sourceRepo' | 'sourcePR' | 'targetLanguage'>,
+  baseBranch: string
+): string[] {
+  const named = lectures.map(({ path, type, previousPath, onMain }) => {
+    const notes = [
+      ...(previousPath ? [`renamed from \`${previousPath}\``] : []),
+      ...(type === 'removed' ? [`to be deleted; \`${baseBranch}\` still has it`] : []),
+      ...(onMain === false ? [`\`${baseBranch}\` does not have it either`] : []),
+    ];
+    return `- \`${path}\`${notes.length > 0 ? ` (${notes.join('; ')})` : ''}`;
+  });
+  // A lecture `main` lacks, or still has to lose, is not one it already has right.
+  const mayBeDone = lectures.some(({ type, onMain }) => type !== 'removed' && onMain !== false);
+  const { sourceRepo, sourcePR, targetLanguage } = source;
+  return [
+    '⚠️ **Not delivered by this PR.** It declares these lectures and its diff does not change ' +
+      'them, so merging it does not deliver them:',
+    '',
+    ...named,
+    '',
+    'A sync may have refused them' +
+      (mayBeDone ? `, or \`${baseBranch}\` may already have the change. ` : '. ') +
+      (sourcePR > 0
+        ? `If a sync refused one, how to recover it is in the failure issue for the source PR, ` +
+          `${sourceRepo}#${sourcePR}, if one was opened: look in ${sourceRepo} for ` +
+          `\`${failureIssueTitle(sourcePR, targetLanguage)}\`.`
+        : ''),
+  ];
+}
+
 /** The most problems an invalid-metadata comment lists, and the longest each may be. */
 const MAX_LISTED_PROBLEMS = 20;
 const MAX_PROBLEM_LENGTH = 300;

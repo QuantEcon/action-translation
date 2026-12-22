@@ -314,6 +314,8 @@ async function runRebase(): Promise<void> {
               pullNumber: pr.number,
               branch: pr.head.ref,
               baseBranch: defaultBranch,
+              metadata,
+              docsFolder: inputs.docsFolder,
               mergedPrNumber,
               mergedFiles: mergedFilePaths,
             },

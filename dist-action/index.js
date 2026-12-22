@@ -57124,6 +57124,25 @@ function mergeFailureComment(input) {
     `This PR's branch was left as it was, and nothing was translated. If the error is a failed request, re-run the failed rebase workflow run. Otherwise merge \`${input.baseBranch}\` into this branch by hand, and in the bibliography keep both sides' entries. No lecture needs to be regenerated for this.`
   ].join("\n");
 }
+function undeliveredLines(lectures, source, baseBranch) {
+  const named2 = lectures.map(({ path: path9, type: type2, previousPath, onMain }) => {
+    const notes = [
+      ...previousPath ? [`renamed from \`${previousPath}\``] : [],
+      ...type2 === "removed" ? [`to be deleted; \`${baseBranch}\` still has it`] : [],
+      ...onMain === false ? [`\`${baseBranch}\` does not have it either`] : []
+    ];
+    return `- \`${path9}\`${notes.length > 0 ? ` (${notes.join("; ")})` : ""}`;
+  });
+  const mayBeDone = lectures.some(({ type: type2, onMain }) => type2 !== "removed" && onMain !== false);
+  const { sourceRepo, sourcePR, targetLanguage } = source;
+  return [
+    "\u26A0\uFE0F **Not delivered by this PR.** It declares these lectures and its diff does not change them, so merging it does not deliver them:",
+    "",
+    ...named2,
+    "",
+    "A sync may have refused them" + (mayBeDone ? `, or \`${baseBranch}\` may already have the change. ` : ". ") + (sourcePR > 0 ? `If a sync refused one, how to recover it is in the failure issue for the source PR, ${sourceRepo}#${sourcePR}, if one was opened: look in ${sourceRepo} for \`${failureIssueTitle(sourcePR, targetLanguage)}\`.` : "")
+  ];
+}
 var MAX_LISTED_PROBLEMS = 20;
 var MAX_PROBLEM_LENGTH = 300;
 function invalidMetadataComment(mergedPrNumber, problems, workflowSource) {
@@ -57168,7 +57187,26 @@ function planBranchMerge(fork, main, branch) {
   }
   return { entries, bibliographies, conflicts };
 }
-async function mergeMain(octokit, params, checkOpen, logger, policy) {
+function undeliveredLectures(declared, changed, docsFolder, trees) {
+  const touched = new Set(changed.map((file) => file.filename));
+  for (const { status, previous_filename: old } of changed) {
+    if (status === "renamed" && old)
+      touched.add(old);
+  }
+  return declared.flatMap(({ path: path9, type: type2, previousPath }) => {
+    if (type2 === void 0 || !path9.endsWith(".md"))
+      return [];
+    if (touched.has(path9) || touched.has(stateFileFor(path9, docsFolder)))
+      return [];
+    const onMain = trees?.main.has(path9);
+    if (type2 === "removed")
+      return onMain ? [{ path: path9, type: type2, onMain }] : [];
+    if (onMain === false && trees?.fork.has(path9))
+      return [];
+    return [{ path: path9, type: type2, previousPath, onMain }];
+  });
+}
+async function mergeMain(octokit, params, checkOpen, seen, logger, policy) {
   const { owner, repo, branch, baseBranch } = params;
   const { git, repos } = octokit.rest;
   const read = (what, call) => withRetry(`reading ${what}`, call, logger, policy).then(({ data }) => data);
@@ -57195,6 +57233,7 @@ async function mergeMain(octokit, params, checkOpen, logger, policy) {
   }));
   const fork = await treeOf(forked.sha);
   const main = await treeOf(mainSha);
+  seen.trees = { fork, main };
   const head = await treeOf(headSha);
   const { entries, bibliographies, conflicts } = planBranchMerge(fork, main, head);
   if (![...bibliographies, ...conflicts].some(isBibliography))
@@ -57245,6 +57284,17 @@ async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT
       throw new Error(`its head branch was ${params.branch} when the run began and is now ${data.head.ref}, which a re-run of the workflow will use`);
     }
   };
+  const seen = {};
+  const undelivered = () => {
+    if (!seen.changed)
+      return [];
+    const { metadata, docsFolder } = params;
+    const lectures = undeliveredLectures(metadata.files, seen.changed, docsFolder, seen.trees);
+    if (lectures.length === 0)
+      return [];
+    logger.warning(`PR #${pullNumber}: declares ${lectures.length} lecture(s) that its diff does not change, so merging it does not deliver them: ${lectures.map(({ path: path9 }) => path9).join(", ")}`);
+    return ["", ...undeliveredLines(lectures, metadata, baseBranch)];
+  };
   let merged;
   try {
     await checkOpen();
@@ -57254,6 +57304,7 @@ async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT
       pull_number: pullNumber,
       per_page: 100
     }), logger, policy);
+    seen.changed = changed;
     const shared = changed.map((f) => f.filename).filter((path9) => params.mergedFiles.has(path9));
     if (!shared.some(isBibliography)) {
       if (shared.length > 0) {
@@ -57261,7 +57312,7 @@ async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT
       }
       return "none";
     }
-    merged = await mergeMain(octokit, params, checkOpen, logger, policy);
+    merged = await mergeMain(octokit, params, checkOpen, seen, logger, policy);
   } catch (error4) {
     const closed = error4 instanceof NoLongerOpen || await checkOpen().then(() => false, (now) => now instanceof NoLongerOpen);
     if (closed) {
@@ -57270,7 +57321,8 @@ async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT
     }
     const message = error4 instanceof Error ? error4.message : String(error4);
     logger.error(`PR #${pullNumber}: could not merge ${baseBranch} into it \u2014 ${message}`);
-    await comment(mergeFailureComment({ mergedPrNumber, baseBranch, error: message }));
+    const failure = mergeFailureComment({ mergedPrNumber, baseBranch, error: message });
+    await comment([failure, ...undelivered()].join("\n"));
     return "failed";
   }
   if (merged.length === 0) {
@@ -57278,9 +57330,10 @@ async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT
     return "none";
   }
   logger.info(`PR #${pullNumber}: merged ${baseBranch} into it, keeping both sides' entries in ${merged.join(", ")}. No lecture was rebuilt.`);
-  await comment(`\u267B\uFE0F **Merged \`${baseBranch}\` into this branch** after #${mergedPrNumber} was merged.
+  const done = `\u267B\uFE0F **Merged \`${baseBranch}\` into this branch** after #${mergedPrNumber} was merged.
 
-Both PRs change ${named(merged)}. Both sides' entries are kept. The rest of what this PR changes is as it was, with no lecture rebuilt or translated, and \`${baseBranch}\`'s other changes since the branch last had it came in too.`);
+Both PRs change ${named(merged)}. Both sides' entries are kept. The rest of what this PR changes is as it was, with no lecture rebuilt or translated, and \`${baseBranch}\`'s other changes since the branch last had it came in too.`;
+  await comment([done, ...undelivered()].join("\n"));
   return "merged";
 }
 
@@ -59411,6 +59464,8 @@ async function runRebase() {
             pullNumber: pr.number,
             branch: pr.head.ref,
             baseBranch: defaultBranch,
+            metadata,
+            docsFolder: inputs.docsFolder,
             mergedPrNumber,
             mergedFiles: mergedFilePaths
           }, coreLogger);

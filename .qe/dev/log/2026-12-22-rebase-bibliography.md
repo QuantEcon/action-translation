@@ -65,14 +65,27 @@ the decision record says why, under "Not decided here".
   `phillips_self_confirming` in #329) also start from QuantEcon/lecture-python.myst#1113, which
   no open sync PR that declares them carries. So merging in order is not enough by itself.
 
+## Naming what a PR does not deliver
+
+Asked for after the review. The comment, and a warning in the log, name the lectures the PR
+declares and its diff does not change (`undeliveredLectures`). Run on the 19 open zh-cn sync PRs
+it names the 26 above and no other. The state files' contents are not in hand, only which files
+the PR and `main` have, so what they settle is narrow: a lecture whose state file the PR changes
+was synced, and one `main` lacks is not one it already has right.
+
+On this branch with #502 merged in, nothing is named for a PR that declares only what it delivers.
+
 ## Tests
 
-46 new since `9ec6a5c`, 16 of them from the review. 3,377 across 92 suites. Of the 16, ten fail on
-the code of `631c4d4`; the other six cover behaviour that was right and had no test (file modes, a
-tree that would not change, a note in a state file, and others). Each of 29 mutations of the first
-round's guards failed a test, and so does each of 22 on the code as it is now, which include the
-breaks the review found no test for. The fake GitHub API now lists directories in a tree, as GitHub
-does: without that, dropping the filter on them went unseen.
+At the review's fixes: 46 new since `9ec6a5c`, 16 of them from the review, 3,377 across 92 suites.
+Of the 16, ten fail on the code of `631c4d4`; the other six cover behaviour that was right and had
+no test (file modes, a tree that would not change, a note in a state file, and others). Each of 29
+mutations of the first round's guards failed a test, and so does each of 22 on the code as it is
+now, which include the breaks the review found no test for. The fake GitHub API now lists
+directories in a tree, as GitHub does: without that, dropping the filter on them went unseen.
+
+With the undelivered lectures named: 15 more, 3,392 across 93 suites, and each of 21 mutations of
+that code fails a test.
 
 ## Left
 

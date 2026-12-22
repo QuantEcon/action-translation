@@ -44,6 +44,15 @@ corrected heading in the classifier-systems lecture, pushed the evening this was
   minutes, and a PR merged meanwhile may have lost its branch. Its state and its head branch are
   read first, again just before the branch moves, and once more when anything fails. An open PR
   whose head branch was renamed is a failure, so that it is not passed over.
+- **The PR's comment names the lectures it declares and its diff does not change.** Before #259 a
+  sync that refused a lecture still declared it, and on 2026-12-22 ten open zh-cn sync PRs were
+  short of 26 lectures that way, #318 of three and #310 of two. Merging `main` in clears the
+  conflict, which was the only sign of it on the PR. Nothing false is written, since `main`'s
+  lecture and state file stay, but if the PR then merges before the ones it builds on, no rebuild
+  follows to deliver them. The comment says what the metadata and the file list show, not why,
+  except where `main` settles it, and points at the failure issue for the source PR. It is on the
+  comment for a merge left to a person too, because a merge by hand clears the conflict as well.
+  A lecture whose state file the PR changes was synced and is not named.
 - **`bibliography: off` does not turn the merge off.** That input governs copying entries from the
   source, and this copies none: it settles a conflict between two branches of the edition.
 - **A declared overlap is still a rebuild**, which now carries the bibliography entries of the
@@ -68,9 +77,4 @@ corrected heading in the classifier-systems lecture, pushed the evening this was
   file cleanly for each. It was not added, because those PRs were not skipped: #308's run tried to
   rebuild each and refused it on structural parity, for lectures the PR declares and its diff does
   not hold (the sync had refused them too, `main` being behind the English the change starts
-  from). A merge would clear the conflict, and with it the only sign that those lectures are
-  missing. If the PR then merges before the ones it builds on, no rebuild follows to deliver them.
-- **The same holds for the merge decided here, on two PRs.** #318 declares three lectures its diff
-  does not hold and #310 two. Nothing false is written: `main`'s lecture and state file stay. But
-  the comment does not name them. Naming them needs no further request, since the metadata and the
-  file list are both in hand.
+  from). A merge would clear that conflict too.
