@@ -1550,6 +1550,10 @@ describe('rebase mode, PRs it does not act on', () => {
         `- sourceRepo "someone/source" is not this edition's source repository, ${SOURCE_REPO} ` +
           "(the rebase workflow's source-repo)"
       );
+      expect(log.comments[0].body).toContain(
+        "the workflow is what is wrong: correct `source-repo` in this repository's rebase " +
+          `workflow, which names \`${SOURCE_REPO}\`.`
+      );
       expect(run.stdout).not.toContain(NO_SOURCE_WARNING);
       expect(run.stdout).toContain('Rebase complete: 0 rebased, 0 skipped, 1 errors.');
     });
@@ -1571,6 +1575,40 @@ describe('rebase mode, PRs it does not act on', () => {
       expect(run.stdout).toContain(`::warning::${NO_SOURCE_WARNING}`);
       expect(run.stdout).toContain("source-repo: '<owner>/<repo>'");
       expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
+    });
+
+    it('leaves a `translate forward` PR to its own stop, whatever source its block names', () => {
+      // Never rebuilt, so its block's source is never read; the CLI writes its
+      // clone's origin there, which may be a fork.
+      const forward = {
+        ...METADATA,
+        sourceRepo: 'someone/fork',
+        sourcePR: 0,
+        mode: 'resync',
+        files: [{ path: 'lectures/x.md', type: 'markdown' }, { path: '.translate/state/x.md.yml' }],
+      };
+      const run = runRebase(
+        'forward-other-source',
+        rebaseScenario({
+          mergedPrFiles: [{ filename: 'lectures/x.md', status: 'modified' }],
+          openPulls: [
+            {
+              number: SIBLING_PR,
+              head: { ref: 'resync/x', sha: 'head000' },
+              body: bodyFor(forward),
+            },
+          ],
+          source: {},
+          target: { 'lectures/x.md': '# പാഠം X\n' },
+        }),
+        { 'INPUT_SOURCE-REPO': SOURCE_REPO }
+      );
+      const log = checkedLog(run, 1);
+      expect(log.requests.filter((line) => line.includes('/contents/'))).toEqual([]);
+      expect(log.refUpdates).toEqual([]);
+      expect(log.comments).toHaveLength(1);
+      expect(log.comments[0].body).toContain('`translate forward -f <file>` (here: `x.md`)');
+      expect(log.comments[0].body).not.toContain('fails validation');
     });
 
     it('fails the run on a malformed source-repo, before anything is read', () => {

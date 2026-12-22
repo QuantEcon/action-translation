@@ -14,6 +14,7 @@
 import { isOwnTranslationPull } from '../branch-naming.js';
 import {
   buildPrBody,
+  namesAnotherSource,
   parseTranslationSyncMetadata,
   PrCreatorConfig,
   TranslationSyncMetadata,
@@ -138,6 +139,13 @@ describe('validateSyncMetadata', () => {
       expect(
         validateSyncMetadata({ ...SYNC_BLOCK, sourceRepo: 'someone/else' }, 'lectures/', '')
       ).toEqual([]);
+    });
+
+    it('namesAnotherSource: another well-formed repository only, and nothing when none is named', () => {
+      expect(namesAnotherSource('someone/fork', 'QuantEcon/x')).toBe(true);
+      expect(namesAnotherSource('QUANTECON/X', 'QuantEcon/x')).toBe(false);
+      expect(namesAnotherSource('nonsense', 'QuantEcon/x')).toBe(false);
+      expect(namesAnotherSource('someone/fork', '')).toBe(false);
     });
 
     it('reports a malformed sourceRepo once, as malformed', () => {
@@ -407,5 +415,20 @@ describe('invalidMetadataComment', () => {
     expect(listed[0].length).toBeLessThanOrEqual(2 + 300 + 1);
     expect(listed[0].endsWith('…')).toBe(true);
     expect(listed[20]).toBe('- …and 5 more');
+  });
+
+  it('says how to correct the workflow when the block names another source (#495)', () => {
+    const problem =
+      'sourceRepo "someone/source" is not this edition\'s source repository, QuantEcon/x ' +
+      "(the rebase workflow's source-repo)";
+    const body = invalidMetadataComment(31, [problem], 'QuantEcon/x');
+    expect(body).toContain('otherwise regenerate the PR.');
+    expect(
+      body.endsWith(
+        "If the block's source repository is the edition's, the workflow is what is wrong: " +
+          "correct `source-repo` in this repository's rebase workflow, which names `QuantEcon/x`."
+      )
+    ).toBe(true);
+    expect(invalidMetadataComment(31, ['files is empty'])).not.toContain('source-repo');
   });
 });

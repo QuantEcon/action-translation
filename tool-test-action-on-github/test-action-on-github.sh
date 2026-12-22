@@ -284,7 +284,9 @@ render_target_workflows() {   # (cwd = target clone)
         "$EXAMPLES_DIR/review-translations.yml" \
         > ".github/workflows/review-translations.yml"
 
-    # Two divergences from the canonical rebase template, both deliberate:
+    # Besides the source repository, which the template names by example as
+    # the review template does, two divergences from the canonical rebase
+    # template, both deliberate:
     #
     #  * docs-folder — the template carries none, so a substitution would no-op
     #    and the workflow would take action.yml's `lectures/` default while the

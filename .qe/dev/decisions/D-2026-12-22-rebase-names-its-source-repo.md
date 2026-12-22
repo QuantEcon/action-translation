@@ -20,10 +20,18 @@ approved building option 2 after #496 (2026-12-22).
   malformed `sourceRepo` is reported once, as malformed.
 - **Compared case-insensitively**, as GitHub resolves names and as `isOwnTranslationPull`
   compares the edition.
+- **Not for a `translate forward` PR** (`isResyncPull`). The check guards the rebuild, which
+  reads the English of the block's source; rebase never rebuilds a forward PR (#169 F19), and
+  the stale-sibling refresh only updates a branch. A forward block names the `origin` of the
+  CLI's clone, which may be a fork or a pre-rename URL, so checking it would fail every merge's
+  run on a forward wave from such a clone, and stop refreshing its PRs, while protecting
+  nothing. Such a PR keeps its own stop. (From the PR's review.)
+- **The refusal says how to correct either side.** Either the block or the workflow's
+  `source-repo` is wrong, so the comment adds the workflow's remedy and names its value.
 - **Optional, with a warning when absent.** Every edition's rebase workflow lacks the line
   today, and `@v0` moves under them: a required input would fail every edition's next rebase
   until its workflow changed. Without it the run warns once, naming the line to add, and
-  rebuilds as before. A value that is not `owner/repo` fails the run, as review's does.
+  rebuilds as before. A value that is not `owner/repo` fails the run.
 - **The template and `translate setup` name it.** `examples/rebase-translations.yml` carries
   `source-repo` with the same example value as the review template; setup substitutes it
   (`generateRebaseWorkflowYaml`), where it used to copy the rebase template verbatim; the
@@ -34,15 +42,20 @@ approved building option 2 after #496 (2026-12-22).
 - Editions are unguarded until their rebase workflow names the source. Adding the line is
   edition work (the translation organiser's, on @mmcky's go), and each run's warning says
   what to add.
-- A source repository renamed or transferred after a PR opened makes that PR's block name the
-  old repository. Where the workflow names the new one, the PR is refused, though GitHub would
-  redirect the read; regenerate it, or correct the block by hand.
+- A source repository renamed or transferred after a sync PR opened makes that PR's block name
+  the old repository. Where the workflow names the new one, the PR is refused, though GitHub
+  would redirect the read; regenerate it, or correct the block by hand.
+- A workflow copied from the template with its example value unchanged refuses every sync PR;
+  the comment names the value, and the workflow is corrected.
 - An invalid block is reported on every merge's rebase run, as before for any invalid block,
   until the PR is fixed or closed.
 
 **Not decided**:
 
 - Making `source-repo` required in rebase mode, once every edition names it.
+- The premise check's `findCarryingPulls` (#496) reads sibling blocks unvalidated and compares
+  their `sourceRepo` case-sensitively, so a PR refused here can still count as carrying a
+  change. It reads no English from it; left as it is.
 - `translate setup` writes the rebase workflow without `docs-folder`, so it takes the
   `lectures/` default whatever folder setup was given; found while building this, left for
   its own change.

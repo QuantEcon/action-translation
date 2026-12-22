@@ -52879,6 +52879,9 @@ function isRepoFullName(name) {
   const repoName = name.split("/")[1];
   return REPO_FULL_NAME.test(name) && repoName !== "." && repoName !== "..";
 }
+function namesAnotherSource(blockSourceRepo, sourceRepo) {
+  return sourceRepo !== "" && isRepoFullName(blockSourceRepo) && blockSourceRepo.toLowerCase() !== sourceRepo.toLowerCase();
+}
 var LANGUAGE_CODE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
 var CLAUDE_MODEL_ID = /^claude-[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 var UNKNOWN_SOURCE_SHA = "unknown";
@@ -52907,7 +52910,7 @@ function validateSyncMetadata(metadata, docsFolder, sourceRepo = "") {
   const problems = [];
   if (!isRepoFullName(metadata.sourceRepo)) {
     problems.push(`sourceRepo ${JSON.stringify(metadata.sourceRepo)} is not owner/repo`);
-  } else if (sourceRepo !== "" && metadata.sourceRepo.toLowerCase() !== sourceRepo.toLowerCase()) {
+  } else if (namesAnotherSource(metadata.sourceRepo, sourceRepo)) {
     problems.push(`sourceRepo ${JSON.stringify(metadata.sourceRepo)} is not this edition's source repository, ${sourceRepo} (the rebase workflow's source-repo)`);
   }
   if (!Number.isInteger(metadata.sourcePR) || metadata.sourcePR < 0) {
@@ -57103,7 +57106,7 @@ function rebaseFailureComment(input) {
 }
 var MAX_LISTED_PROBLEMS = 20;
 var MAX_PROBLEM_LENGTH = 300;
-function invalidMetadataComment(mergedPrNumber, problems) {
+function invalidMetadataComment(mergedPrNumber, problems, workflowSource) {
   const shown = problems.slice(0, MAX_LISTED_PROBLEMS).map((problem) => problem.length > MAX_PROBLEM_LENGTH ? `${problem.slice(0, MAX_PROBLEM_LENGTH)}\u2026` : problem);
   const more = problems.length > shown.length ? [`- \u2026and ${problems.length - shown.length} more`] : [];
   return [
@@ -57112,7 +57115,11 @@ function invalidMetadataComment(mergedPrNumber, problems) {
     ...shown.map((problem) => `- ${problem}`),
     ...more,
     "",
-    "If the block was edited by hand, restore it; otherwise regenerate the PR."
+    "If the block was edited by hand, restore it; otherwise regenerate the PR.",
+    ...workflowSource === void 0 ? [] : [
+      "",
+      `If the block's source repository is the edition's, the workflow is what is wrong: correct \`source-repo\` in this repository's rebase workflow, which names \`${workflowSource}\`.`
+    ]
   ].join("\n");
 }
 
@@ -59156,11 +59163,13 @@ async function runRebase() {
         skippedCount++;
         continue;
       }
-      const problems = validateSyncMetadata(metadata, inputs.docsFolder, inputs.sourceRepo);
+      const checkedSource = isResyncPull(metadata, pr.head.ref) ? "" : inputs.sourceRepo;
+      const problems = validateSyncMetadata(metadata, inputs.docsFolder, checkedSource);
       if (problems.length === 0 && !isRecognizedModel(metadata.claudeModel)) {
         core9.warning(`PR #${pr.number}: unrecognised Claude model '${metadata.claudeModel}' in its metadata; it is used, as the PR's writer used it, but check it is correct.`);
       }
       if (problems.length > 0) {
+        const workflowSource = namesAnotherSource(metadata.sourceRepo, checkedSource) ? checkedSource : void 0;
         metadata = void 0;
         core9.error(`PR #${pr.number}: its translation-sync metadata fails validation \u2014 ${problems.join("; ")}`);
         errorCount++;
@@ -59169,7 +59178,7 @@ async function runRebase() {
             owner,
             repo,
             issue_number: pr.number,
-            body: invalidMetadataComment(mergedPrNumber, problems)
+            body: invalidMetadataComment(mergedPrNumber, problems, workflowSource)
           });
         } catch {
           core9.warning(`Could not post invalid-metadata comment on PR #${pr.number}`);
