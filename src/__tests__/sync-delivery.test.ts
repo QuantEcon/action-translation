@@ -491,7 +491,9 @@ describe('the ToC entries of failed renames (#259)', () => {
     isNew,
     reason: 'its translation failed',
   });
-  const TOC = 'format: jb-book\nroot: intro\nchapters:\n  - file: a-new\n  - file: sub/b-new.md\n';
+  // `n-new` is listed too: a new rename's entry is the ToC filter's (#156), not a warning's.
+  const TOC =
+    'format: jb-book\nroot: intro\nchapters:\n  - file: a-new\n  - file: sub/b-new.md\n  - file: n-new\n';
 
   it('finds each failed rename of a lecture the edition has that the ToC lists by its new name', () => {
     expect(
