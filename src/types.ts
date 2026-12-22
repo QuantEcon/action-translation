@@ -55,6 +55,12 @@ export interface RebaseInputs {
   rebaseStaleSiblings: boolean;
   /** How to handle citations a rebase introduces that the target bibliography lacks (#117) */
   bibliographyMode: import('./bibliography.js').BibliographyMode;
+  /**
+   * The edition's source repository (`owner/repo`), from the `source-repo` input, or `''`
+   * when the workflow names none. When set, a PR whose metadata names another source
+   * repository fails validation (#495).
+   */
+  sourceRepo: string;
 }
 
 // ============================================================================

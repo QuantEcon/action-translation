@@ -24,6 +24,7 @@ import {
   parseTranslationSyncMetadata,
   TranslationSyncMetadata,
   validateSyncMetadata,
+  namesAnotherSource,
 } from './pr-creator.js';
 import { RebaseCache } from './types.js';
 import { BibliographySources, BibFile, parseBibtexBibfiles } from './bibliography.js';
@@ -153,6 +154,15 @@ async function runRebase(): Promise<void> {
   core.info(
     `♻️ Translation PR #${mergedPrNumber} was merged. Checking for conflicted sibling PRs...`
   );
+  if (inputs.sourceRepo === '') {
+    // Optional until the editions' workflows name it (#495).
+    core.warning(
+      'The rebase workflow names no source-repo, so a PR whose metadata names another ' +
+        "source repository is rebuilt from that repository's English. Add " +
+        "`source-repo: '<owner>/<repo>'`, the edition's source repository, under the " +
+        "workflow's `with:` (QuantEcon/action-translation#495)."
+    );
+  }
 
   const octokit = github.getOctokit(inputs.githubToken);
   const { owner, repo } = github.context.repo;
@@ -243,7 +253,12 @@ async function runRebase(): Promise<void> {
       // Nothing in the block is used, not even its paths for the overlap check,
       // until it passes: a model, a source or a path the action would never write
       // fails this PR's rebase before any fetch, model call or commit.
-      const problems = validateSyncMetadata(metadata, inputs.docsFolder);
+      // The source check guards the rebuild, which reads the English of the
+      // block's source. A `translate forward` PR is never rebuilt (below), and
+      // its block names whatever origin the CLI's clone had, a fork or an old
+      // name among them, so its source is not checked (#495).
+      const checkedSource = isResyncPull(metadata, pr.head.ref) ? '' : inputs.sourceRepo;
+      const problems = validateSyncMetadata(metadata, inputs.docsFolder, checkedSource);
       if (problems.length === 0 && !isRecognizedModel(metadata.claudeModel)) {
         // As sync and `translate forward` do: a newer model is used, with a warning.
         core.warning(
@@ -252,6 +267,9 @@ async function runRebase(): Promise<void> {
         );
       }
       if (problems.length > 0) {
+        const workflowSource = namesAnotherSource(metadata.sourceRepo, checkedSource)
+          ? checkedSource
+          : undefined;
         // The failure comment below builds its advice from the metadata, so this
         // PR gets one of its own.
         metadata = undefined;
@@ -264,7 +282,7 @@ async function runRebase(): Promise<void> {
             owner,
             repo,
             issue_number: pr.number,
-            body: invalidMetadataComment(mergedPrNumber, problems),
+            body: invalidMetadataComment(mergedPrNumber, problems, workflowSource),
           });
         } catch {
           core.warning(`Could not post invalid-metadata comment on PR #${pr.number}`);

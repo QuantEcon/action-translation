@@ -47361,7 +47361,7 @@ var core9 = __toESM(require_core(), 1);
 var github3 = __toESM(require_github(), 1);
 
 // dist/inputs.js
-var core = __toESM(require_core(), 1);
+var core2 = __toESM(require_core(), 1);
 
 // dist/language-config.js
 var LANGUAGE_CONFIGS = {
@@ -48088,1797 +48088,32 @@ function formatCitationErrors(plan) {
   ].join("\n");
 }
 
-// dist/contracts.js
-var REVIEW_TRIGGER_LABEL = "action-translation";
-var SYNC_PR_LABELS = [REVIEW_TRIGGER_LABEL, "automated"];
-var RESYNC_PR_LABELS = [
-  REVIEW_TRIGGER_LABEL,
-  "action-translation-sync",
-  "resync"
-];
-var FAILURE_ISSUE_LABEL = "translation-sync-failure";
-var TARGET_REPO_LABELS = [
-  .../* @__PURE__ */ new Set([...SYNC_PR_LABELS, ...RESYNC_PR_LABELS])
-];
-var AUTO_MERGE_MODES = ["off", "shadow"];
-var SYNC_SCOPES = ["all", "existing"];
-
-// dist/inputs.js
-function validateClaudeModel(model) {
-  const isValid = VALID_MODEL_PATTERNS.some((pattern) => pattern.test(model));
-  if (!isValid) {
-    core.warning(`Unrecognized Claude model: '${model}'. Expected patterns like 'claude-sonnet-5' or 'claude-sonnet-4-5-YYYYMMDD'. The model will still be used, but verify it's correct.`);
-  }
+// dist/branch-naming.js
+var SYNC_BRANCH_PREFIX = "translation-sync-";
+var RESYNC_BRANCH_PREFIX = "resync/";
+var TRANSLATION_BRANCH_PREFIXES = [SYNC_BRANCH_PREFIX, RESYNC_BRANCH_PREFIX];
+function isTranslationBranch(ref) {
+  return TRANSLATION_BRANCH_PREFIXES.some((prefix) => ref.startsWith(prefix) && ref.length > prefix.length);
 }
-function getMode() {
-  const mode = core.getInput("mode", { required: true });
-  if (!mode) {
-    throw new Error(`Missing required input: 'mode'. Expected 'sync', 'review', or 'rebase'.`);
-  }
-  if (mode !== "sync" && mode !== "review" && mode !== "rebase") {
-    throw new Error(`Invalid mode: '${mode}'. Expected 'sync', 'review', or 'rebase'.`);
-  }
-  return mode;
-}
-function getInputs() {
-  const targetRepo = core.getInput("target-repo", { required: true });
-  const targetLanguage = core.getInput("target-language", { required: true });
-  const docsFolderInput = core.getInput("docs-folder", { required: false });
-  const docsFolder = docsFolderInput === "." || docsFolderInput === "/" ? "" : docsFolderInput;
-  const sourceLanguage = core.getInput("source-language", { required: false }) || "en";
-  const glossaryPath = core.getInput("glossary-path", { required: false }) || "";
-  const anthropicApiKey = core.getInput("anthropic-api-key", { required: true });
-  const claudeModel = core.getInput("claude-model", { required: false }) || DEFAULT_CLAUDE_MODEL;
-  const githubToken = core.getInput("github-token", { required: true });
-  const bibliographyMode = parseBibliographyMode(core.getInput("bibliography", { required: false }));
-  const syncScopeRaw = core.getInput("sync-scope", { required: false }) || SYNC_SCOPES[0];
-  if (!SYNC_SCOPES.includes(syncScopeRaw)) {
-    throw new Error(`Invalid sync-scope: '${syncScopeRaw}'. Expected ${SYNC_SCOPES.map((s) => `'${s}'`).join(" or ")}.`);
-  }
-  const syncScope = syncScopeRaw;
-  const prLabelsRaw = core.getInput("pr-labels", { required: false }) || SYNC_PR_LABELS.join(",");
-  const prLabels = prLabelsRaw.split(",").map((l) => l.trim()).filter((l) => l.length > 0);
-  if (!prLabels.includes(REVIEW_TRIGGER_LABEL)) {
-    core.warning(`pr-labels omits '${REVIEW_TRIGGER_LABEL}' \u2014 review workflows gate on that label, so translation PRs will not be reviewed`);
-  }
-  const prReviewersRaw = core.getInput("pr-reviewers", { required: false }) || "";
-  const prReviewers = prReviewersRaw.split(",").map((r) => r.trim()).filter((r) => r.length > 0);
-  const prTeamReviewersRaw = core.getInput("pr-team-reviewers", { required: false }) || "";
-  const prTeamReviewers = prTeamReviewersRaw.split(",").map((t) => t.trim()).filter((t) => t.length > 0);
-  const testModeRaw = core.getInput("test-mode", { required: false }) || "false";
-  const testMode = testModeRaw.toLowerCase() === "true";
-  if (!targetRepo.includes("/")) {
-    throw new Error(`Invalid target-repo format: ${targetRepo}. Expected format: owner/repo`);
-  }
-  validateLanguageCode(targetLanguage);
-  validateClaudeModel(claudeModel);
-  const normalizedDocsFolder = docsFolder === "" ? "" : docsFolder.endsWith("/") ? docsFolder : `${docsFolder}/`;
-  return {
-    targetRepo,
-    targetLanguage,
-    docsFolder: normalizedDocsFolder,
-    sourceLanguage,
-    glossaryPath,
-    anthropicApiKey,
-    claudeModel,
-    githubToken,
-    prLabels,
-    prReviewers,
-    prTeamReviewers,
-    testMode,
-    bibliographyMode,
-    syncScope
-  };
-}
-function getRebaseInputs() {
-  const docsFolderInput = core.getInput("docs-folder", { required: false });
-  const docsFolder = docsFolderInput === "." || docsFolderInput === "/" ? "" : docsFolderInput;
-  const glossaryPath = core.getInput("glossary-path", { required: false }) || "";
-  const anthropicApiKey = core.getInput("anthropic-api-key", { required: true });
-  const githubToken = core.getInput("github-token", { required: true });
-  const normalizedDocsFolder = docsFolder === "" ? "" : docsFolder.endsWith("/") ? docsFolder : `${docsFolder}/`;
-  return {
-    docsFolder: normalizedDocsFolder,
-    glossaryPath,
-    anthropicApiKey,
-    githubToken,
-    rebaseStaleSiblings: core.getInput("rebase-stale-siblings", { required: false }).toLowerCase() === "true",
-    bibliographyMode: parseBibliographyMode(core.getInput("bibliography", { required: false }))
-  };
-}
-function getReviewInputs() {
-  const sourceRepo = core.getInput("source-repo", { required: true });
-  const maxSuggestionsRaw = core.getInput("max-suggestions", { required: false }) || "5";
-  const maxSuggestions = parseInt(maxSuggestionsRaw, 10);
-  if (isNaN(maxSuggestions) || maxSuggestions < 0) {
-    throw new Error(`Invalid max-suggestions: '${maxSuggestionsRaw}'. Expected a non-negative integer.`);
-  }
-  const docsFolderInput = core.getInput("docs-folder", { required: false });
-  const docsFolder = docsFolderInput === "." || docsFolderInput === "/" ? "" : docsFolderInput;
-  const sourceLanguage = core.getInput("source-language", { required: false }) || "en";
-  const glossaryPath = core.getInput("glossary-path", { required: false }) || "";
-  const anthropicApiKey = core.getInput("anthropic-api-key", { required: true });
-  const claudeModel = core.getInput("claude-model", { required: false }) || DEFAULT_CLAUDE_MODEL;
-  const githubToken = core.getInput("github-token", { required: true });
-  const autoMergeModeRaw = core.getInput("auto-merge-mode", { required: false }) || AUTO_MERGE_MODES[0];
-  if (!sourceRepo.includes("/")) {
-    throw new Error(`Invalid source-repo format: ${sourceRepo}. Expected format: owner/repo`);
-  }
-  if (autoMergeModeRaw === "active") {
-    throw new Error("auto-merge-mode 'active' is not implemented \u2014 the active gate ships with a later release (#103); use 'shadow'");
-  }
-  if (!AUTO_MERGE_MODES.includes(autoMergeModeRaw)) {
-    throw new Error(`Invalid auto-merge-mode: '${autoMergeModeRaw}'. Expected ${AUTO_MERGE_MODES.map((m) => `'${m}'`).join(" or ")}.`);
-  }
-  const autoMergeMode = autoMergeModeRaw;
-  validateClaudeModel(claudeModel);
-  const normalizedDocsFolder = docsFolder === "" ? "" : docsFolder.endsWith("/") ? docsFolder : `${docsFolder}/`;
-  return {
-    sourceRepo,
-    maxSuggestions,
-    docsFolder: normalizedDocsFolder,
-    sourceLanguage,
-    glossaryPath,
-    anthropicApiKey,
-    claudeModel,
-    githubToken,
-    autoMergeMode
-  };
-}
-var RESYNC_COMMAND = "\\translate-resync";
-function mergedIntoDefaultBranch(baseRef, defaultBranch, prNumber) {
-  if (!defaultBranch) {
-    core.warning(`Could not determine the repository default branch; assuming PR #${prNumber} landed on it.`);
-    return true;
-  }
-  if (!baseRef) {
-    core.warning(`Could not determine the base branch of PR #${prNumber}; assuming it landed on '${defaultBranch}'.`);
-    return true;
-  }
-  if (baseRef !== defaultBranch) {
-    core.info(`PR #${prNumber} was merged into '${baseRef}', not the default branch '${defaultBranch}'. Skipping sync \u2014 only merges into the default branch are translated.`);
+function isOwnTranslationPull(pull, repoFullName, baseBranch) {
+  const ref = pull.head?.ref;
+  const headRepo = pull.head?.repo?.full_name;
+  if (typeof ref !== "string" || !isTranslationBranch(ref))
     return false;
-  }
-  return true;
-}
-function validatePREvent(context3, testMode) {
-  const { eventName, payload } = context3;
-  if (eventName === "issue_comment") {
-    return validateResyncComment(payload);
-  }
-  if (eventName !== "pull_request") {
-    throw new Error(`This action only works on pull_request or issue_comment events. Got: ${eventName}. For manual testing, add the 'test-translation' label to a PR instead of using workflow_dispatch.`);
-  }
-  if (testMode || payload.action === "labeled" && payload.label?.name === "test-translation") {
-    const prNumber2 = payload.pull_request?.number;
-    if (!prNumber2) {
-      throw new Error("Could not determine PR number from event payload");
-    }
-    core.info(`\u{1F9EA} Running in TEST mode for PR #${prNumber2} (using PR head commit, not merge)`);
-    return { merged: true, prNumber: prNumber2, isTestMode: true, isResync: false };
-  }
-  if (payload.action !== "closed") {
-    throw new Error(`This action only runs when PRs are closed or labeled with test-translation. Got action: ${payload.action}`);
-  }
-  const merged = payload.pull_request?.merged === true;
-  const prNumber = payload.pull_request?.number;
-  if (!prNumber) {
-    throw new Error("Could not determine PR number from event payload");
-  }
-  if (!merged) {
-    core.info("PR was closed but not merged. Skipping sync.");
-    return { merged: false, prNumber, isTestMode: false, isResync: false };
-  }
-  if (!mergedIntoDefaultBranch(payload.pull_request?.base?.ref, payload.repository?.default_branch, prNumber)) {
-    return { merged: false, prNumber, isTestMode: false, isResync: false };
-  }
-  core.info(`\u{1F680} Running in PRODUCTION mode for merged PR #${prNumber}`);
-  return { merged, prNumber, isTestMode: false, isResync: false };
-}
-var TRUSTED_ASSOCIATIONS = /* @__PURE__ */ new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-function validateResyncComment(payload) {
-  const noOp = { merged: false, prNumber: 0, isTestMode: false, isResync: false };
-  if (payload.action !== "created") {
-    core.info(`Ignoring issue_comment action: ${payload.action}. Only 'created' is supported for resync.`);
-    return noOp;
-  }
-  if (!payload.issue?.pull_request) {
-    core.info("Ignoring issue_comment on an issue (not a pull request). Resync only works on PRs.");
-    return noOp;
-  }
-  const commentBody = (payload.comment?.body || "").trim();
-  if (!commentBody.startsWith(RESYNC_COMMAND)) {
-    core.info("Ignoring issue_comment without resync command.");
-    return noOp;
-  }
-  const parts = commentBody.split(/\s+/);
-  const requestedLang = parts.length > 1 ? parts[1].toLowerCase() : void 0;
-  const supportedLanguages = new Set(getSupportedLanguages());
-  const resyncLanguage = requestedLang && supportedLanguages.has(requestedLang) ? requestedLang : void 0;
-  if (requestedLang && !resyncLanguage) {
-    core.warning(`Ignoring unsupported language '${requestedLang}' in ${RESYNC_COMMAND}. Proceeding with resync for all languages.`);
-  }
-  const association = payload.comment?.author_association || "";
-  if (!TRUSTED_ASSOCIATIONS.has(association)) {
-    core.warning(`Ignoring \\translate-resync from user with association '${association}'. Only OWNER, MEMBER, and COLLABORATOR can trigger resync.`);
-    return noOp;
-  }
-  const prNumber = payload.issue?.number;
-  if (!prNumber) {
-    throw new Error("Could not determine PR number from issue_comment payload");
-  }
-  if (resyncLanguage) {
-    core.info(`\u{1F504} RESYNC triggered by comment on PR #${prNumber} for language '${resyncLanguage}'`);
-  } else {
-    core.info(`\u{1F504} RESYNC triggered by comment on PR #${prNumber} (all languages)`);
-  }
-  return { merged: true, prNumber, isTestMode: false, isResync: true, resyncLanguage };
-}
-function validateReviewPREvent(context3) {
-  const { eventName, payload } = context3;
-  if (eventName !== "pull_request") {
-    throw new Error(`Review mode only works on pull_request events. Got: ${eventName}`);
-  }
-  const prNumber = payload.pull_request?.number;
-  if (!prNumber) {
-    throw new Error("Could not determine PR number from event payload");
-  }
-  core.info(`\u{1F4DD} Running REVIEW mode for PR #${prNumber}`);
-  return { prNumber };
-}
-
-// dist/translator.js
-init_sdk();
-init_sdk();
-var core2 = __toESM(require_core(), 1);
-
-// dist/structural-parity.js
-var FLEXIBLE_ARG_DIRECTIVES = /* @__PURE__ */ new Set([
-  "admonition",
-  "dropdown",
-  "card",
-  "grid-item-card",
-  "tab-item",
-  "exercise",
-  "exercise-start",
-  "contents",
-  "index",
-  "code-cell",
-  "attention",
-  "caution",
-  "danger",
-  "error",
-  "hint",
-  "important",
-  "note",
-  "seealso",
-  "tip",
-  "warning"
-]);
-var FLEXIBLE_ARG_PREFIX = "prf:";
-function isFlexibleArgDirective(name) {
-  return FLEXIBLE_ARG_DIRECTIVES.has(name) || name.startsWith(FLEXIBLE_ARG_PREFIX);
-}
-var FENCE_LINE2 = /^\s*(`{3,}|~{3,})(.*)$/;
-var DIRECTIVE_INFO2 = /^\{([A-Za-z0-9_+:.-]+)\}\s*(.*)$/;
-var ANCHOR_LINE = /^\(([^()\s]+)\)=\s*$/;
-function walkFences(content, visit) {
-  let openFence = null;
-  const lines = content.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const fence = FENCE_LINE2.exec(line);
-    if (openFence) {
-      if (fence && fence[1][0] === openFence.char && fence[1].length >= openFence.length && fence[2].trim() === "") {
-        openFence = null;
-      }
-      continue;
-    }
-    visit(line, i, fence);
-    if (fence) {
-      openFence = { char: fence[1][0], length: fence[1].length };
-    }
-  }
-  return openFence !== null;
-}
-function extractStructuralTokens(content) {
-  const directives = [];
-  const anchors = [];
-  walkFences(content, (line, i, fence) => {
-    if (fence) {
-      const info9 = DIRECTIVE_INFO2.exec(fence[2].trim());
-      if (info9) {
-        directives.push({ name: info9[1], arg: info9[2].trim(), line: i + 1 });
-      }
-      return;
-    }
-    const anchor = ANCHOR_LINE.exec(line);
-    if (anchor) {
-      anchors.push({ label: anchor[1], line: i + 1 });
-    }
-  });
-  return { directives, anchors };
-}
-function endsInsideFence(content) {
-  return walkFences(content, () => {
-  });
-}
-function isFenceLine(line) {
-  return FENCE_LINE2.test(line);
-}
-function checkStructuralParity(sourceContent, outputContent) {
-  const source = extractStructuralTokens(sourceContent);
-  const output = extractStructuralTokens(outputContent);
-  const violations = [];
-  if (source.directives.length !== output.directives.length) {
-    violations.push({
-      message: `directive count differs: source has ${source.directives.length}, output has ${output.directives.length} \u2014 a wholesale mismatch usually means the document was re-fenced or truncated`
-    });
-  }
-  const pairCount = Math.min(source.directives.length, output.directives.length);
-  for (let i = 0; i < pairCount; i++) {
-    const s = source.directives[i];
-    const o = output.directives[i];
-    if (s.name !== o.name) {
-      violations.push({
-        message: `directive #${i + 1} name changed: source line ${s.line} has {${s.name}}, output line ${o.line} has {${o.name}}`
-      });
-      continue;
-    }
-    if (isFlexibleArgDirective(s.name)) {
-      const sHas = s.arg !== "";
-      const oHas = o.arg !== "";
-      if (sHas !== oHas) {
-        violations.push({
-          message: `directive #${i + 1} {${s.name}} ${sHas ? "lost" : "gained"} its argument: source line ${s.line} has ${sHas ? `"${s.arg}"` : "no argument"}, output line ${o.line} has ${oHas ? `"${o.arg}"` : "none"}`
-        });
-      }
-    } else if (s.arg !== o.arg) {
-      violations.push({
-        message: `directive #${i + 1} {${s.name}} argument changed: source line ${s.line} has "${s.arg}", output line ${o.line} has "${o.arg}" \u2014 structural arguments are never translated`
-      });
-    }
-  }
-  const sourceLabels = source.anchors.map((a) => a.label);
-  const outputLabels = output.anchors.map((a) => a.label);
-  if (sourceLabels.join("\n") !== outputLabels.join("\n")) {
-    const counts = (labels) => {
-      const m = /* @__PURE__ */ new Map();
-      for (const l of labels)
-        m.set(l, (m.get(l) ?? 0) + 1);
-      return m;
-    };
-    const describe = (label, n) => n > 1 ? `(${label})= \xD7${n}` : `(${label})=`;
-    const sourceCounts = counts(sourceLabels);
-    const outputCounts = counts(outputLabels);
-    const missing = [];
-    const invented = [];
-    for (const [label, n] of sourceCounts) {
-      const d = n - (outputCounts.get(label) ?? 0);
-      if (d > 0)
-        missing.push(describe(label, d));
-    }
-    for (const [label, n] of outputCounts) {
-      const d = n - (sourceCounts.get(label) ?? 0);
-      if (d > 0)
-        invented.push(describe(label, d));
-    }
-    const parts = [];
-    if (missing.length > 0) {
-      parts.push(`missing from output: ${missing.join(", ")}`);
-    }
-    if (invented.length > 0) {
-      parts.push(`not in source: ${invented.join(", ")}`);
-    }
-    if (parts.length === 0) {
-      parts.push(`same labels, different order \u2014 source: ${sourceLabels.join(", ")}; output: ${outputLabels.join(", ")}`);
-    }
-    violations.push({
-      message: `target anchors diverge \u2014 ${parts.join("; ")}`
-    });
-  }
-  return { ok: violations.length === 0, violations };
-}
-function formatParityViolations(filename, result) {
-  const bullets = result.violations.map((v) => `  - ${v.message}`).join("\n");
-  return `structural parity check failed for ${filename}:
-${bullets}`;
-}
-
-// dist/whole-document.js
-var WRAPPER_OPENING = /^(`{3,}|~{3,})\s*(?:markdown|md|myst)?\s*$/i;
-var BARE_FENCE = /^(`{3,}|~{3,})\s*$/;
-function startsWithFence(content) {
-  const first = content.replace(/^\uFEFF/, "").split("\n").find((line) => line.trim() !== "");
-  return first !== void 0 && isFenceLine(first);
-}
-function indentedAsAWhole(content) {
-  const later = content.split("\n").slice(1).filter((line) => line.trim() !== "");
-  return later.length > 0 && later.every((line) => /^\s/.test(line));
-}
-function unwrapDocumentFence(text, references) {
-  const unchanged = { text, unwrapped: false };
-  const lines = text.split("\n");
-  let first = 0;
-  while (first < lines.length && lines[first].trim() === "")
-    first++;
-  let last = lines.length - 1;
-  while (last > first && lines[last].trim() === "")
-    last--;
-  if (first >= last)
-    return unchanged;
-  const opening = WRAPPER_OPENING.exec(lines[first]);
-  const closing = BARE_FENCE.exec(lines[last]);
-  if (!opening || !closing || closing[1][0] !== opening[1][0] || closing[1].length < opening[1].length) {
-    return unchanged;
-  }
-  if (references.some(startsWithFence))
-    return unchanged;
-  if (references.length > 0 && endsInsideFence(references[0]))
-    return unchanged;
-  const inner = lines.slice(first + 1, last).join("\n").trim();
-  const document = endsInsideFence(inner) ? lines.slice(first + 1).join("\n").trim() : inner;
-  if (endsInsideFence(document) || indentedAsAWhole(document))
-    return unchanged;
-  return { text: document, unwrapped: true };
-}
-var H1_LINE = /^#\s+\S/;
-function layoutOf(content) {
-  const lines = content.split("\n");
-  const frontMatterEnd = lines[0] === "---" ? lines.findIndex((l, i) => i > 0 && l === "---") : -1;
-  let title = -1;
-  walkFences(content, (line, i, fence) => {
-    if (title === -1 && !fence && i > frontMatterEnd && H1_LINE.test(line))
-      title = i;
-  });
-  return { lines, frontMatterEnd, title };
-}
-function restoreHead(output, source, frontMatterFrom = source) {
-  const out = layoutOf(output);
-  const src = layoutOf(source);
-  if (out.title === -1 || src.title === -1)
-    return null;
-  let head;
-  if (frontMatterFrom === source) {
-    head = src.lines.slice(0, src.title);
-  } else {
-    const from = layoutOf(frontMatterFrom);
-    const frontMatter = from.frontMatterEnd === -1 ? [] : from.lines.slice(0, from.frontMatterEnd + 1);
-    const preTitle = src.lines.slice(src.frontMatterEnd + 1, src.title);
-    while (preTitle.length > 0 && preTitle[0].trim() === "")
-      preTitle.shift();
-    head = frontMatter.length > 0 ? [...frontMatter, "", ...preTitle] : preTitle;
-  }
-  const modelHead = out.lines.slice(0, out.title).join("\n").trim();
-  return {
-    text: [...head, ...out.lines.slice(out.title)].join("\n"),
-    replaced: modelHead !== head.join("\n").trim()
-  };
-}
-var FRONT_MATTER_KEY = /^(jupytext|kernelspec|translation):/;
-var NOTEBOOK_KEYS = ["jupytext", "kernelspec"];
-var TOP_LEVEL_KEY = /^([A-Za-z_][A-Za-z0-9_-]*):/;
-function frontMatterKeys(layout) {
-  const keys = /* @__PURE__ */ new Set();
-  for (let i = 1; i < layout.frontMatterEnd; i++) {
-    const key = TOP_LEVEL_KEY.exec(layout.lines[i]);
-    if (key)
-      keys.add(key[1]);
-  }
-  return keys;
-}
-function checkFrontMatter(sourceContent, outputContent) {
-  const violations = [];
-  const output = layoutOf(outputContent);
-  const stray = [];
-  walkFences(outputContent, (line, i, fence) => {
-    if (fence || i <= output.frontMatterEnd)
-      return;
-    const key = FRONT_MATTER_KEY.exec(line);
-    if (key)
-      stray.push({ line: i + 1, key: key[1] });
-  });
-  if (stray.length > 0) {
-    violations.push({
-      message: `front-matter key \`${stray[0].key}:\` at output line ${stray[0].line} is outside the front matter (${stray.length} such line${stray.length === 1 ? "" : "s"}): a second, unopened or unclosed front-matter block`
-    });
-  }
-  const sourceKeys = frontMatterKeys(layoutOf(sourceContent));
-  const outputKeys = frontMatterKeys(output);
-  const lost = NOTEBOOK_KEYS.filter((key) => sourceKeys.has(key) && !outputKeys.has(key));
-  if (lost.length > 0) {
-    violations.push({
-      message: `front matter lost ${lost.map((key) => `\`${key}\``).join(" and ")}, which the source's has: without ${lost.length === 1 ? "it" : "them"} MyST-NB does not read the page as a notebook and drops every code cell`
-    });
-  }
-  return violations;
-}
-function checkFenceEnd(sourceContent, outputContent) {
-  if (endsInsideFence(sourceContent))
-    return [];
-  let opened = -1;
-  const open = walkFences(outputContent, (_line, i, fence) => {
-    if (fence)
-      opened = i;
-  });
-  if (!open)
-    return [];
-  return [
-    {
-      message: `output ends inside the fence opened at output line ${opened + 1}, and the source does not: a stray fence line, such as a code-fence wrapper's closing line, or a closing fence left out`
-    }
-  ];
-}
-function checkWrittenDocument(sourceContent, outputContent) {
-  const parity = checkStructuralParity(sourceContent, outputContent);
-  const violations = [
-    ...parity.violations,
-    ...checkFrontMatter(sourceContent, outputContent),
-    ...checkFenceEnd(sourceContent, outputContent)
-  ];
-  return { ok: violations.length === 0, violations };
-}
-
-// dist/translator.js
-var INCOMPLETE_DOCUMENT_MARKER = "-----> INCOMPLETE DOCUMENT <------";
-var INCOMPLETE_DOCUMENT_STOP = "The model stopped and printed the incomplete-document marker";
-function incompleteDocumentError(outputTokens, maxTokens) {
-  return `${INCOMPLETE_DOCUMENT_STOP} after ${outputTokens} output tokens, short of its limit of ${maxTokens}: the response was not truncated.`;
-}
-var RETRY_CONFIG = {
-  maxRetries: 3,
-  baseDelayMs: 1e3
-  // 1s, 2s, 4s with exponential backoff
-};
-function estimateOutputTokens(sourceLength, targetLanguage) {
-  const baseTokens = Math.ceil(sourceLength / 4);
-  let expansionFactor = 1.5;
-  if (["ar", "fa", "he"].includes(targetLanguage)) {
-    expansionFactor = 1.8;
-  }
-  if (["zh", "zh-cn", "zh-tw", "ja", "ko"].includes(targetLanguage)) {
-    expansionFactor = 1.3;
-  }
-  const estimatedTokens = Math.ceil(baseTokens * expansionFactor);
-  const buffer = 2e3;
-  return estimatedTokens + buffer;
-}
-function checkDocumentSize(sourceLength, targetLanguage) {
-  const estimated = estimateOutputTokens(sourceLength, targetLanguage);
-  const OUTPUT_BUDGET_TOKENS = MAX_TOKENS.fullDocument;
-  if (estimated > OUTPUT_BUDGET_TOKENS) {
-    return `Document too large: estimated ${estimated} tokens exceeds the output budget of ${OUTPUT_BUDGET_TOKENS} tokens. This document needs section-by-section translation rather than bulk translation.`;
-  }
-  if (process.env.TRANSLATE_DEBUG) {
-    console.log(`Pre-flight check: source=${sourceLength} chars, estimated output=${estimated} tokens, output budget=${OUTPUT_BUDGET_TOKENS}`);
-  }
-  return null;
-}
-function hasTranslation(term, language) {
-  return typeof term[language] === "string" && term[language] !== "";
-}
-function formatApiError(error4) {
-  if (error4 instanceof AuthenticationError) {
-    return "Authentication failed: Invalid or expired API key. Check your anthropic-api-key secret.";
-  }
-  if (error4 instanceof RateLimitError) {
-    return "Rate limit exceeded: Too many requests. The action will retry automatically, or try again later.";
-  }
-  if (error4 instanceof APIConnectionError) {
-    return "Connection error: Unable to reach Anthropic API. Check network connectivity.";
-  }
-  if (error4 instanceof BadRequestError) {
-    return `Bad request: ${error4.message}. This may indicate an issue with the prompt or content.`;
-  }
-  if (error4 instanceof APIError) {
-    if (error4.message?.includes("overloaded")) {
-      return "Anthropic API is temporarily overloaded. Retries exhausted \u2014 please try again later.";
-    }
-    return `API error (${error4.status}): ${error4.message}`;
-  }
-  if (error4 instanceof Error) {
-    return error4.message;
-  }
-  return "Unknown translation error";
-}
-var TranslationService = class {
-  client;
-  model;
-  debug;
-  // Counted at the chokepoint so retried/discarded attempts are included —
-  // the per-result tokensUsed fields miss them (#164/F53).
-  usage = emptyApiUsage();
-  // The model named on every final message. With server-side fallbacks off it
-  // is the requested model; a run report records it so that a measurement can
-  // show which model served it.
-  servedModels = /* @__PURE__ */ new Set();
-  // Attempts retried after a transient error (429, 5xx, overload, connection).
-  retries = 0;
-  // Whole-document responses that came back wrapped in a code fence (#363).
-  fenceUnwraps = 0;
-  // Language keys already warned about matching no glossary term, so a
-  // section-by-section run warns once rather than once per section (#348).
-  glossaryKeysWarned = /* @__PURE__ */ new Set();
-  constructor(apiKey, model = DEFAULT_CLAUDE_MODEL, debug = false) {
-    this.client = new Anthropic({ apiKey, maxRetries: 0 });
-    this.model = model;
-    this.debug = debug;
-  }
-  log(message) {
-    if (this.debug) {
-      core2.info(`[Translator] ${message}`);
-    }
-  }
-  /** Total API usage this instance has accumulated, retries included. */
-  getUsage() {
-    return { ...this.usage };
-  }
-  /** Every model that served a final message on this instance, sorted. */
-  getServedModels() {
-    return [...this.servedModels].sort();
-  }
-  /** How many attempts this instance retried after a transient error. */
-  getRetryCount() {
-    return this.retries;
-  }
-  /**
-   * How many whole-document responses on this instance came back wrapped in a
-   * code fence and were unwrapped (#363).
-   */
-  getFenceUnwrapCount() {
-    return this.fenceUnwraps;
-  }
-  /**
-   * A whole-document response with a code fence wrapping it removed, when
-   * `unwrapDocumentFence` finds one (#363). Each unwrap is logged with or
-   * without debug, and counted: how often the model wraps is a measurement.
-   */
-  unwrapDocument(text, references, operationName) {
-    const result = unwrapDocumentFence(text, references);
-    if (result.unwrapped) {
-      this.fenceUnwraps++;
-      core2.info(`[Translator] ${operationName}: removed a code fence wrapping the whole document (#363)`);
-    }
-    return result.text;
-  }
-  /**
-   * Sleep for a given number of milliseconds
-   */
-  sleep(ms) {
-    return new Promise((resolve4) => setTimeout(resolve4, ms));
-  }
-  /**
-   * Call Claude API with retry logic and exponential backoff.
-   *
-   * The request carries the model's thinking / effort fields for the operation
-   * class (`modelRequestParams`), and only a response that ended naturally is
-   * returned: a max_tokens stop, a refusal or any other stop reason throws a
-   * typed error once the attempt's usage has been counted.
-   *
-   * Retries on transient errors:
-   * - RateLimitError (429)
-   * - APIConnectionError (network issues)
-   * - APIError with 5xx status (server errors)
-   * - APIError with overloaded_error (status undefined)
-   * - a stream cut short: the connection dropped mid-read ('terminated'), or
-   *   the body ended before the message did (`isStreamCutShort`). The
-   *   abandoned attempt has no final usage, so none is counted for it; the
-   *   retry is counted as any other.
-   *
-   * Does NOT retry on:
-   * - AuthenticationError (invalid API key)
-   * - BadRequestError (prompt issues)
-   * - TruncatedResponseError, ModelRefusalError, UnexpectedStopReasonError
-   *   (a rerun at the same cap cannot fit; a refusal is not transient)
-   * - Other non-transient errors
-   */
-  async callWithRetry(createParams, operationName, operationClass) {
-    const { maxRetries, baseDelayMs } = RETRY_CONFIG;
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        const stream2 = this.client.messages.stream({
-          ...createParams,
-          ...modelRequestParams(createParams.model, operationClass)
-        });
-        const message = await stream2.finalMessage();
-        addUsage(this.usage, message.usage);
-        if (message.model) {
-          this.servedModels.add(message.model);
-        }
-        this.log(`${operationName}: tokens in=${message.usage.input_tokens} out=${message.usage.output_tokens} cacheRead=${message.usage.cache_read_input_tokens ?? 0} cacheWrite=${message.usage.cache_creation_input_tokens ?? 0}`);
-        assertCompleteResponse(message, operationName, createParams.max_tokens);
-        return message;
-      } catch (error4) {
-        if (error4 instanceof AuthenticationError || error4 instanceof BadRequestError) {
-          throw error4;
-        }
-        const isRetryable = isRetryableAnthropicError(error4);
-        if (!isRetryable || attempt === maxRetries) {
-          throw error4;
-        }
-        const delay = baseDelayMs * Math.pow(2, attempt - 1);
-        this.retries++;
-        this.log(`${operationName}: retryable error on attempt ${attempt}/${maxRetries}: ${error4 instanceof Error ? error4.message : error4}. Retrying in ${delay}ms...`);
-        await this.sleep(delay);
-      }
-    }
-    throw new Error("Unexpected: retry loop completed without result");
-  }
-  /**
-   * One user message split at the stable / per-call boundary, with a
-   * cache_control breakpoint on the stable block (#292).
-   *
-   * The stable block (operation rules + language rules + glossary) must be
-   * byte-identical across calls to the SAME prompt builder — each builder's
-   * rules differ, so each writes its own cache entry rather than sharing one
-   * across all translator operations (a typical run is dominated by a single
-   * builder, so this costs little). Anything per-call (customInstructions,
-   * document content) belongs in the volatile block. Repeat calls then read
-   * the stable block at ~0.1× the input rate (5-minute TTL, refreshed by
-   * every read). Below the model's minimum cacheable prefix the marker is
-   * silently ignored, which is harmless.
-   */
-  cachedPromptMessages(stablePrefix, volatileSuffix) {
-    return [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: stablePrefix, cache_control: { type: "ephemeral" } },
-          { type: "text", text: volatileSuffix }
-        ]
-      }
-    ];
-  }
-  /**
-   * Translate a section (update, new, or resync)
-   */
-  async translateSection(request2) {
-    try {
-      if (request2.mode === "update") {
-        return await this.translateSectionUpdate(request2);
-      } else if (request2.mode === "resync") {
-        return await this.translateSectionResync(request2);
-      } else {
-        return await this.translateNewSection(request2);
-      }
-    } catch (error4) {
-      return {
-        success: false,
-        error: formatApiError(error4)
-      };
-    }
-  }
-  /**
-   * Update existing section (mode='update')
-   * Claude sees: old English, new English, current translation → produces updated translation
-   */
-  async translateSectionUpdate(request2) {
-    const { oldEnglish, newEnglish, currentTranslation, sourceLanguage, targetLanguage, glossary } = request2;
-    if (!oldEnglish || !newEnglish || !currentTranslation) {
-      return {
-        success: false,
-        error: "Update mode requires oldEnglish, newEnglish, and currentTranslation"
-      };
-    }
-    const glossarySection = glossary ? this.formatGlossary(glossary, targetLanguage) : "";
-    const languageConfig = getLanguageConfig(targetLanguage);
-    const additionalRules = languageConfig.additionalRules.length > 0 ? languageConfig.additionalRules.map((rule, i) => `${9 + i}. ${rule}`).join("\n") : "";
-    const stablePrefix = `You are updating a translation of a technical document section from ${sourceLanguage} to ${targetLanguage}.
-
-TASK: The ${sourceLanguage} section has been modified. Update the existing ${targetLanguage} translation to reflect these changes.
-
-CRITICAL RULES:
-1. Compare the OLD and NEW ${sourceLanguage} versions to understand what changed
-2. Update the CURRENT ${targetLanguage} translation to reflect these changes
-3. Maintain consistency with the existing ${targetLanguage} style and terminology
-4. Preserve all MyST Markdown formatting, code blocks, math equations, and directives
-5. DO NOT translate code, math, URLs, or technical identifiers
-6. **NEVER remove i18n/localization code from code cells.** The translation may contain extra code inside code cells that does NOT exist in the source \u2014 this is intentional localization (e.g., font configuration like \`from matplotlib import font_manager\`, \`fontP.set_family('SimHei')\`, \`plt.rcParams\` settings, or lines marked \`# i18n\`). Always preserve these.
-7. Use the glossary for consistent terminology
-8. MARKDOWN SYNTAX: Ensure proper markdown syntax in your output:
-   - Headings MUST have a space after # (e.g., "## Title" not "##Title")
-   - Code blocks must have matching \`\`\` delimiters
-   - Math blocks must have matching $$ delimiters
-   - CRITICAL: Do NOT mix fence markers - use $$...$$ for math OR \`\`\`{math}...\`\`\` for directive math, but NEVER $$...\`\`\` or \`\`\`...$$
-${additionalRules}
-${additionalRules ? "" : "9. "}Return ONLY the updated ${targetLanguage} section, no explanations
-${glossarySection}`;
-    const volatileSuffix = `${request2.customInstructions || ""}
-
-[OLD ${sourceLanguage} VERSION]
-${oldEnglish}
-[/OLD ${sourceLanguage} VERSION]
-
-[NEW ${sourceLanguage} VERSION]
-${newEnglish}
-[/NEW ${sourceLanguage} VERSION]
-
-[CURRENT ${targetLanguage} TRANSLATION]
-${currentTranslation}
-[/CURRENT ${targetLanguage} TRANSLATION]
-
-Provide ONLY the updated ${targetLanguage} translation. Do not include any markers, explanations, or comments.`;
-    this.log(`Translating section update, mode=update`);
-    this.log(`Old ${sourceLanguage} length: ${oldEnglish.length}`);
-    this.log(`New ${sourceLanguage} length: ${newEnglish.length}`);
-    this.log(`Current ${targetLanguage} length: ${currentTranslation.length}`);
-    const response = await this.callWithRetry({
-      model: this.model,
-      max_tokens: maxTokensFor(this.model, "section"),
-      messages: this.cachedPromptMessages(stablePrefix, volatileSuffix)
-    }, "translateSectionUpdate", "section");
-    const text = extractResponseText(response).trim();
-    if (!text) {
-      return {
-        success: false,
-        error: "translateSectionUpdate: response contained no text"
-      };
-    }
-    this.log(`Translated section length: ${text.length}`);
-    return {
-      success: true,
-      translatedSection: text,
-      tokensUsed: response.usage.input_tokens + response.usage.output_tokens
-    };
-  }
-  /**
-   * Resync existing section (mode='resync')
-   * Claude sees: current English + current translation → produces resynced translation
-   *
-   * Used for drift recovery when no baseline (old English) is available.
-   * Preserves existing translation style, terminology, and localization
-   * wherever the meaning hasn't changed.
-   */
-  async translateSectionResync(request2) {
-    const { newEnglish, currentTranslation, sourceLanguage, targetLanguage, glossary } = request2;
-    if (!newEnglish || !currentTranslation) {
-      return {
-        success: false,
-        error: "Resync mode requires newEnglish (current source) and currentTranslation"
-      };
-    }
-    const glossarySection = glossary ? this.formatGlossary(glossary, targetLanguage) : "";
-    const languageConfig = getLanguageConfig(targetLanguage);
-    const additionalRules = languageConfig.additionalRules.length > 0 ? languageConfig.additionalRules.map((rule, i) => `${8 + i}. ${rule}`).join("\n") : "";
-    const stablePrefix = `You are resyncing a ${targetLanguage} translation to match the current ${sourceLanguage} source.
-
-TASK: The ${sourceLanguage} source may have changed since the translation was made. Update the ${targetLanguage} translation to accurately reflect the current source content.
-
-CRITICAL RULES:
-1. Preserve the existing ${targetLanguage} translation style, terminology choices, and localization decisions wherever the meaning hasn't changed
-2. Only modify parts of the translation where the ${sourceLanguage} source has different content
-3. Preserve all MyST Markdown formatting, code blocks, math equations, and directives
-4. DO NOT translate code, math, URLs, or technical identifiers
-5. **NEVER remove i18n/localization code from code cells.** The translation may contain extra code inside code cells that does NOT exist in the source \u2014 this is intentional localization (e.g., font configuration like \`from matplotlib import font_manager\`, \`fontP.set_family('SimHei')\`, \`plt.rcParams\` settings, or lines marked \`# i18n\`). Always preserve these.
-6. Use the glossary for consistent terminology
-7. MARKDOWN SYNTAX: Ensure proper markdown syntax:
-   - Headings MUST have a space after # (e.g., "## Title" not "##Title")
-   - Code blocks must have matching \`\`\` delimiters
-   - Math blocks must have matching $$ delimiters
-   - CRITICAL: Do NOT mix fence markers - use $$...$$ for math OR \`\`\`{math}...\`\`\` for directive math, but NEVER $$...\`\`\` or \`\`\`...$$
-${additionalRules}
-${additionalRules ? "" : "8. "}Return ONLY the updated ${targetLanguage} section, no explanations
-${glossarySection}`;
-    const volatileSuffix = `${request2.customInstructions || ""}
-
-[CURRENT ${sourceLanguage} SOURCE]
-${newEnglish}
-[/CURRENT ${sourceLanguage} SOURCE]
-
-[EXISTING ${targetLanguage} TRANSLATION]
-${currentTranslation}
-[/EXISTING ${targetLanguage} TRANSLATION]
-
-Provide ONLY the resynced ${targetLanguage} translation. Preserve the existing translation's style and only change what's needed to match the current source. Do not include any markers, explanations, or comments.`;
-    this.log(`Translating section resync, mode=resync`);
-    this.log(`Current ${sourceLanguage} length: ${newEnglish.length}`);
-    this.log(`Existing ${targetLanguage} length: ${currentTranslation.length}`);
-    const response = await this.callWithRetry({
-      model: this.model,
-      max_tokens: maxTokensFor(this.model, "section"),
-      messages: this.cachedPromptMessages(stablePrefix, volatileSuffix)
-    }, "translateSectionResync", "section");
-    const text = extractResponseText(response).trim();
-    if (!text) {
-      return {
-        success: false,
-        error: "translateSectionResync: response contained no text"
-      };
-    }
-    this.log(`Resynced section length: ${text.length}`);
-    return {
-      success: true,
-      translatedSection: text,
-      tokensUsed: response.usage.input_tokens + response.usage.output_tokens
-    };
-  }
-  /**
-   * Translate new section (mode='new')
-   * Claude sees: English section → produces translation
-   */
-  async translateNewSection(request2) {
-    const { englishSection, sourceLanguage, targetLanguage, glossary } = request2;
-    if (!englishSection) {
-      return {
-        success: false,
-        error: "New mode requires englishSection"
-      };
-    }
-    const glossarySection = glossary ? this.formatGlossary(glossary, targetLanguage) : "";
-    const languageConfig = getLanguageConfig(targetLanguage);
-    const additionalRules = languageConfig.additionalRules.length > 0 ? languageConfig.additionalRules.map((rule, i) => `${9 + i}. ${rule}`).join("\n") : "";
-    const stablePrefix = `You are translating a new section of technical documentation from ${sourceLanguage} to ${targetLanguage}.
-
-RULES:
-1. Translate all prose content accurately
-2. Preserve all MyST Markdown formatting, structure, and directives
-3. DO NOT translate code blocks (keep code as-is)
-4. DO NOT translate mathematical equations (keep LaTeX as-is)
-5. DO NOT translate URLs, file paths, or technical identifiers
-6. Use the glossary for consistent terminology
-7. Maintain heading structure and levels
-8. MARKDOWN SYNTAX: Ensure proper markdown syntax in your output:
-   - Headings MUST have a space after # (e.g., "## Title" not "##Title")
-   - Code blocks must have matching \`\`\` delimiters
-   - Math blocks must have matching $$ delimiters
-   - CRITICAL: Do NOT mix fence markers - use $$...$$ for math OR \`\`\`{math}...\`\`\` for directive math, but NEVER $$...\`\`\` or \`\`\`...$$
-${additionalRules}
-${additionalRules ? "" : "9. "}Return ONLY the translated section, no explanations
-${glossarySection}`;
-    const volatileSuffix = `${request2.customInstructions || ""}
-
-[${sourceLanguage} SECTION TO TRANSLATE]
-${englishSection}
-[/END SECTION]
-
-Provide ONLY the ${targetLanguage} translation. Do not include any markers, explanations, or comments.`;
-    this.log(`Translating new section, mode=new`);
-    this.log(`${sourceLanguage} section length: ${englishSection.length}`);
-    const response = await this.callWithRetry({
-      model: this.model,
-      max_tokens: maxTokensFor(this.model, "section"),
-      messages: this.cachedPromptMessages(stablePrefix, volatileSuffix)
-    }, "translateNewSection", "section");
-    const text = extractResponseText(response).trim();
-    if (!text) {
-      return {
-        success: false,
-        error: "translateNewSection: response contained no text"
-      };
-    }
-    this.log(`Translated section length: ${text.length}`);
-    return {
-      success: true,
-      translatedSection: text,
-      tokensUsed: response.usage.input_tokens + response.usage.output_tokens
-    };
-  }
-  /**
-   * Translate full document (for new files)
-   */
-  async translateFullDocument(request2) {
-    const { content, sourceLanguage, targetLanguage, glossary } = request2;
-    const glossarySection = glossary ? this.formatGlossary(glossary, targetLanguage) : "";
-    const languageConfig = getLanguageConfig(targetLanguage);
-    const additionalRules = languageConfig.additionalRules.length > 0 ? languageConfig.additionalRules.map((rule, i) => `${10 + i}. ${rule}`).join("\n") : "";
-    const stablePrefix = `You are translating a complete technical lecture from ${sourceLanguage} to ${targetLanguage}.
-
-RULES:
-1. Translate all prose content
-2. Preserve all MyST Markdown directives and structure exactly
-3. DO NOT translate code blocks (keep code as-is)
-4. DO NOT translate mathematical equations (keep LaTeX as-is)
-5. DO NOT translate URLs, file paths, or technical identifiers
-6. Use the provided glossary for consistent terminology
-7. Maintain the exact same heading structure and anchors
-8. MARKDOWN SYNTAX: Ensure proper markdown syntax in your output:
-   - Headings MUST have a space after # (e.g., "## Title" not "##Title")
-   - Code blocks must have matching \`\`\` delimiters  
-   - Math blocks must have matching $$ delimiters
-   - CRITICAL: Do NOT mix fence markers - use $$...$$ for math OR \`\`\`{math}...\`\`\` for directive math, but NEVER $$...\`\`\` or \`\`\`...$$
-9. DIRECTIVE BLOCKS: MyST directive blocks MUST be balanced:
-   - Every \`\`\`{exercise-start} MUST have matching \`\`\`{exercise-end}
-   - Every \`\`\`{solution-start} MUST have matching \`\`\`{solution-end}
-   - Every \`\`\`{code-cell} MUST have closing \`\`\`
-${additionalRules}
-${glossarySection}
-
-IMPORTANT: You MUST translate the ENTIRE document. Do not stop mid-sentence or mid-code.
-If you are approaching token limits and cannot complete the translation, print:
-"${INCOMPLETE_DOCUMENT_MARKER}"
-`;
-    const volatileSuffix = `${request2.customInstructions || ""}
-
-CONTENT:
-${content}
-
-Provide the complete translated document maintaining exact MyST structure.`;
-    const sizeError = checkDocumentSize(content.length, targetLanguage);
-    if (sizeError) {
-      throw new Error(sizeError);
-    }
-    const maxTokens = maxTokensFor(this.model, "fullDocument");
-    this.log(`Translating full document`);
-    this.log(`Content length: ${content.length} chars`);
-    const response = await this.callWithRetry({
-      model: this.model,
-      max_tokens: maxTokens,
-      messages: this.cachedPromptMessages(stablePrefix, volatileSuffix)
-    }, "translateFullDocument", "fullDocument");
-    const translatedText = this.unwrapDocument(extractResponseText(response).trim(), [content], "translateFullDocument");
-    if (!translatedText) {
-      return {
-        success: false,
-        error: "translateFullDocument: response contained no text"
-      };
-    }
-    if (translatedText.includes(INCOMPLETE_DOCUMENT_MARKER)) {
-      return {
-        success: false,
-        error: incompleteDocumentError(response.usage.output_tokens, maxTokens)
-      };
-    }
-    this.log(`Translation complete: ${response.usage.input_tokens} input tokens, ${response.usage.output_tokens} output tokens`);
-    return {
-      success: true,
-      translatedSection: translatedText,
-      tokensUsed: response.usage.input_tokens + response.usage.output_tokens
-    };
-  }
-  /**
-   * Resync a full document (whole-file RESYNC for forward command).
-   *
-   * Claude sees the complete SOURCE document and the complete existing TARGET
-   * translation, and produces an updated translation that faithfully reflects
-   * the current source while preserving the existing translation's style,
-   * terminology choices, and localization additions.
-   *
-   * This is the recommended approach over section-by-section RESYNC because:
-   * - Preserves cross-section context (localized plot labels, font config)
-   * - 2-3× cheaper (glossary sent once, not per-section)
-   * - Fewer diff lines (more surgical changes)
-   */
-  async translateDocumentResync(request2) {
-    const { sourceContent, targetContent, sourceLanguage, targetLanguage, glossary } = request2;
-    const glossarySection = glossary ? this.formatGlossary(glossary, targetLanguage) : "";
-    const languageConfig = getLanguageConfig(targetLanguage);
-    const additionalRules = languageConfig.additionalRules.length > 0 ? languageConfig.additionalRules.map((rule, i) => `${9 + i}. ${rule}`).join("\n") : "";
-    const sent = {
-      glossaryTermsSent: (glossary?.terms ?? []).filter((term) => hasTranslation(term, targetLanguage)).length,
-      languageRulesSent: languageConfig.additionalRules.length
-    };
-    const stablePrefix = `You are a professional translator specialising in quantitative economics.
-
-You are given:
-1. The **current ${sourceLanguage} source** document (authoritative)
-2. The **current ${targetLanguage} translation** (may be outdated or have errors)
-
-Your task: produce an **updated ${targetLanguage} translation** that accurately reflects the current ${sourceLanguage} source.
-
-## Critical rules
-
-1. **Preserve the existing translation's style, terminology, and localization choices** wherever the meaning hasn't changed. Do NOT re-translate sections that are already correct \u2014 keep them exactly as-is.
-2. **Fix any errors** in the translation \u2014 missing content, incorrect formulas, wrong code, structural differences.
-3. **Add any missing content** that exists in the source but not in the translation.
-4. **Remove any content** that exists in the translation but not in the source \u2014 EXCEPT for i18n/localization additions (see rule 6).
-5. **Preserve all MyST Markdown syntax** exactly \u2014 directives, roles, code blocks, math blocks, cross-references, frontmatter.
-6. **The existing translation's in-code localization is ground truth \u2014 NEVER revert it to ${sourceLanguage}.** Code cells in the translation often deliberately differ from the source: every line containing ${targetLanguage} text or other localization was added on purpose, usually by hand. Apply these rules line by line:
-   - If the source code around a localized line is unchanged: keep that line EXACTLY as it is in the translation.
-   - If the source changed the surrounding code: carry the localization into the updated code \u2014 keep the label/mapping machinery and translate any new user-visible strings to match.
-   - Drop a localized line only when the source removed the code it belongs to entirely.
-   - NEVER replace a localized string with its ${sourceLanguage} source equivalent.
-   Common localization patterns that MUST be preserved:
-   - Font configuration: \`from matplotlib import font_manager\`, \`fontP = font_manager.FontProperties()\`, \`fontP.set_family('SimHei')\`, \`fontP.set_size(14)\`
-   - rcParams: \`plt.rcParams['font.sans-serif'] = ['SimHei']\`, \`plt.rcParams['axes.unicode_minus'] = False\`
-   - Translated plot strings: \`set_xlabel\`/\`set_ylabel\`/\`set_title\`/\`legend\`/\`annotate\`/\`ax.text\` labels, legend-label lists, plotly trace names
-   - Label-translation dicts and column mappings: \`DataFrame.rename\` maps, CSV column-name mappings, country/category name lists, date formatters
-   - Data-source substitutions that load localized data: a read of a file that exists only in the translation repo (e.g. \`pd.read_csv("datasets/country_code_cn.csv")\` or a localized JSON/CSV mapping) and the localized column names selected from it. The file is invisible to you because it lives only in the translation repo \u2014 that is exactly why the substitution was made by hand. Keep the translation's read and its column choices even when the source derives the same data differently, and apply source-side data updates (new rows, categories, entities) THROUGH the localized mechanism rather than reverting to the source's derivation.
-   - Translated \`print()\` strings and docstrings
-   - Any imports, variable assignments, or configuration lines that appear in the translation's code cells but not in the source's code cells
-   - Locale-appropriate reference links
-   - Full-width punctuation where conventionally used
-   - Lines marked with \`# i18n\` comments
-   Keep localized label text as plain strings \u2014 NEVER wrap ${targetLanguage} text in math delimiters (\`$...$\`).
-   When in doubt about whether a code line in the translation is localization, **keep the translation's version**.
-7. **Preserve the frontmatter (YAML between --- markers) from the TARGET translation** \u2014 do not replace it with the source frontmatter. Only update the heading-map if section headings changed.
-8. **Use the glossary below for consistent terminology** \u2014 when a term from the glossary appears, use the specified translation.
-${additionalRules}
-${glossarySection}
-
-## Output format
-
-Return ONLY the complete updated ${targetLanguage} document. No explanations, no commentary, no code fences wrapping the document. Start directly with the document's first line: the frontmatter \`---\` marker if the ${targetLanguage} translation has frontmatter, otherwise its first content line. NEVER add a \`---\` marker to a document that does not have frontmatter.
-`;
-    const volatileSuffix = `${request2.customInstructions || ""}
-
-## Current ${sourceLanguage} Source
-
-${sourceContent}
-
-## Current ${targetLanguage} Translation
-
-${targetContent}`;
-    const sizeError = checkDocumentSize(sourceContent.length + targetContent.length, targetLanguage);
-    if (sizeError) {
-      throw new Error(sizeError);
-    }
-    const maxTokens = maxTokensFor(this.model, "fullDocument");
-    this.log(`Resyncing full document`);
-    this.log(`Source length: ${sourceContent.length} chars`);
-    this.log(`Target length: ${targetContent.length} chars`);
-    try {
-      const response = await this.callWithRetry({
-        model: this.model,
-        max_tokens: maxTokens,
-        messages: this.cachedPromptMessages(stablePrefix, volatileSuffix)
-      }, "translateDocumentResync", "fullDocument");
-      const translatedText = this.unwrapDocument(extractResponseText(response).trim(), [sourceContent, targetContent], "translateDocumentResync");
-      if (!translatedText) {
-        return {
-          success: false,
-          error: "translateDocumentResync: response contained no text",
-          ...sent
-        };
-      }
-      if (translatedText.includes(INCOMPLETE_DOCUMENT_MARKER)) {
-        return {
-          success: false,
-          error: incompleteDocumentError(response.usage.output_tokens, maxTokens),
-          ...sent
-        };
-      }
-      this.log(`Resync complete: ${response.usage.input_tokens} input tokens, ${response.usage.output_tokens} output tokens`);
-      return {
-        success: true,
-        translatedSection: translatedText,
-        tokensUsed: response.usage.input_tokens + response.usage.output_tokens,
-        ...sent
-      };
-    } catch (error4) {
-      return {
-        success: false,
-        error: formatApiError(error4),
-        ...sent
-      };
-    }
-  }
-  /**
-   * Format glossary for inclusion in prompt
-   */
-  formatGlossary(glossary, targetLanguage) {
-    if (!glossary.terms || glossary.terms.length === 0) {
-      return "";
-    }
-    const kept = glossary.terms.filter((term) => {
-      if (hasTranslation(term, targetLanguage)) {
-        return true;
-      }
-      this.log(`Glossary term "${term.en}" has no ${targetLanguage} translation \u2014 skipped`);
-      return false;
-    });
-    if (kept.length === 0 && !this.glossaryKeysWarned.has(targetLanguage)) {
-      this.glossaryKeysWarned.add(targetLanguage);
-      core2.warning(`Glossary has ${glossary.terms.length} terms but none for "${targetLanguage}", so the request carries no glossary terms. Glossary entries are keyed by language code (e.g. "zh-cn").`);
-    }
-    const terms = kept.map((term) => {
-      const translation = term[targetLanguage];
-      const context3 = term.context ? ` (${term.context})` : "";
-      return `  - "${term.en}" \u2192 "${translation}"${context3}`;
-    }).join("\n");
-    return `GLOSSARY:
-${terms}
-${this.formatStyleExamples(glossary, targetLanguage)}`;
-  }
-  /**
-   * Format the glossary's editor-approved sentence pairs as style exemplars.
-   *
-   * Rendered inside the glossary section, so it sits in the prompt-cached
-   * stable block of every builder and reaches every write path with no extra
-   * plumbing. The set is fixed per glossary version (no per-call retrieval) —
-   * the stable block must be byte-identical across calls to stay cacheable.
-   */
-  formatStyleExamples(glossary, targetLanguage) {
-    const examples = (glossary.style_examples ?? []).filter((example) => typeof example[targetLanguage] === "string" && example[targetLanguage] !== "");
-    if (examples.length === 0) {
-      return "";
-    }
-    const pairs2 = examples.map((example) => `  EN: ${example.en}
-  ${targetLanguage.toUpperCase()}: ${example[targetLanguage]}`).join("\n\n");
-    return `
-STYLE EXAMPLES:
-Sentences from earlier lectures, exactly as the native-speaker editor approved them. Match their register, sentence rhythm, comma placement, verb forms and clause order in your own translation. They illustrate style only \u2014 never copy their content, and where an example and a numbered rule seem to differ, follow the rule.
-${pairs2}
-`;
-  }
-};
-
-// dist/parser.js
-var MissingTitleError = class extends Error {
-  constructor() {
-    super("Document must have a # title heading");
-    this.name = "MissingTitleError";
-  }
-};
-var MystParser = class _MystParser {
-  /**
-   * Parse markdown content into sections based on ## headings
-   * Each section includes all content until the next ## heading
-   * Handles arbitrary nesting depth (##, ###, ####, #####, ######)
-   */
-  async parseSections(content, filepath) {
-    const lines = content.split("\n");
-    const sections = [];
-    let frontmatter;
-    let preamble;
-    let contentStartIndex = 0;
-    if (lines[0] === "---") {
-      const endIndex = lines.slice(1).findIndex((line) => line === "---");
-      if (endIndex !== -1) {
-        frontmatter = lines.slice(0, endIndex + 2).join("\n");
-        contentStartIndex = endIndex + 2;
-      }
-    }
-    const firstSectionIndex = lines.slice(contentStartIndex).findIndex((line) => line.match(/^##\s+/));
-    if (firstSectionIndex !== -1) {
-      const preambleLines = lines.slice(contentStartIndex, contentStartIndex + firstSectionIndex);
-      const preambleText = preambleLines.join("\n").trim();
-      if (preambleText) {
-        preamble = preambleText;
-      }
-      contentStartIndex = contentStartIndex + firstSectionIndex;
-    } else {
-      const preambleLines = lines.slice(contentStartIndex);
-      const preambleText = preambleLines.join("\n").trim();
-      if (preambleText) {
-        preamble = preambleText;
-      }
-      contentStartIndex = lines.length;
-    }
-    const sectionStack = [];
-    for (let i = contentStartIndex; i < lines.length; i++) {
-      const line = lines[i];
-      const lineNum = i + 1;
-      const headingMatch = line.match(/^(#{2,6})\s+(.+)$/);
-      if (headingMatch) {
-        const level = headingMatch[1].length;
-        const headingText = headingMatch[2];
-        const id = this.generateHeadingId(headingText);
-        const newSection = {
-          heading: line,
-          level,
-          id,
-          content: line + "\n",
-          startLine: lineNum,
-          endLine: lineNum,
-          subsections: []
-        };
-        if (level > 2 && sectionStack.length > 0) {
-          newSection.parentId = sectionStack[sectionStack.length - 1].id;
-        }
-        while (sectionStack.length > 0 && sectionStack[sectionStack.length - 1].level >= level) {
-          const completed = sectionStack.pop();
-          completed.endLine = lineNum - 1;
-          if (sectionStack.length > 0) {
-            sectionStack[sectionStack.length - 1].subsections.push(completed);
-          } else {
-            sections.push(completed);
-          }
-        }
-        sectionStack.push(newSection);
-        continue;
-      }
-      if (sectionStack.length > 0) {
-        const currentDeepest = sectionStack[sectionStack.length - 1];
-        currentDeepest.content += line + "\n";
-        currentDeepest.endLine = lineNum;
-      }
-    }
-    while (sectionStack.length > 0) {
-      const completed = sectionStack.pop();
-      if (sectionStack.length > 0) {
-        sectionStack[sectionStack.length - 1].subsections.push(completed);
-      } else {
-        sections.push(completed);
-      }
-    }
-    const trimSection = (section) => {
-      section.content = section.content.trimEnd();
-      section.subsections.forEach(trimSection);
-    };
-    sections.forEach(trimSection);
-    return {
-      sections,
-      frontmatter,
-      preamble,
-      metadata: {
-        filepath,
-        totalLines: lines.length,
-        sectionCount: sections.length
-      }
-    };
-  }
-  /**
-   * Strip MyST inline roles from heading text to extract display text.
-   * Handles single roles, multiple roles, and mixed role+text headings.
-   * e.g. "{index}`Pandas <single: Pandas>`" → "Pandas"
-   *      "{role}`Simple Text`" → "Simple Text"
-   *      "The {index}`Newton-Raphson Method <single: Newton-Raphson Method>`" → "The Newton-Raphson Method"
-   *      "{index}`Mutable <single: Mutable>` Versus {index}`Immutable <single: Immutable>` Parameters" → "Mutable Versus Immutable Parameters"
-   *      "Plain Heading" → "Plain Heading"
-   */
-  static stripMystRoles(text) {
-    let result = text;
-    result = result.replace(/\{[^}]+\}`([^`]+?)\s*<[^>]+>`/g, (_match, display) => display.trim());
-    result = result.replace(/\{[^}]+\}`([^`]+?)`/g, (_match, display) => display.trim());
-    return result.trim();
-  }
-  /**
-   * Generate heading ID/anchor from heading text
-   * Follows the same rules as MyST/Sphinx for consistency.
-   * Uses Unicode-aware matching to preserve non-Latin scripts
-   * (Chinese, Arabic, Japanese, etc.) in heading IDs.
-   *
-   * Leading and trailing hyphens are dropped, so a heading's surrounding
-   * whitespace, or whitespace left beside stripped punctuation, never
-   * changes its id: `## Foo ` and `## Foo` are one section, and so are
-   * `## Overview !` and `## Overview!` (#90, defect 6). Ids are recomputed
-   * on every run and never compared across runs, so nothing needs migrating.
-   */
-  generateHeadingId(text) {
-    return text.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, "").replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
-  }
-  /**
-   * Find a section by ID (searches recursively through subsections)
-   */
-  findSectionById(sections, id) {
-    for (const section of sections) {
-      if (section.id === id) {
-        return section;
-      }
-      const found = this.findSectionById(section.subsections, id);
-      if (found) {
-        return found;
-      }
-    }
-    return void 0;
-  }
-  /**
-   * Find section by position/index
-   */
-  findSectionByPosition(sections, index) {
-    return sections[index];
-  }
-  /**
-   * Whether a document has a `# title` heading, by the rule
-   * `parseDocumentComponents` splits on.
-   */
-  async hasTitle(content, filepath) {
-    try {
-      await this.parseDocumentComponents(content, filepath);
-      return true;
-    } catch (error4) {
-      if (error4 instanceof MissingTitleError)
-        return false;
-      throw error4;
-    }
-  }
-  /**
-   * Parse document into explicit components: CONFIG + TITLE + INTRO + SECTIONS
-   *
-   * This provides a more structured view of the document that ensures
-   * complete reconstruction by always including all components.
-   *
-   * @param content - The markdown content to parse
-   * @param filepath - Path to the file (for metadata)
-   * @returns DocumentComponents with all parts explicitly separated
-   */
-  async parseDocumentComponents(content, filepath) {
-    const parsed = await this.parseSections(content, filepath);
-    const lines = content.split("\n");
-    let contentStartIndex = 0;
-    const config = parsed.frontmatter || "";
-    if (config) {
-      const configLines = config.split("\n");
-      contentStartIndex = configLines.length;
-    }
-    let title = "";
-    let titleText = "";
-    const preTitleLines = [];
-    let titleEndIndex = contentStartIndex;
-    let insideFence = false;
-    while (titleEndIndex < lines.length) {
-      const line = lines[titleEndIndex];
-      if (line.match(/^(`{3,}|~{3,})/)) {
-        insideFence = !insideFence;
-        preTitleLines.push(line);
-        titleEndIndex++;
-        continue;
-      }
-      if (insideFence) {
-        preTitleLines.push(line);
-        titleEndIndex++;
-        continue;
-      }
-      const titleMatch = line.match(/^#\s+(.+)$/);
-      if (titleMatch) {
-        title = line;
-        titleText = _MystParser.stripMystRoles(titleMatch[1]);
-        titleEndIndex++;
-        break;
-      }
-      preTitleLines.push(line);
-      titleEndIndex++;
-    }
-    const preTitle = preTitleLines.join("\n").trim();
-    if (!title) {
-      throw new MissingTitleError();
-    }
-    let intro = "";
-    const introEndIndex = parsed.sections.length > 0 ? parsed.sections[0].startLine - 1 : lines.length;
-    intro = lines.slice(titleEndIndex, introEndIndex).join("\n").trim();
-    const sections = parsed.sections;
-    return {
-      config,
-      preTitle,
-      title,
-      titleText,
-      intro,
-      sections,
-      metadata: {
-        filepath,
-        totalLines: lines.length,
-        sectionCount: sections.length
-      }
-    };
-  }
-};
-
-// dist/diff-detector.js
-var core3 = __toESM(require_core(), 1);
-var DiffDetector = class {
-  parser;
-  debug;
-  constructor(debug = false) {
-    this.parser = new MystParser();
-    this.debug = debug;
-  }
-  log(message) {
-    if (this.debug) {
-      core3.info(`[DiffDetector] ${message}`);
-    }
-  }
-  /**
-   * Detect section-level changes between old and new documents
-   * Also detects preamble changes (title and intro before first ## section)
-   */
-  async detectSectionChanges(oldContent, newContent, filepath) {
-    this.log(`Detecting section changes in ${filepath}`);
-    const oldSections = await this.parser.parseSections(oldContent, filepath);
-    const newSections = await this.parser.parseSections(newContent, filepath);
-    this.log(`Old document: ${oldSections.sections.length} sections`);
-    this.log(`New document: ${newSections.sections.length} sections`);
-    const changes = [];
-    const processedOldSections = /* @__PURE__ */ new Set();
-    if (oldSections.preamble !== newSections.preamble) {
-      const oldPreamble = oldSections.preamble?.trim() || "";
-      const newPreamble = newSections.preamble?.trim() || "";
-      if (oldPreamble !== newPreamble) {
-        this.log(`PREAMBLE MODIFIED: Content changed`);
-        changes.push({
-          type: "modified",
-          oldSection: {
-            id: "_preamble",
-            heading: "",
-            // Preamble has no heading
-            level: 0,
-            // Special level for preamble
-            content: oldPreamble,
-            startLine: 1,
-            endLine: 1,
-            subsections: []
-          },
-          newSection: {
-            id: "_preamble",
-            heading: "",
-            level: 0,
-            content: newPreamble,
-            startLine: 1,
-            endLine: 1,
-            subsections: []
-          }
-        });
-      }
-    }
-    for (let i = 0; i < newSections.sections.length; i++) {
-      const newSection = newSections.sections[i];
-      const oldSectionByPosition = oldSections.sections[i];
-      const oldSectionById = this.parser.findSectionById(oldSections.sections, newSection.id);
-      let matchedOldSection;
-      if (oldSectionByPosition && this.sectionsMatch(oldSectionByPosition, newSection)) {
-        matchedOldSection = oldSectionByPosition;
-        this.log(`Matched section "${newSection.heading}" by position ${i}`);
-      } else if (oldSectionById) {
-        matchedOldSection = oldSectionById;
-        this.log(`Matched section "${newSection.heading}" by ID "${newSection.id}"`);
-      }
-      if (!matchedOldSection) {
-        this.log(`ADDED: Section "${newSection.heading}" at position ${i}`);
-        changes.push({
-          type: "added",
-          newSection,
-          position: {
-            index: i,
-            afterSectionId: i > 0 ? newSections.sections[i - 1].id : void 0
-          }
-        });
-      } else {
-        processedOldSections.add(matchedOldSection.id);
-        if (!this.sectionContentEqual(matchedOldSection, newSection)) {
-          this.log(`MODIFIED: Section "${newSection.heading}"`);
-          changes.push({
-            type: "modified",
-            oldSection: matchedOldSection,
-            newSection
-          });
-        } else {
-          this.log(`UNCHANGED: Section "${newSection.heading}"`);
-        }
-      }
-    }
-    for (const oldSection of oldSections.sections) {
-      if (!processedOldSections.has(oldSection.id)) {
-        this.log(`DELETED: Section "${oldSection.heading}"`);
-        changes.push({
-          type: "deleted",
-          oldSection
-        });
-      }
-    }
-    this.log(`Total section changes detected: ${changes.length}`);
-    return changes;
-  }
-  /**
-   * Check if two sections match (for position-based matching)
-   * Sections match if they have the same ID (heading)
-   *
-   * Note: We used to check structural similarity (level + subsection count),
-   * but this caused false matches when inserting new sections.
-   * Now we require ID match for position-based matching.
-   */
-  sectionsMatch(section1, section2) {
-    return section1.id === section2.id;
-  }
-  /**
-   * Check if section content has changed (including all nested subsections recursively)
-   */
-  sectionContentEqual(section1, section2) {
-    if (section1.content.trim() !== section2.content.trim()) {
-      return false;
-    }
-    if (section1.subsections.length !== section2.subsections.length) {
-      return false;
-    }
-    for (let i = 0; i < section1.subsections.length; i++) {
-      if (!this.sectionContentEqual(section1.subsections[i], section2.subsections[i])) {
-        return false;
-      }
-    }
-    return true;
-  }
-};
-
-// dist/typography.js
-var NBSP = "\xA0";
-var EXISTING_NBSP = /[\u00A0\u202F]/;
-var HIGH_PUNCTUATION = /[;:!?]/;
-var PROSE_DIRECTIVES = /* @__PURE__ */ new Set([
-  "admonition",
-  "attention",
-  "caution",
-  "danger",
-  "error",
-  "hint",
-  "important",
-  "note",
-  "seealso",
-  "tip",
-  "warning",
-  "exercise",
-  "exercise-start",
-  "exercise-end",
-  "solution",
-  "solution-start",
-  "solution-end",
-  "epigraph",
-  "margin",
-  "sidebar",
-  "topic",
-  "card",
-  "grid-item-card",
-  "proof",
-  "theorem",
-  "lemma",
-  "corollary",
-  "definition",
-  "remark",
-  "conjecture"
-]);
-var FENCE_OPEN = /^(\s{0,3})(`{3,}|~{3,}|:{3,})\s*(?:\{([\w:-]+)\})?/;
-var DIRECTIVE_OPTION = /^\s*:[a-zA-Z][\w-]*:/;
-var MATH_DELIM = /\$\$/g;
-var HTML_LITERAL_OPEN = /^\s*<(script|pre|style|textarea)(?=[\s>]|$)/i;
-var CELL_BREAK = /^\s*\+\+\+/;
-function isDelimiterRow(line) {
-  return /^[\s|:-]+$/.test(line) && line.includes("|") && line.includes("-");
-}
-function repairDelimiterRow(line) {
-  return line.replace(/[\u00A0\u202F]/g, "");
-}
-function proseContextClass(line) {
-  if (isDelimiterRow(line))
-    return "delimiter-row";
-  if (CELL_BREAK.test(line) || /^[\s|:-]+$/.test(line))
-    return "literal";
-  return "prose";
-}
-function closesFence(open, fence) {
-  if (!open || !fence)
+  if (typeof headRepo !== "string" || headRepo === "")
     return false;
-  const [, , marker, directive] = open;
-  return !directive && marker[0] === fence.marker[0] && marker.length >= fence.marker.length;
+  if (headRepo.toLowerCase() !== repoFullName.toLowerCase())
+    return false;
+  return baseBranch === void 0 || pull.base?.ref === baseBranch;
 }
-function classifyLines(lines) {
-  const classes = new Array(lines.length).fill("literal");
-  const stack = [];
-  let inFrontmatter = false;
-  let inMathBlock = false;
-  let awaitingOptions = false;
-  let htmlCloser = null;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (i === 0 && line.trim() === "---") {
-      inFrontmatter = true;
-      continue;
-    }
-    if (inFrontmatter) {
-      if (line.trim() === "---")
-        inFrontmatter = false;
-      continue;
-    }
-    const top = stack[stack.length - 1];
-    const open = FENCE_OPEN.exec(line);
-    if (htmlCloser) {
-      if (htmlCloser.test(line)) {
-        htmlCloser = null;
-        continue;
-      }
-      if (!closesFence(open, top))
-        continue;
-      htmlCloser = null;
-    }
-    if (top && !top.prose) {
-      if (closesFence(open, top))
-        stack.pop();
-      continue;
-    }
-    const delimiters = (line.match(MATH_DELIM) || []).length;
-    if (inMathBlock || delimiters > 0) {
-      if (delimiters % 2 === 1)
-        inMathBlock = !inMathBlock;
-      continue;
-    }
-    if (open) {
-      const directive = open[3];
-      if (closesFence(open, top)) {
-        stack.pop();
-        continue;
-      }
-      const marker = open[2];
-      const prose = Boolean(directive) && PROSE_DIRECTIVES.has(directive.toLowerCase());
-      stack.push({ marker, prose });
-      awaitingOptions = prose;
-      continue;
-    }
-    if (top && awaitingOptions) {
-      if (DIRECTIVE_OPTION.test(line))
-        continue;
-      if (line.trim() === "")
-        continue;
-      awaitingOptions = false;
-    }
-    const html = HTML_LITERAL_OPEN.exec(line);
-    if (html) {
-      const closer = new RegExp(`</${html[1]}>`, "i");
-      if (!closer.test(line))
-        htmlCloser = closer;
-      continue;
-    }
-    classes[i] = proseContextClass(line);
-  }
-  return classes;
-}
-var INLINE_PROTECTED = [
-  /\$[^$\n]+\$/g,
-  // inline math
-  /`[^`\n]+`/g,
-  // inline code — also covers MyST roles: {doc}`intro <sec:intro>`
-  /!?\[[^\]]*\]\([^)]*\)/g,
-  // links and images, including the URL
-  // A whole one-line <style>…</style> (or script/pre/textarea) span, content
-  // included — the generic tag mask below masks only the tags (#325).
-  /<(script|pre|style|textarea)\b[^>]*>.*?<\/\1>/gi,
-  /<[^>\n]+>/g,
-  // HTML tags and autolinks
-  /&(?:[a-zA-Z]+\d*|#\d+|#x[0-9a-fA-F]+);/g,
-  // HTML entities — &nbsp; ends in ;
-  /https?:\/\/\S+/g
-  // bare URLs
-];
-var PLACEHOLDER = "\0";
-function applyFrenchSpacing(text) {
-  return text.replace(/(\S)([ \t]*)([;:!?]+)(?=[\s)\]»"'.,]|$)/g, (match, before, gap, run2) => {
-    if (EXISTING_NBSP.test(before))
-      return match;
-    if (before === "\\")
-      return match;
-    if (HIGH_PUNCTUATION.test(before))
-      return match;
-    if (gap.length === 0 && /\d/.test(before) && run2 === ":")
-      return match;
-    return `${before}${NBSP}${run2}`;
-  });
-}
-var ELISION_PREFIXES = "c|d|j|l|m|n|s|t|qu|jusqu|lorsqu|puisqu|quoiqu|quelqu|presqu";
-var ELISION_BEFORE_MARKUP = new RegExp(`(?<![\\p{L}\\p{N}'\u2018\u2019])(${ELISION_PREFIXES})'(?=${PLACEHOLDER}|[\\[{*_\xAB\u201C])`, "giu");
-function applyFrenchElision(text) {
-  return text.replace(ELISION_BEFORE_MARKUP, "$1\u2019");
-}
-var DEFINITION_LABEL = /^\s{0,3}\[[^\]]*\]:/;
-var DEFINITION_CORRUPTED = /^(\s{0,3}\[[^\]]*\])[\u00A0\u202F]+:/;
-function applyToProse(line, rule) {
-  const chunks = [];
-  let masked = line.replace(DEFINITION_CORRUPTED, "$1:");
-  masked = masked.replace(DEFINITION_LABEL, (m) => {
-    chunks.push(m);
-    return `${PLACEHOLDER}${chunks.length - 1}${PLACEHOLDER}`;
-  });
-  for (const pattern of INLINE_PROTECTED) {
-    masked = masked.replace(pattern, (m) => {
-      chunks.push(m);
-      return `${PLACEHOLDER}${chunks.length - 1}${PLACEHOLDER}`;
-    });
-  }
-  if (/^\s*\([^)\n]*\)=\s*$/.test(masked))
-    return line;
-  let out = rule(masked);
-  for (let i = 0; i < INLINE_PROTECTED.length + 1; i++) {
-    const next = out.replace(new RegExp(`${PLACEHOLDER}(\\d+)${PLACEHOLDER}`, "g"), (_, idx) => chunks[Number(idx)] ?? "");
-    if (next === out)
-      break;
-    out = next;
-  }
-  return out;
-}
-var RULES = /* @__PURE__ */ new Map([
-  ["fr", (text) => applyFrenchElision(applyFrenchSpacing(text))]
-]);
-function applyTypography(content, language) {
-  const rule = RULES.get(language);
-  if (!rule)
-    return content;
-  const lines = content.split("\n");
-  const classes = classifyLines(lines);
-  return lines.map((line, i) => {
-    if (classes[i] === "prose")
-      return applyToProse(line, rule);
-    if (classes[i] === "delimiter-row")
-      return repairDelimiterRow(line);
-    return line;
-  }).join("\n");
+function isResyncBranch(ref) {
+  return ref.startsWith(RESYNC_BRANCH_PREFIX) && ref.length > RESYNC_BRANCH_PREFIX.length;
 }
 
-// dist/file-processor.js
-var core5 = __toESM(require_core(), 1);
+// dist/cli/translate-state.js
+var fs5 = __toESM(require("fs"), 1);
+var path4 = __toESM(require("path"), 1);
+var import_util = require("util");
 
 // node_modules/js-yaml/dist/js-yaml.mjs
 function getDefaultExportFromCjs(x) {
@@ -50554,13 +48789,13 @@ function requireJson() {
   });
   return json;
 }
-var core4;
+var core;
 var hasRequiredCore;
 function requireCore() {
-  if (hasRequiredCore) return core4;
+  if (hasRequiredCore) return core;
   hasRequiredCore = 1;
-  core4 = requireJson();
-  return core4;
+  core = requireJson();
+  return core;
 }
 var timestamp;
 var hasRequiredTimestamp;
@@ -52946,6 +51181,3592 @@ var {
   safeDump
 } = yaml;
 
+// dist/cli/translate-state.js
+var TRANSLATE_DIR = ".translate";
+var STATE_DIR = "state";
+var _cachedVersion;
+function getToolVersion() {
+  if (_cachedVersion !== void 0)
+    return _cachedVersion;
+  if (typeof __dirname === "string") {
+    try {
+      const pkgPath = path4.resolve(__dirname, "../../package.json");
+      _cachedVersion = JSON.parse(fs5.readFileSync(pkgPath, "utf-8")).version;
+      return _cachedVersion;
+    } catch {
+    }
+  }
+  try {
+    let dir = path4.dirname(process.argv[1]);
+    for (let i = 0; i < 5; i++) {
+      const pkgPath = path4.join(dir, "package.json");
+      if (fs5.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs5.readFileSync(pkgPath, "utf-8"));
+        if (pkg.name === "action-translation") {
+          _cachedVersion = pkg.version;
+          return _cachedVersion;
+        }
+      }
+      const parent = path4.dirname(dir);
+      if (parent === dir)
+        break;
+      dir = parent;
+    }
+  } catch {
+  }
+  try {
+    let dir = process.cwd();
+    for (let i = 0; i < 5; i++) {
+      const pkgPath = path4.join(dir, "package.json");
+      if (fs5.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs5.readFileSync(pkgPath, "utf-8"));
+        if (pkg.name === "action-translation") {
+          _cachedVersion = pkg.version;
+          return _cachedVersion;
+        }
+      }
+      const parent = path4.dirname(dir);
+      if (parent === dir)
+        break;
+      dir = parent;
+    }
+  } catch {
+  }
+  _cachedVersion = "unknown";
+  return _cachedVersion;
+}
+function isPlainMapping(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+var ENGINE_STATE_KEYS = /* @__PURE__ */ new Set([
+  "source-sha",
+  "synced-at",
+  "model",
+  "mode",
+  "section-count",
+  "tool-version"
+]);
+function mergeFileState(existing, state, shownPath) {
+  const engine = {};
+  for (const [key, value] of Object.entries(state)) {
+    if (ENGINE_STATE_KEYS.has(key))
+      engine[key] = value;
+  }
+  const content = serializeFileState(engine);
+  if (existing === void 0)
+    return { content };
+  let parsed;
+  try {
+    parsed = load(existing, { schema: CORE_SCHEMA });
+  } catch (error4) {
+    const message = error4 instanceof Error ? error4.message.split("\n")[0] : String(error4);
+    const tag = /^unknown tag !<([^>]*)>/.exec(message)?.[1];
+    const reason = tag !== void 0 ? `it uses the YAML tag ${tag.replace(/^tag:yaml\.org,2002:/, "!!")}, which state files do not support` : `it could not be read as YAML (${message})`;
+    return {
+      content,
+      overwritten: true,
+      overwrittenReason: reason,
+      warning: (tag !== void 0 ? `${shownPath} could not be read, since ${reason}, so it was overwritten` : `${shownPath} could not be read as YAML (${message}), so it was overwritten`) + ": any keys it held besides the ones sync writes are gone"
+    };
+  }
+  if (parsed === void 0 || parsed === null) {
+    return {
+      content,
+      warning: `${shownPath} held no keys (it was empty, or only comments), so it was overwritten`
+    };
+  }
+  if (!isPlainMapping(parsed)) {
+    return {
+      content,
+      overwritten: true,
+      overwrittenReason: "it is not a YAML mapping of keys to values",
+      warning: `${shownPath} was not a YAML mapping of keys to values, so it was overwritten: any keys it held besides the ones sync writes are gone`
+    };
+  }
+  const keptKeys = Object.keys(parsed).filter((key) => !ENGINE_STATE_KEYS.has(key));
+  if (keptKeys.length === 0)
+    return { content };
+  const blocks = keptKeyBlocks(existing);
+  if (blocks) {
+    const merged = content + blocks.join("");
+    if (keepsValues(merged, parsed, keptKeys, content))
+      return { content: merged };
+  }
+  const asText = keptKeysAsText(existing, keptKeys, parsed);
+  if (asText !== void 0) {
+    const merged = content + asText;
+    if (keepsValues(merged, parsed, keptKeys, content)) {
+      return {
+        content: merged,
+        warning: `${shownPath}: the keys it held besides the ones sync writes were kept, but their text could not be carried over as written, so they were written out again: each value keeps its text, but quoting, comments and layout may have changed`
+      };
+    }
+  }
+  return {
+    content: content + dump(definedCopy(keptKeys, (key) => parsed[key]), DUMP_OPTIONS),
+    warning: `${shownPath}: the keys it held besides the ones sync writes were kept, but their text could not be carried over as written, so their values were re-serialised: quoting, comments and number formatting may have changed`
+  };
+}
+var DUMP_OPTIONS = {
+  lineWidth: -1,
+  quotingType: '"',
+  schema: CORE_SCHEMA
+};
+function definedCopy(keys, valueOf) {
+  const copy = {};
+  for (const key of keys) {
+    Object.defineProperty(copy, key, {
+      value: valueOf(key),
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
+  }
+  return copy;
+}
+var PlainScalar = class {
+  text;
+  constructor(text) {
+    this.text = text;
+  }
+  // So that js-yaml, which names a mapping key by its string, names it by the text.
+  get [Symbol.toStringTag]() {
+    return "PlainScalar";
+  }
+  toString() {
+    return this.text;
+  }
+};
+var TEXT_KEEPING_SCHEMA = FAILSAFE_SCHEMA.extend({
+  // The four implicit types of CORE_SCHEMA (the typings do not list the field).
+  implicit: CORE_SCHEMA.implicit.map((type2) => new Type(type2.tag, {
+    kind: "scalar",
+    resolve: type2.resolve,
+    construct: (data) => new PlainScalar(String(data)),
+    instanceOf: PlainScalar,
+    represent: (value) => value.text
+  }))
+});
+function keptKeysAsText(existing, keptKeys, parsed) {
+  let loaded;
+  try {
+    loaded = load(existing, { schema: TEXT_KEEPING_SCHEMA });
+  } catch {
+    return void 0;
+  }
+  if (!isPlainMapping(loaded))
+    return void 0;
+  const mapping = loaded;
+  const hasOwn2 = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+  const coreKey = (key, core10) => {
+    if (hasOwn2(core10, key))
+      return key;
+    let value;
+    try {
+      value = load(key, { schema: CORE_SCHEMA });
+    } catch {
+      return void 0;
+    }
+    if (value !== null && typeof value !== "boolean" && typeof value !== "number") {
+      return void 0;
+    }
+    return hasOwn2(core10, String(value)) ? String(value) : void 0;
+  };
+  let marker = "plain-key-";
+  while (existing.includes(marker))
+    marker += "x";
+  const keyTexts = [];
+  let failed = false;
+  const pairedMapping = (value, core10, keys2) => {
+    const out = /* @__PURE__ */ new Map();
+    const used = /* @__PURE__ */ new Set();
+    for (const key of keys2) {
+      const name = coreKey(key, core10);
+      if (name === void 0 || used.has(name)) {
+        failed = true;
+        continue;
+      }
+      used.add(name);
+      let written = key;
+      if (name !== key) {
+        keyTexts.push(key);
+        written = `${marker}${keyTexts.length - 1}${marker}`;
+      }
+      out.set(written, paired(value[key], core10[name]));
+    }
+    return definedCopy([...out.keys()], (key) => out.get(key));
+  };
+  const open = /* @__PURE__ */ new Set();
+  const paired = (value, core10) => {
+    if (value === null)
+      return new PlainScalar("null");
+    if (typeof value === "object") {
+      if (open.has(value)) {
+        failed = true;
+        return value;
+      }
+      open.add(value);
+      try {
+        if (Array.isArray(value)) {
+          if (!Array.isArray(core10) || core10.length !== value.length) {
+            failed = true;
+            return value;
+          }
+          return value.map((item, index) => paired(item, core10[index]));
+        }
+        if (isPlainMapping(value)) {
+          if (!isPlainMapping(core10)) {
+            failed = true;
+            return value;
+          }
+          return pairedMapping(value, core10, Object.keys(value));
+        }
+      } finally {
+        open.delete(value);
+      }
+    }
+    return value;
+  };
+  const keys = Object.keys(mapping).filter((key) => {
+    const name = coreKey(key, parsed);
+    return name === void 0 || !ENGINE_STATE_KEYS.has(name);
+  });
+  let kept;
+  try {
+    kept = pairedMapping(mapping, parsed, keys);
+  } catch {
+    return void 0;
+  }
+  if (failed || Object.keys(kept).length !== keptKeys.length)
+    return void 0;
+  let dumped;
+  try {
+    dumped = dump(kept, { ...DUMP_OPTIONS, schema: TEXT_KEEPING_SCHEMA });
+  } catch {
+    return void 0;
+  }
+  return keyTexts.reduce((text, keyText, index) => text.split(`${marker}${index}${marker}`).join(keyText), dumped);
+}
+function keptKeyBlocks(text) {
+  if (text.startsWith("\uFEFF") || text.includes("	"))
+    return void 0;
+  const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
+  if (lines.length > 0 && lines[lines.length - 1] === "")
+    lines.pop();
+  const isBlankOrComment = (line) => line.trim() === "" || line.trimStart().startsWith("#");
+  const opener = lines.findIndex((line) => !isBlankOrComment(line));
+  if (opener !== -1 && /^---\s*(#.*)?$/.test(lines[opener]))
+    lines.splice(opener, 1);
+  const keyLines = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^(---|\.\.\.)(\s|$)/.test(line) || line.startsWith("%"))
+      return void 0;
+    if (line === "" || /^\s/.test(line) || line.startsWith("#"))
+      continue;
+    if (/^-(\s|$)/.test(line))
+      continue;
+    if (/^[{[?]/.test(line))
+      return void 0;
+    keyLines.push(i);
+  }
+  if (keyLines.length === 0)
+    return void 0;
+  const starts = keyLines.map((keyLine, index) => {
+    if (index === 0)
+      return 0;
+    let start = keyLine;
+    while (start > keyLines[index - 1] + 1 && isBlankOrComment(lines[start - 1]))
+      start--;
+    return start;
+  });
+  const blocks = [];
+  let before = /* @__PURE__ */ new Set();
+  for (let index = 0; index < starts.length; index++) {
+    const end = index + 1 < starts.length ? starts[index + 1] : lines.length;
+    let blockLines = lines.slice(starts[index], end);
+    if (index + 1 === starts.length) {
+      while (blockLines.length > 0 && blockLines[blockLines.length - 1].trim() === "") {
+        blockLines = blockLines.slice(0, -1);
+      }
+    }
+    let loaded;
+    try {
+      loaded = load(lines.slice(0, end).join("\n") + "\n", { schema: CORE_SCHEMA });
+    } catch {
+      return void 0;
+    }
+    if (!isPlainMapping(loaded))
+      return void 0;
+    const keys = Object.keys(loaded);
+    const added = keys.filter((key) => !before.has(key));
+    if (added.length !== 1 || keys.length !== before.size + 1)
+      return void 0;
+    before = new Set(keys);
+    if (!ENGINE_STATE_KEYS.has(added[0]))
+      blocks.push(blockLines.join("\n") + "\n");
+  }
+  return blocks;
+}
+function keepsValues(merged, original, keptKeys, engineText) {
+  let reloaded;
+  let engine;
+  try {
+    reloaded = load(merged, { schema: CORE_SCHEMA });
+    engine = load(engineText, { schema: CORE_SCHEMA });
+  } catch {
+    return false;
+  }
+  if (!isPlainMapping(reloaded) || !isPlainMapping(engine))
+    return false;
+  const engineKeys = Object.keys(engine);
+  if (Object.keys(reloaded).length !== engineKeys.length + keptKeys.length)
+    return false;
+  return engineKeys.every((key) => (0, import_util.isDeepStrictEqual)(reloaded[key], engine[key])) && keptKeys.every((key) => Object.prototype.hasOwnProperty.call(reloaded, key) && (0, import_util.isDeepStrictEqual)(reloaded[key], original[key]));
+}
+function serializeFileState(state) {
+  return dump(state, { lineWidth: -1, quotingType: '"' });
+}
+function stateFileRelativePath(filename) {
+  return `${TRANSLATE_DIR}/${STATE_DIR}/${filename}.yml`;
+}
+
+// dist/sync-scope.js
+function docsRelativePath(filename, docsFolder) {
+  if (!docsFolder)
+    return filename;
+  const prefix = docsFolder.endsWith("/") ? docsFolder : `${docsFolder}/`;
+  return filename.startsWith(prefix) ? filename.slice(prefix.length) : filename;
+}
+function stateFileFor(filename, docsFolder) {
+  return stateFileRelativePath(docsRelativePath(filename, docsFolder));
+}
+function statusOf(error4) {
+  return error4?.status;
+}
+function messageOf(error4) {
+  return error4 instanceof Error ? error4.message : String(error4);
+}
+async function targetHasFile(client, target, path9) {
+  try {
+    await client.rest.repos.getContent({ owner: target.owner, repo: target.repo, path: path9 });
+    return true;
+  } catch (error4) {
+    const status = statusOf(error4);
+    if (status === 404)
+      return false;
+    throw new Error(`could not read ${path9} from ${target.owner}/${target.repo} (status ${status ?? "unknown"}): ${messageOf(error4)}`);
+  }
+}
+async function scopeChangedLectures(client, classified, target, docsFolder, logger) {
+  const inScope = [];
+  const skipped = [];
+  const errors = [];
+  const edition = `${target.owner}/${target.repo}`;
+  if (classified.changedMarkdownFiles.length + classified.renamedMarkdownFiles.length > 0) {
+    try {
+      await client.rest.repos.get({ owner: target.owner, repo: target.repo });
+    } catch (error4) {
+      const message = `Fetch failed (scope): could not read the edition ${edition} (status ${statusOf(error4) ?? "unknown"}), so nothing was synced: ${messageOf(error4)}`;
+      logger.error(message);
+      return {
+        classified: {
+          changedMarkdownFiles: [],
+          renamedMarkdownFiles: [],
+          changedTocFiles: [],
+          removedMarkdownFiles: [],
+          removedTocFiles: []
+        },
+        inScope,
+        skipped,
+        errors: [message]
+      };
+    }
+  }
+  const keep = async (path9, previousPath) => {
+    const decidingPath = previousPath ?? path9;
+    const statePath = stateFileFor(decidingPath, docsFolder);
+    const skip = (reason) => previousPath ? { path: path9, previousPath, statePath, reason } : { path: path9, statePath, reason };
+    try {
+      if (!await targetHasFile(client, target, statePath)) {
+        skipped.push(skip("not-in-edition"));
+        logger.info(`${path9}: not synced \u2014 ${edition} has no ${statePath}`);
+        return false;
+      }
+      if (!await targetHasFile(client, target, decidingPath)) {
+        skipped.push(skip("lecture-missing"));
+        logger.warning(`${path9}: not synced \u2014 ${edition} has ${statePath} but not ${decidingPath}, so the lecture is not translated from scratch. Restore the lecture or remove its state file.`);
+        return false;
+      }
+    } catch (error4) {
+      const message = `Fetch failed (scope): ${path9}: ${messageOf(error4)}`;
+      errors.push(message);
+      logger.error(message);
+      return false;
+    }
+    inScope.push(path9);
+    return true;
+  };
+  const changedMarkdownFiles = [];
+  for (const file of classified.changedMarkdownFiles) {
+    if (await keep(file.filename))
+      changedMarkdownFiles.push(file);
+  }
+  const renamedMarkdownFiles = [];
+  for (const file of classified.renamedMarkdownFiles) {
+    if (await keep(file.filename, file.previous_filename || void 0)) {
+      renamedMarkdownFiles.push(file);
+    }
+  }
+  return {
+    classified: { ...classified, changedMarkdownFiles, renamedMarkdownFiles },
+    inScope,
+    skipped,
+    errors
+  };
+}
+async function applySyncScope(scope, client, classified, target, docsFolder, logger) {
+  if (scope !== "existing")
+    return void 0;
+  const scoped = await scopeChangedLectures(client, classified, target, docsFolder, logger);
+  logger.info(`sync-scope: existing \u2014 ${scoped.inScope.length} changed lecture(s) in scope, ${scoped.skipped.length} not synced` + (scoped.errors.length > 0 ? `, ${scoped.errors.length} scope error(s)` : ""));
+  return scoped;
+}
+function nothingToSync(classified) {
+  return classified.changedMarkdownFiles.length === 0 && classified.renamedMarkdownFiles.length === 0 && classified.changedTocFiles.length === 0 && classified.removedMarkdownFiles.length === 0 && classified.removedTocFiles.length === 0;
+}
+function refuseUnreadLectures(files) {
+  const kept = [];
+  const errors = [];
+  for (const file of files) {
+    if ((file.type === "markdown" || file.type === "renamed") && file.isNewFile) {
+      const read = file.previousFilename ?? file.filename;
+      errors.push(`Fetch failed (${file.type}): ${file.filename}: the edition has ${read} (sync-scope: existing), but its content could not be read, so it was not translated from scratch`);
+    } else {
+      kept.push(file);
+    }
+  }
+  return { files: kept, errors };
+}
+var NOT_SYNCED_HEADING = "### Lectures Not Synced";
+var LECTURE_MISSING_HEADING = "### \u26A0\uFE0F State File Without a Lecture";
+function lectureLabel(skip) {
+  return skip.previousPath ? `\`${skip.path}\` (renamed from \`${skip.previousPath}\`)` : `\`${skip.path}\``;
+}
+function formatScopeNotice(skipped) {
+  const notInEdition = skipped.filter((s) => s.reason === "not-in-edition");
+  const lectureMissing = skipped.filter((s) => s.reason === "lecture-missing");
+  let notice2 = "";
+  if (notInEdition.length > 0) {
+    notice2 += `
+
+${NOT_SYNCED_HEADING}
+
+The source PR also changed these lectures. This edition does not have them yet (no state file under \`.translate/state/\`), so \`sync-scope: existing\` leaves them out of this PR.
+
+` + notInEdition.map((s) => `- ${lectureLabel(s)}`).join("\n");
+  }
+  if (lectureMissing.length > 0) {
+    notice2 += `
+
+${LECTURE_MISSING_HEADING}
+
+This edition has a state file for each of these lectures but not the lecture itself, so this PR does not translate them from scratch. Restore each lecture, or remove its state file.
+
+` + lectureMissing.map((s) => `- ${lectureLabel(s)}: \`${s.statePath}\``).join("\n");
+  }
+  return notice2;
+}
+function buildScopeSummary(input) {
+  const { scoped } = input;
+  const existing = (input.syncScope ?? (scoped ? "existing" : "all")) === "existing";
+  const left = scoped?.classified ?? input.remaining;
+  const sourcePr = `[${input.sourceRepo}#${input.prNumber}](https://github.com/${input.sourceRepo}/pull/${input.prNumber})`;
+  let outcome;
+  if (input.prUrl) {
+    outcome = `**Translation PR:** ${input.prUrl}` + (input.errorCount > 0 ? ` The run also failed with ${input.errorCount} error(s); see the log.` : "");
+  } else if (input.errorCount > 0) {
+    outcome = `**No translation PR.** The run failed with ${input.errorCount} error(s); see the log.`;
+  } else if (left && nothingToSync(left)) {
+    outcome = scoped ? "**No translation PR.** Nothing this source PR changed is in scope." : "**No translation PR.** Nothing this source PR changed is in the lecture set.";
+  } else {
+    outcome = "**No translation PR.** The run produced no changes.";
+  }
+  const lines = [
+    `## Translation sync (${input.targetLanguage})` + (existing ? ": `sync-scope: existing`" : ""),
+    "",
+    `Source PR ${sourcePr} \u2192 edition \`${input.targetRepo}\``,
+    "",
+    outcome
+  ];
+  if (scoped)
+    lines.push(...scopeSections(scoped));
+  if (input.lectureSet)
+    lines.push("", input.lectureSet);
+  return lines.join("\n") + "\n";
+}
+function scopeSections(scoped) {
+  const notInEdition = scoped.skipped.filter((s) => s.reason === "not-in-edition");
+  const lectureMissing = scoped.skipped.filter((s) => s.reason === "lecture-missing");
+  const lines = [
+    "",
+    "A changed lecture syncs only when this edition has its state file under `.translate/state/`. Removals and `_toc.yml` are not scoped.",
+    "",
+    `### In scope (${scoped.inScope.length})`,
+    "",
+    ...scoped.inScope.length > 0 ? scoped.inScope.map((p) => `- \`${p}\``) : ["None."]
+  ];
+  if (notInEdition.length > 0) {
+    lines.push("", `### Not synced: not in this edition yet (${notInEdition.length})`, "", ...notInEdition.map((s) => `- ${lectureLabel(s)}`));
+  }
+  if (lectureMissing.length > 0) {
+    lines.push("", `### \u26A0\uFE0F Not synced: state file without a lecture (${lectureMissing.length})`, "", "Restore each lecture, or remove its state file.", "", ...lectureMissing.map((s) => `- ${lectureLabel(s)}: \`${s.statePath}\``));
+  }
+  if (scoped.errors.length > 0) {
+    lines.push("", `### \u274C Scope unknown (${scoped.errors.length})`, "", "These reads failed, so the lectures they cover were neither synced nor skipped, and the run failed.", "", ...scoped.errors.map((e) => `- ${e}`));
+  }
+  return lines;
+}
+async function writeJobSummary(summary2, markdown, logger) {
+  try {
+    await summary2.addRaw(markdown, true).write();
+  } catch (error4) {
+    logger.warning(`Could not write the job summary: ${error4 instanceof Error ? error4.message : String(error4)}`);
+  }
+}
+
+// dist/git-commit.js
+var DEFAULT_RETRY = {
+  attempts: 3,
+  delayMs: (attempt) => 2e3 * 4 ** (attempt - 1),
+  // 2 s, then 8 s
+  sleep: (ms) => new Promise((resolve4) => setTimeout(resolve4, ms))
+};
+var RETRY_AFTER_CAP_S = 60;
+function statusOf2(error4) {
+  const status = error4?.status;
+  return typeof status === "number" ? status : void 0;
+}
+function messageOf2(error4) {
+  return error4 instanceof Error ? error4.message : String(error4);
+}
+function isRetryableGitHubError(error4) {
+  const status = statusOf2(error4);
+  if (status === void 0)
+    return false;
+  if (status >= 500 || status === 429)
+    return true;
+  return status === 403 && /secondary rate limit/i.test(messageOf2(error4));
+}
+function retryAfterMs(error4) {
+  const headers = error4?.response?.headers;
+  const seconds = Number(headers?.["retry-after"]);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, RETRY_AFTER_CAP_S) * 1e3 : void 0;
+}
+async function withRetry(what, call, logger, policy) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call();
+    } catch (error4) {
+      if (attempt >= policy.attempts || !isRetryableGitHubError(error4))
+        throw error4;
+      const wait = retryAfterMs(error4) ?? policy.delayMs(attempt);
+      logger.warning(`${what} failed (${statusOf2(error4)}: ${messageOf2(error4)}); attempt ${attempt + 1} of ${policy.attempts} in ${Math.round(wait / 1e3)} s`);
+      await policy.sleep(wait);
+    }
+  }
+}
+var short = (sha) => sha.slice(0, 7);
+async function existsAt(octokit, params, logger, policy) {
+  try {
+    await withRetry(`reading ${params.path} at ${short(params.ref)}`, () => octokit.rest.repos.getContent(params), logger, policy);
+    return true;
+  } catch (error4) {
+    if (statusOf2(error4) === 404)
+      return false;
+    throw error4;
+  }
+}
+async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
+  const { owner, repo, baseSha } = params;
+  const written = new Set(params.files.map((file) => file.path));
+  const deletions = [];
+  for (const path9 of new Set(params.deletions)) {
+    if (written.has(path9))
+      continue;
+    if (await existsAt(octokit, { owner, repo, path: path9, ref: baseSha }, logger, policy)) {
+      deletions.push(path9);
+    } else {
+      logger.info(`${path9}: not in ${short(baseSha)}, so there is nothing to delete`);
+    }
+  }
+  const tree = [
+    ...params.files.map((file) => ({
+      path: file.path,
+      mode: "100644",
+      type: "blob",
+      content: file.content
+    })),
+    ...deletions.map((path9) => ({ path: path9, mode: "100644", type: "blob", sha: null }))
+  ];
+  if (tree.length === 0)
+    return { unchanged: true };
+  const base = await withRetry(`reading commit ${short(baseSha)}`, () => octokit.rest.git.getCommit({ owner, repo, commit_sha: baseSha }), logger, policy);
+  const created = await withRetry("creating the tree", () => octokit.rest.git.createTree({ owner, repo, base_tree: base.data.tree.sha, tree }), logger, policy);
+  if (created.data.sha === base.data.tree.sha)
+    return { unchanged: true };
+  const commit = await withRetry("creating the commit", () => octokit.rest.git.createCommit({
+    owner,
+    repo,
+    message: params.message,
+    tree: created.data.sha,
+    parents: [baseSha]
+  }), logger, policy);
+  return { unchanged: false, sha: commit.data.sha, treeSha: created.data.sha };
+}
+function rebaseCommitMessage(params) {
+  const lines = [
+    `Rebase translations onto ${params.baseBranch} (${short(params.baseSha)}) after #${params.mergedPrNumber}`,
+    "",
+    ...params.files.map((file) => file.path),
+    ...params.deletions.map((path9) => `deleted: ${path9}`)
+  ];
+  return lines.join("\n");
+}
+function nothingLeftComment(params) {
+  const declared = params.declaredFiles.map((path9) => `- \`${path9}\``).join("\n");
+  return `\u{1F5C2}\uFE0F **Closed: nothing left to carry.** After #${params.mergedPrNumber} was merged, this PR's translation was rebuilt on \`${params.baseBranch}\` (\`${short(params.baseSha)}\`), and the rebuilt files are identical to what \`${params.baseBranch}\` already holds.
+
+The files this PR declares:
+
+${declared}
+
+The branch was not changed, so it still holds this PR's previous commits. The rebase automation closed the PR rather than push a branch with no commits ahead of \`${params.baseBranch}\` (#280).`;
+}
+async function writeRebasedBranch(octokit, params, logger, policy = DEFAULT_RETRY) {
+  const { owner, repo, pullNumber, branch, baseBranch, baseSha } = params;
+  let built;
+  try {
+    built = await buildCommit(octokit, {
+      owner,
+      repo,
+      baseSha,
+      files: params.files,
+      deletions: params.deletions,
+      message: rebaseCommitMessage(params)
+    }, logger, policy);
+  } catch (error4) {
+    throw new Error(`could not build the rebased commit on ${baseBranch} (${short(baseSha)}); branch left untouched: ${messageOf2(error4)}`);
+  }
+  if (built.unchanged) {
+    await octokit.rest.issues.createComment({
+      owner,
+      repo,
+      issue_number: pullNumber,
+      body: nothingLeftComment(params)
+    });
+    await octokit.rest.pulls.update({ owner, repo, pull_number: pullNumber, state: "closed" });
+    logger.info(`PR #${pullNumber}: nothing left to carry onto ${baseBranch}; closed, branch unchanged`);
+    return { outcome: "closed" };
+  }
+  try {
+    await octokit.rest.git.updateRef({
+      owner,
+      repo,
+      ref: `heads/${branch}`,
+      sha: built.sha,
+      force: true
+    });
+  } catch (error4) {
+    throw new Error(`could not move ${branch} to the rebased commit ${short(built.sha)}: ${messageOf2(error4)}`);
+  }
+  let state;
+  try {
+    const { data } = await withRetry(`reading PR #${pullNumber} back`, () => octokit.rest.pulls.get({ owner, repo, pull_number: pullNumber }), logger, policy);
+    state = data.state;
+  } catch (error4) {
+    throw new Error(`${branch} moved to the rebased commit ${short(built.sha)}, but PR #${pullNumber} could not be read back: ${messageOf2(error4)}`);
+  }
+  if (state !== "open") {
+    throw new Error(`PR #${pullNumber} is ${state} after ${branch} moved to the rebased commit ${short(built.sha)}. The branch holds the rebased translation; recreate the PR from it (#280)`);
+  }
+  return { outcome: "moved", commitSha: built.sha };
+}
+
+// dist/lecture-set.js
+var path5 = __toESM(require("path"), 1);
+var LectureSetError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "LectureSetError";
+  }
+};
+var LectureReadError = class extends Error {
+  file;
+  cause;
+  constructor(file, cause) {
+    super(`${file} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
+    this.file = file;
+    this.cause = cause;
+    this.name = "LectureReadError";
+  }
+};
+function tocYmlEntries(doc) {
+  const out = [];
+  const visit = (entries) => {
+    if (!Array.isArray(entries))
+      return;
+    for (const entry of entries) {
+      if (typeof entry !== "object" || entry === null)
+        continue;
+      const e = entry;
+      if (typeof e.file === "string")
+        out.push({ kind: "file", value: e.file });
+      else if (typeof e.glob === "string")
+        out.push({ kind: "glob", value: e.glob });
+      else if (typeof e.url === "string")
+        out.push({ kind: "url", value: e.url });
+      visit(e.chapters);
+      visit(e.sections);
+    }
+  };
+  if (!doc || typeof doc !== "object")
+    return out;
+  const root = doc;
+  if (typeof root.root === "string")
+    out.push({ kind: "file", value: root.root });
+  visit(root.chapters);
+  visit(root.sections);
+  if (Array.isArray(root.parts)) {
+    for (const part of root.parts) {
+      if (typeof part === "object" && part !== null) {
+        visit(part.chapters);
+      }
+    }
+  }
+  return out;
+}
+function collectTocFiles(doc) {
+  const rootFile = doc && typeof doc === "object" ? doc.root : void 0;
+  const entries = tocYmlEntries(doc);
+  const rest = typeof rootFile === "string" ? entries.slice(1) : entries;
+  return rest.filter((e) => e.kind === "file").map((e) => e.value);
+}
+var TOC_YML_FORMATS = ["jb-book", "jb-article"];
+var TOC_YML = {
+  file: "_toc.yml",
+  built: true,
+  entries(text) {
+    let doc;
+    try {
+      doc = load(text);
+    } catch (e) {
+      throw new LectureSetError(`_toc.yml is not valid YAML: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+      throw new LectureSetError("_toc.yml is empty or not a YAML mapping");
+    }
+    const { format, root } = doc;
+    if (format !== void 0 && !TOC_YML_FORMATS.includes(String(format))) {
+      throw new LectureSetError(`_toc.yml has format '${String(format)}'; the lecture set reads ${TOC_YML_FORMATS.join(" and ")}`);
+    }
+    if (typeof root !== "string") {
+      throw new LectureSetError("_toc.yml has no root: jb-book and jb-article both name one");
+    }
+    return tocYmlEntries(doc);
+  }
+};
+var MYST_YML = {
+  file: "myst.yml",
+  built: false,
+  entries() {
+    throw new LectureSetError("myst.yml's ToC is not supported yet: the lecture set reads _toc.yml only, until the first edition moves to mystmd (#449)");
+  }
+};
+var TOC_FRONT_ENDS = [TOC_YML, MYST_YML];
+function findTocFrontEnd(files) {
+  const present = new Set(files);
+  const found = TOC_FRONT_ENDS.find((f) => present.has(f.file));
+  if (!found) {
+    throw new LectureSetError(`the docs folder has no ${TOC_FRONT_ENDS.map((f) => f.file).join(" or ")}, so it has no lecture set`);
+  }
+  return found;
+}
+function normalizeDocsPath(file) {
+  const n = path5.posix.normalize(file.replace(/\\/g, "/"));
+  if (n === ".." || n.startsWith("../") || n.startsWith("/"))
+    return void 0;
+  return n === "." ? "" : n;
+}
+function globPattern(glob2) {
+  const escape2 = (c) => c.replace(/[.+^${}()|[\]\\/-]/g, "\\$&");
+  let re = "";
+  for (let i = 0; i < glob2.length; i++) {
+    const c = glob2[i];
+    const close = c === "[" ? glob2.indexOf("]", i + 2) : -1;
+    if (c === "*" && glob2[i + 1] === "*") {
+      re += ".*";
+      i++;
+    } else if (c === "*")
+      re += "[^/]*";
+    else if (c === "?")
+      re += "[^/]";
+    else if (close > 0) {
+      const body = glob2.slice(i + 1, close);
+      const cls = (b) => b.replace(/[\\^]/g, "\\$&");
+      re += body.startsWith("!") ? `[^${cls(body.slice(1))}]` : `[${cls(body)}]`;
+      i = close;
+    } else
+      re += escape2(c);
+  }
+  return new RegExp(`^${re}$`);
+}
+var SOURCE_SUFFIXES = [".md", ".ipynb", ".rst", ".Rmd", ".myst"];
+function resolveTocFile(entry, files) {
+  const value = normalizeDocsPath(entry);
+  if (value === void 0 || value === "")
+    return { kind: "missing", entry };
+  const suffix = SOURCE_SUFFIXES.find((s) => value.endsWith(s) && value.length > s.length);
+  const stem = suffix ? value.slice(0, -suffix.length) : value;
+  if (files.has(`${stem}.md`))
+    return { kind: "markdown", file: `${stem}.md` };
+  for (const s of SOURCE_SUFFIXES) {
+    if (files.has(`${stem}${s}`))
+      return { kind: "other", file: `${stem}${s}` };
+  }
+  return { kind: "missing", entry };
+}
+function expandTocGlob(glob2, files) {
+  const value = normalizeDocsPath(glob2);
+  if (value === void 0)
+    return [];
+  const re = globPattern(value);
+  return files.filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).filter((stem) => re.test(stem)).sort().map((stem) => `${stem}.md`);
+}
+var FENCE_RE = /^\s*(`{3,}|~{3,}|:{3,})(.*)$/;
+var DIRECTIVE_RE = /^\{([A-Za-z0-9_+:.-]+)\}\s*(.*)$/;
+var VERBATIM_DIRECTIVES = /* @__PURE__ */ new Set([
+  "code",
+  "code-block",
+  "code-cell",
+  "sourcecode",
+  "literalinclude",
+  "include",
+  "math",
+  "raw",
+  "eval-rst",
+  "mermaid",
+  "graphviz"
+]);
+function includeArguments(text) {
+  const out = [];
+  const open = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = FENCE_RE.exec(line);
+    const top = open[open.length - 1];
+    const closes = m !== null && top !== void 0 && m[1][0] === top.char && m[1].length >= top.length && m[2].trim() === "";
+    if (top?.verbatim) {
+      if (closes)
+        open.pop();
+      continue;
+    }
+    if (!m)
+      continue;
+    if (closes) {
+      open.pop();
+      continue;
+    }
+    const directive = DIRECTIVE_RE.exec(m[2].trim());
+    if (directive) {
+      if (directive[1] === "include" && directive[2] !== "")
+        out.push(directive[2]);
+      open.push({
+        char: m[1][0],
+        length: m[1].length,
+        verbatim: VERBATIM_DIRECTIVES.has(directive[1])
+      });
+    } else if (m[1][0] !== ":") {
+      open.push({ char: m[1][0], length: m[1].length, verbatim: true });
+    }
+  }
+  return out;
+}
+function includesOf(text, fromFile) {
+  const out = [];
+  const dir = path5.posix.dirname(fromFile);
+  for (const raw of includeArguments(text)) {
+    const arg = raw.replace(/^(["'])(.*)\1$/, "$2");
+    const joined = arg.startsWith("/") ? arg.slice(1) : path5.posix.join(dir, arg);
+    const target = normalizeDocsPath(joined);
+    if (target === void 0 || !target.endsWith(".md"))
+      continue;
+    if (!out.includes(target))
+      out.push(target);
+  }
+  return out;
+}
+var SKIPPED_FOLDERS = /* @__PURE__ */ new Set(["_build", "node_modules"]);
+function isBookFile(file) {
+  const folders = file.split("/").slice(0, -1);
+  return !folders.some((f) => f.startsWith(".") || SKIPPED_FOLDERS.has(f));
+}
+var DEFAULT_CONCURRENCY = 8;
+var LectureSetReader = class {
+  source;
+  files;
+  fileSet;
+  cache = /* @__PURE__ */ new Map();
+  concurrency;
+  tocPromise;
+  constructor(source, options = {}) {
+    this.source = source;
+    this.files = source.files.filter(isBookFile);
+    this.fileSet = new Set(this.files);
+    this.concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY);
+  }
+  /**
+   * Walk the documents, then the files they include, in order, reading a
+   * batch at a time. `visit` sees each file's includes in queue order and
+   * returns true to stop the walk.
+   */
+  async walk(documents, visit) {
+    const seen = new Set(documents);
+    const queue = [...documents];
+    for (let i = 0; i < queue.length; ) {
+      const batch = queue.slice(i, i + this.concurrency);
+      const texts = await Promise.all(batch.map((f) => this.read(f)));
+      for (let j = 0; j < batch.length; j++) {
+        const includes = includesOf(texts[j], batch[j]);
+        if (visit(batch[j], includes))
+          return;
+        for (const target of includes) {
+          if (this.fileSet.has(target) && !seen.has(target)) {
+            seen.add(target);
+            queue.push(target);
+          }
+        }
+      }
+      i += batch.length;
+    }
+  }
+  read(file) {
+    let p = this.cache.get(file);
+    if (!p) {
+      p = this.source.read(file).catch((e) => {
+        throw new LectureReadError(file, e);
+      });
+      this.cache.set(file, p);
+    }
+    return p;
+  }
+  /** The ToC's documents. Throws a `LectureSetError` when the folder has no usable ToC. */
+  toc() {
+    this.tocPromise ??= this.readToc();
+    return this.tocPromise;
+  }
+  async readToc() {
+    const frontEnd = findTocFrontEnd(this.files);
+    const entries = frontEnd.built ? frontEnd.entries(await this.read(frontEnd.file)) : frontEnd.entries("");
+    const documents = [];
+    const otherDocuments = [];
+    const missingEntries = [];
+    const add = (file) => {
+      if (!documents.includes(file))
+        documents.push(file);
+    };
+    for (const entry of entries) {
+      if (entry.kind === "url")
+        continue;
+      if (entry.kind === "glob") {
+        expandTocGlob(entry.value, this.files).forEach(add);
+        continue;
+      }
+      const resolved = resolveTocFile(entry.value, this.fileSet);
+      if (resolved.kind === "markdown")
+        add(resolved.file);
+      else if (resolved.kind === "other")
+        otherDocuments.push(resolved.file);
+      else if (!missingEntries.includes(resolved.entry))
+        missingEntries.push(resolved.entry);
+    }
+    return { toc: frontEnd.file, documents, otherDocuments, missingEntries };
+  }
+  /**
+   * The whole set: the documents, then every `.md` they include, followed
+   * through further includes. Reads every document and fragment once.
+   */
+  async lectureSet() {
+    const toc = await this.toc();
+    const fragments = [];
+    const missingIncludes = [];
+    const inSet = new Set(toc.documents);
+    await this.walk(toc.documents, (from, includes) => {
+      for (const target of includes) {
+        if (!this.fileSet.has(target)) {
+          missingIncludes.push({ from, target });
+        } else if (!inSet.has(target)) {
+          inSet.add(target);
+          fragments.push(target);
+        }
+      }
+      return false;
+    });
+    return { ...toc, fragments, missingIncludes, has: (file) => inSet.has(file) };
+  }
+  /**
+   * Where one file stands, reading no more than it must: a ToC document is
+   * known from the ToC alone, and the include scan stops at the first file
+   * that includes this one (after the batch it is in). For sync, where every
+   * read is an API call. A ToC entry backed by a notebook is 'outside': it is
+   * a document, but not a lecture.
+   */
+  async membership(file) {
+    const toc = await this.toc();
+    if (toc.documents.includes(file))
+      return "document";
+    if (!this.fileSet.has(file))
+      return "outside";
+    let found = false;
+    await this.walk(toc.documents, (_from, includes) => {
+      found = includes.includes(file);
+      return found;
+    });
+    return found ? "fragment" : "outside";
+  }
+};
+
+// dist/sync-lecture-set.js
+function statusOf3(error4) {
+  return error4?.status;
+}
+function messageOf3(error4) {
+  return (error4 instanceof Error ? error4.message : String(error4)).split("\n")[0];
+}
+function prefixOf(docsFolder) {
+  return docsFolder && !docsFolder.endsWith("/") ? `${docsFolder}/` : docsFolder;
+}
+function shortRef(ref) {
+  return ref.endsWith("^") ? `${ref.slice(0, 7)}^` : ref.slice(0, 7);
+}
+async function githubLectureSetSource(client, source, docsFolder, ref, read, logger = SILENT, retry = DEFAULT_RETRY) {
+  const prefix = prefixOf(docsFolder);
+  const where = `${source.owner}/${source.repo} at ${shortRef(ref)}`;
+  let data;
+  try {
+    ({ data } = await withRetry(`Reading the file list of ${where}`, () => client.rest.git.getTree({
+      owner: source.owner,
+      repo: source.repo,
+      tree_sha: ref,
+      recursive: "true"
+    }), logger, retry));
+  } catch (error4) {
+    throw new Error(`could not read the file list of ${source.owner}/${source.repo} at ${shortRef(ref)} (status ${statusOf3(error4) ?? "unknown"}): ${messageOf3(error4)}`);
+  }
+  if (data.truncated) {
+    throw new Error(`GitHub truncated the file list of ${source.owner}/${source.repo} at ${shortRef(ref)}, so the lecture set cannot be read whole`);
+  }
+  const files = data.tree.filter((entry) => entry.type === "blob" && typeof entry.path === "string").map((entry) => entry.path).filter((path9) => path9.startsWith(prefix)).map((path9) => path9.slice(prefix.length));
+  return {
+    files,
+    read: (file) => file === TOC_FILE ? withRetry(`Reading ${prefix}${file} from ${where}`, () => read(`${prefix}${file}`, ref), logger, retry) : read(`${prefix}${file}`, ref)
+  };
+}
+var TOC_FILE = "_toc.yml";
+var SILENT = { info: () => {
+}, warning: () => {
+} };
+async function placeOnLectureSet(client, source, read, classified, docsFolder, sha, edition, logger, retry = DEFAULT_RETRY) {
+  const prefix = prefixOf(docsFolder);
+  const tocPath = `${prefix}_toc.yml`;
+  const sourceName = `${source.owner}/${source.repo}`;
+  const unchanged = {
+    classified,
+    outside: [],
+    tocRemoved: [],
+    tocAdded: [],
+    errors: []
+  };
+  const tocChanged = classified.changedTocFiles.some((file) => file.filename === tocPath);
+  const lectures = classified.changedMarkdownFiles.length + classified.renamedMarkdownFiles.length;
+  if (lectures === 0 && !tocChanged)
+    return unchanged;
+  const readSetAt = async (ref) => {
+    const texts = /* @__PURE__ */ new Map();
+    const folder = await githubLectureSetSource(client, source, docsFolder, ref, read, logger, retry);
+    const reader = new LectureSetReader({
+      files: folder.files,
+      read: async (file) => {
+        const text = await folder.read(file);
+        texts.set(file, text);
+        return text;
+      }
+    });
+    const toc = await reader.toc();
+    return {
+      reader,
+      files: new Set(folder.files.filter(isBookFile)),
+      toc,
+      tocText: texts.get(toc.toc)
+    };
+  };
+  const failure = (error4, ref) => {
+    if (error4 instanceof LectureReadError) {
+      return `could not read ${prefix}${error4.file} from ${sourceName} at ${shortRef(ref)} (status ${statusOf3(error4.cause) ?? "unknown"}): ${messageOf3(error4.cause)}`;
+    }
+    return messageOf3(error4);
+  };
+  let after;
+  try {
+    after = await readSetAt(sha);
+  } catch (error4) {
+    const refused = `Sync refused: the source's lecture set at ${shortRef(sha)} could not be read: ${failure(error4, sha)}. Without it the run cannot tell which changed files are lectures, so nothing was synced.`;
+    logger.error(refused);
+    return { ...unchanged, errors: [refused], refused };
+  }
+  if (after.toc.missingEntries.length > 0) {
+    const one = after.toc.missingEntries.length === 1;
+    logger.info(`${tocPath} lists ${after.toc.missingEntries.map((e) => `'${e}'`).join(", ")}, with no file behind ${one ? "it" : "them"}; ${one ? "it is" : "they are"} not in the lecture set`);
+  }
+  const errors = [];
+  const recordError = (message) => {
+    errors.push(message);
+    logger.error(message);
+  };
+  const places = /* @__PURE__ */ new Map();
+  const place = async (path9) => {
+    try {
+      const membership = await after.reader.membership(docsRelativePath(path9, docsFolder));
+      return membership === "outside" ? "outside" : "in";
+    } catch (error4) {
+      recordError(`Fetch failed (lecture set): ${path9}: ${failure(error4, sha)}, so whether it is in the lecture set is unknown. It was not synced.`);
+      return "error";
+    }
+  };
+  for (const file of classified.changedMarkdownFiles) {
+    places.set(file.filename, await place(file.filename));
+  }
+  for (const file of classified.renamedMarkdownFiles) {
+    places.set(file.filename, await place(file.filename));
+  }
+  const tocRemoved = [];
+  const tocAdded = [];
+  if (tocChanged) {
+    let before;
+    const parent = `${sha}^`;
+    try {
+      before = await readSetAt(parent);
+    } catch (error4) {
+      if (error4 instanceof LectureSetError) {
+        logger.info(`${tocPath} before this PR could not be read as a ToC (${messageOf3(error4)}), so the lectures this PR adds to it or takes out of it are not listed`);
+      } else {
+        recordError(`Fetch failed (lecture set): ${tocPath}: ${failure(error4, parent)}, so the lectures this PR adds to it or takes out of it are unknown.`);
+      }
+    }
+    if (before) {
+      const changed = /* @__PURE__ */ new Set([
+        ...classified.changedMarkdownFiles.map((f) => f.filename),
+        ...classified.renamedMarkdownFiles.map((f) => f.filename)
+      ]);
+      const stillOutside = async (set2, ref, doc) => {
+        try {
+          return await set2.reader.membership(doc) === "outside";
+        } catch (error4) {
+          recordError(`Fetch failed (lecture set): ${prefix}${doc}: ${failure(error4, ref)}, so whether this PR's change to ${tocPath} leaves it in the lecture set is unknown.`);
+          return false;
+        }
+      };
+      for (const doc of before.toc.documents) {
+        if (after.toc.documents.includes(doc) || !after.files.has(doc))
+          continue;
+        const path9 = `${prefix}${doc}`;
+        const known = places.get(path9);
+        if (known === "outside" || known === void 0 && await stillOutside(after, sha, doc)) {
+          tocRemoved.push(path9);
+        }
+      }
+      for (const doc of after.toc.documents) {
+        const path9 = `${prefix}${doc}`;
+        if (before.toc.documents.includes(doc) || changed.has(path9))
+          continue;
+        if (await stillOutside(before, parent, doc))
+          tocAdded.push(path9);
+      }
+    }
+  }
+  const outside = [];
+  const changedMarkdownFiles = classified.changedMarkdownFiles.filter((file) => {
+    const where = places.get(file.filename);
+    if (where === "outside" && !tocRemoved.includes(file.filename)) {
+      outside.push({ path: file.filename });
+      logger.info(`${file.filename}: not synced \u2014 outside the lecture set (${tocPath} does not list it, and no lecture includes it)`);
+    }
+    return where === "in";
+  });
+  const renamedMarkdownFiles = classified.renamedMarkdownFiles.filter((file) => {
+    const where = places.get(file.filename);
+    if (where === "outside") {
+      const previousPath = file.previous_filename;
+      outside.push({ path: file.filename, previousPath });
+      logger.warning(`${previousPath} was renamed to ${file.filename}, which is outside the lecture set: ${edition} keeps its translation of ${previousPath}, which sync no longer updates`);
+    }
+    return where === "in";
+  });
+  for (const path9 of tocRemoved) {
+    logger.info(`${path9}: taken out of ${tocPath} and kept in the docs folder \u2014 ${edition} keeps its translation, which sync no longer updates`);
+  }
+  return {
+    classified: { ...classified, changedMarkdownFiles, renamedMarkdownFiles },
+    outside,
+    tocRemoved,
+    tocAdded,
+    errors,
+    sourceFiles: after.files,
+    ...after.tocText !== void 0 ? { toc: { path: tocPath, content: after.tocText } } : {}
+  };
+}
+async function findLectureSetGaps(client, target, docsFolder, input, logger) {
+  const prefix = prefixOf(docsFolder);
+  const tocAdded = [];
+  const missingIncludes = [];
+  const errors = [];
+  const recordError = (message) => {
+    errors.push(message);
+    logger.error(message);
+  };
+  for (const path9 of input.tocAdded) {
+    try {
+      tocAdded.push({
+        path: path9,
+        inEdition: await targetHasFile(client, target, stateFileFor(path9, docsFolder))
+      });
+    } catch (error4) {
+      recordError(`Fetch failed (lecture set): ${path9}: ${messageOf3(error4)}, so the catch-up for this lecture, which this PR adds to the ToC without delivering it, is unknown.`);
+    }
+  }
+  const delivered = new Set(input.delivered.map((lecture) => lecture.path));
+  const includedBy = /* @__PURE__ */ new Map();
+  for (const lecture of input.delivered) {
+    for (const file of includesOf(lecture.content, docsRelativePath(lecture.path, docsFolder))) {
+      const path9 = `${prefix}${file}`;
+      if (delivered.has(path9) || input.sourceFiles && !input.sourceFiles.has(file))
+        continue;
+      includedBy.set(path9, [...includedBy.get(path9) ?? [], lecture.path]);
+    }
+  }
+  for (const [path9, by] of includedBy) {
+    try {
+      if (!await targetHasFile(client, target, path9)) {
+        missingIncludes.push({ path: path9, includedBy: by });
+        logger.warning(`${path9}: ${by.join(", ")} ${by.length === 1 ? "includes" : "include"} it, and ${target.owner}/${target.repo} does not have it`);
+      }
+    } catch (error4) {
+      recordError(`Fetch failed (lecture set): ${path9}: ${messageOf3(error4)}, so whether the edition has this file, which ${by.join(", ")} ${by.length === 1 ? "includes" : "include"}, is unknown.`);
+    }
+  }
+  return { tocAdded, missingIncludes, errors };
+}
+var OUTSIDE_SET_HEADING = "### Files Outside the Lecture Set";
+var TOC_REMOVED_HEADING = "### Lectures Taken Out of the ToC";
+var TOC_ADDED_HEADING = "### \u26A0\uFE0F ToC Entries With Nothing Delivered";
+var MISSING_INCLUDES_HEADING = "### \u26A0\uFE0F Included Files the Edition Lacks";
+function outsideItem(file) {
+  return file.previousPath ? `- \`${file.path}\` (renamed from \`${file.previousPath}\`): the edition keeps its translation of \`${file.previousPath}\`, which sync no longer updates` : `- \`${file.path}\``;
+}
+function tocAddedItem(entry, docsFolder) {
+  const file = docsRelativePath(entry.path, docsFolder);
+  return entry.inEdition ? `- \`${entry.path}\`: \`translate status -f ${file}\`, then \`translate forward -f ${file}\`` : `- \`${entry.path}\`: \`translate init -f ${file}\``;
+}
+function missingIncludeItem(include, docsFolder) {
+  const by = include.includedBy.map((p) => `\`${p}\``).join(", ");
+  return `- \`${include.path}\` (included by ${by}): \`translate init -f ${docsRelativePath(include.path, docsFolder)}\``;
+}
+function formatLectureSetNotice(report) {
+  const toc = `\`${prefixOf(report.docsFolder)}_toc.yml\``;
+  let notice2 = "";
+  if (report.outside.length > 0) {
+    notice2 += `
+
+${OUTSIDE_SET_HEADING}
+
+The source PR also changed these \`.md\` files. ${toc} does not list them and no lecture includes them, so they are not lectures, and this PR leaves them out.
+
+` + report.outside.map(outsideItem).join("\n");
+  }
+  if (report.tocRemoved.length > 0) {
+    notice2 += `
+
+${TOC_REMOVED_HEADING}
+
+The source PR took these lectures out of ${toc} and kept them in the docs folder, so sync no longer updates them. The edition keeps its translation and state file of each, and its \`_toc.yml\`, a mirror of the source's, no longer lists them.
+
+` + report.tocRemoved.map((p) => `- \`${p}\``).join("\n");
+  }
+  if (report.tocAdded.length > 0) {
+    notice2 += `
+
+${TOC_ADDED_HEADING}
+
+The source PR added these lectures to ${toc} without changing them, so this PR delivers nothing for them, though the edition's \`_toc.yml\` now lists them. Catch each one up from a checkout of the source's default branch: with \`translate status\` and \`translate forward\` when the edition has its state file, and with \`translate init -f\` when it has none, as for a lecture listed for the first time. \`translate init -f\` overwrites a translation without asking, so use it only for a lecture the edition does not have.
+
+` + report.tocAdded.map((e) => tocAddedItem(e, report.docsFolder)).join("\n");
+  }
+  if (report.missingIncludes.length > 0) {
+    notice2 += `
+
+${MISSING_INCLUDES_HEADING}
+
+Lectures this PR delivers include these files with \`{include}\`, and the edition does not have them, so its build cannot resolve those includes. Translate each one from a checkout of the source's default branch:
+
+` + report.missingIncludes.map((i) => missingIncludeItem(i, report.docsFolder)).join("\n");
+  }
+  return notice2;
+}
+function formatLectureSetSummary(report, errors) {
+  const lines = [];
+  const section = (heading, items, note) => {
+    if (items.length === 0)
+      return;
+    lines.push("", `${heading} (${items.length})`, "");
+    if (note)
+      lines.push(note, "");
+    lines.push(...items);
+  };
+  const toc = `\`${prefixOf(report.docsFolder)}_toc.yml\``;
+  section("### Not synced: outside the lecture set", report.outside.map(outsideItem), `${toc} does not list these files, and no lecture includes them.`);
+  section("### Not synced: taken out of the ToC", report.tocRemoved.map((p) => `- \`${p}\``), "The edition keeps its translation and state file of each.");
+  section("### \u26A0\uFE0F Added to the ToC, nothing delivered", report.tocAdded.map((e) => tocAddedItem(e, report.docsFolder)), "Catch each one up from a checkout of the source's default branch.");
+  section("### \u26A0\uFE0F Included, but not in this edition", report.missingIncludes.map((i) => missingIncludeItem(i, report.docsFolder)), "Translate each one from a checkout of the source's default branch.");
+  section("### \u274C Lecture set unknown", errors.map((e) => `- ${e}`), "These reads failed, so the files they cover were neither synced nor listed, and the run failed.");
+  return lines.length > 0 ? lines.join("\n").slice(1) : "";
+}
+
+// dist/pr-creator.js
+var SYNC_METADATA_SCHEMA_VERSION = 1;
+var PENDING_SECTIONS_RECOVERY = "If that PR is abandoned, recover the lecture with `translate forward -f <file>`, run from a checkout of the source's default branch, where `<file>` is the lecture's path inside the docs folder. That regenerates the whole lecture, so on a lecture that has been natively reviewed, add the missing sections by hand instead.";
+function formatStillOpenNotice(lectures) {
+  if (lectures.length === 0)
+    return "";
+  const lines = lectures.map((l) => `- \`${l.file}\`: translation at source \`${l.stateSha.slice(0, 7)}\`; ${l.openPulls.join(", ")} ${l.openPulls.length === 1 ? "carries" : "carry"} earlier changes to it`);
+  return `
+
+### \u26A0\uFE0F Earlier Translation PR Still Open
+
+The translation of each lecture below is at an earlier source commit than the English this source PR changed, and an open translation PR carries the changes in between. This PR was built on the translation without them. **Merge the earlier PR first**: once it merges, rebase mode rebuilds this PR on top of it.
+
+${lines.join("\n")}`;
+}
+function formatOverwrittenStatesNotice(states) {
+  if (states.length === 0)
+    return "";
+  const lines = states.map((s) => `- \`${s.path}\`: ${s.reason}`);
+  return `
+
+### \u26A0\uFE0F State Files Overwritten
+
+Each state file below could not be read as a YAML mapping, so this PR writes it afresh: any keys it held besides the ones sync writes, such as a sign-off, are gone. Restore them from the file's history if they matter.
+
+${lines.join("\n")}`;
+}
+async function createTranslationPR(octokit, translatedFiles, filesToDelete, config, logger, sourcePrInfo, skippedSections, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
+  const { targetOwner, targetRepo } = config;
+  const { data: targetRepoData } = await octokit.rest.repos.get({
+    owner: targetOwner,
+    repo: targetRepo
+  });
+  const defaultBranch = targetRepoData.default_branch;
+  const { data: refData } = await octokit.rest.git.getRef({
+    owner: targetOwner,
+    repo: targetRepo,
+    ref: `heads/${defaultBranch}`
+  });
+  const baseSha = refData.object.sha;
+  const timestamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-").slice(0, -5);
+  const branchName = `${SYNC_BRANCH_PREFIX}${timestamp2}-pr-${config.prNumber}`;
+  await octokit.rest.git.createRef({
+    owner: targetOwner,
+    repo: targetRepo,
+    ref: `refs/heads/${branchName}`,
+    sha: baseSha
+  });
+  logger.info(`Created branch: ${branchName}`);
+  for (const file of translatedFiles) {
+    await octokit.rest.repos.createOrUpdateFileContents({
+      owner: targetOwner,
+      repo: targetRepo,
+      path: file.path,
+      message: `Update translation: ${file.path}`,
+      content: Buffer.from(file.content).toString("base64"),
+      branch: branchName,
+      sha: file.sha
+      // Include SHA if updating existing file
+    });
+    logger.info(`Committed: ${file.path}`);
+  }
+  for (const file of filesToDelete) {
+    await octokit.rest.repos.deleteFile({
+      owner: targetOwner,
+      repo: targetRepo,
+      path: file.path,
+      message: `Delete removed file: ${file.path}`,
+      branch: branchName,
+      sha: file.sha
+    });
+    logger.info(`Deleted: ${file.path}`);
+  }
+  const prBody = buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, baseSha, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates);
+  const prTitle = buildPrTitle(translatedFiles, filesToDelete, config, sourcePrInfo);
+  let pr;
+  try {
+    ({ data: pr } = await octokit.rest.pulls.create({
+      owner: targetOwner,
+      repo: targetRepo,
+      title: prTitle,
+      body: prBody,
+      head: branchName,
+      base: defaultBranch
+    }));
+    logger.info(`Created PR: ${pr.html_url}`);
+  } catch (createError) {
+    pr = await findPullForBranch(octokit, targetOwner, targetRepo, branchName, logger);
+    if (!pr)
+      throw createError;
+    logger.warning(`Creating the PR reported an error (${createError instanceof Error ? createError.message : String(createError)}), but PR #${pr.number} exists for branch ${branchName}: adopting it: ${pr.html_url}`);
+  }
+  const labelsToAdd = buildLabelSet(config.prLabels, sourcePrInfo?.labels);
+  if (labelsToAdd.length > 0) {
+    const maxAttempts = 3;
+    const delayMs = 2e3;
+    let labeled = false;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await octokit.rest.issues.addLabels({
+          owner: targetOwner,
+          repo: targetRepo,
+          issue_number: pr.number,
+          labels: labelsToAdd
+        });
+        logger.info(`Added labels: ${labelsToAdd.join(", ")}`);
+        labeled = true;
+        break;
+      } catch (labelError) {
+        if (attempt < maxAttempts) {
+          logger.info(`Label attempt ${attempt}/${maxAttempts} failed, retrying in ${delayMs}ms...`);
+          await new Promise((resolve4) => setTimeout(resolve4, delayMs));
+        } else {
+          logger.warning(`Could not add labels to PR #${pr.number} after ${maxAttempts} attempts: ${labelError instanceof Error ? labelError.message : String(labelError)}`);
+        }
+      }
+    }
+    if (!labeled) {
+      logger.warning(`PR #${pr.number} created successfully but labels could not be applied. Downstream workflows that filter by label may not trigger.`);
+    }
+  }
+  await requestReviewers(octokit, targetOwner, targetRepo, pr.number, config, logger);
+  return {
+    prUrl: pr.html_url,
+    branchName,
+    prNumber: pr.number
+  };
+}
+async function findPullForBranch(octokit, targetOwner, targetRepo, branchName, logger) {
+  const maxAttempts = 3;
+  const delayMs = 2e3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const { data } = await octokit.rest.pulls.list({
+        owner: targetOwner,
+        repo: targetRepo,
+        head: `${targetOwner}:${branchName}`,
+        state: "all"
+      });
+      const found = (data ?? []).find((p) => p?.head?.ref === branchName);
+      if (found)
+        return found;
+      logger.info(`No PR found for branch ${branchName} (lookup ${attempt}/${maxAttempts})`);
+    } catch (lookupError) {
+      logger.info(`Lookup ${attempt}/${maxAttempts} of the PR for branch ${branchName} failed: ${lookupError instanceof Error ? lookupError.message : String(lookupError)}`);
+    }
+    if (attempt < maxAttempts) {
+      await new Promise((resolve4) => setTimeout(resolve4, delayMs));
+    }
+  }
+  return void 0;
+}
+function buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, targetBaseSha, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
+  const newFiles = translatedFiles.filter((f) => !f.sha);
+  const updatedFiles = translatedFiles.filter((f) => f.sha);
+  let filesChangedSection = "";
+  if (newFiles.length > 0) {
+    filesChangedSection += "### Files Added\n" + newFiles.map((f) => `- \u2705 \`${f.path}\``).join("\n");
+  }
+  if (updatedFiles.length > 0) {
+    if (filesChangedSection)
+      filesChangedSection += "\n\n";
+    filesChangedSection += "### Files Updated\n" + updatedFiles.map((f) => `- \u270F\uFE0F \`${f.path}\``).join("\n");
+  }
+  if (filesToDelete.length > 0) {
+    if (filesChangedSection)
+      filesChangedSection += "\n\n";
+    filesChangedSection += "### Files Deleted\n" + filesToDelete.map((f) => `- \u274C \`${f.path}\``).join("\n");
+  }
+  const sourcePrTitle = sourcePrInfo?.title || "";
+  const { sourceRepoOwner, sourceRepoName, prNumber } = config;
+  let skippedNotice = "";
+  if (skippedSections && skippedSections.size > 0) {
+    const lines = [];
+    for (const [file, headings] of skippedSections) {
+      lines.push(`- \`${file}\`: ${headings.map((h) => `\`${h.replace(/`/g, "\\`")}\``).join(", ")}`);
+    }
+    skippedNotice = `
+
+### \u26A0\uFE0F Sections Pending Earlier Translation PR
+
+The following sections were **not modified by this source PR** and are missing from the target. They have been omitted from this PR to keep it scoped to the source PR's actual changes. An earlier translation PR should add them. ${PENDING_SECTIONS_RECOVERY}
+
+${lines.join("\n")}`;
+  }
+  let droppedNotice = "";
+  if (droppedTargetSections && droppedTargetSections.size > 0) {
+    const lines = [];
+    for (const [file, headings] of droppedTargetSections) {
+      lines.push(`- \`${file}\`: ${headings.map((h) => `\`${h.replace(/`/g, "\\`")}\``).join(", ")}`);
+    }
+    droppedNotice = `
+
+### \u26A0\uFE0F Target-Only Sections Removed
+
+The following sections exist in the current translation but have **no counterpart in the source document**, so this sync removes them (the translation mirrors the source's structure). If the source deleted these sections, this removal is correct \u2014 merge as usual. If they are human-authored additions you want to keep, move them into a target-only file before merging (see [adding content to a translated edition](https://github.com/QuantEcon/action-translation/blob/main/docs/user/faq.md#how-do-i-add-content-to-a-translated-edition-that-isnt-in-the-source)).
+
+${lines.join("\n")}`;
+  }
+  let failedFilesNotice = "";
+  if (failedNewFiles && failedNewFiles.files.length > 0) {
+    const lines = failedNewFiles.files.map((f) => `- \u274C \`${f}\``);
+    const tocSentence = failedNewFiles.filteredTocPaths.length > 0 ? `Their entries have been removed from ${failedNewFiles.filteredTocPaths.map((p) => `\`${p}\``).join(", ")} so the target build stays green; the entries return with the files once they are delivered.` : `No \`_toc.yml\` was part of this sync, so nothing was removed from it \u2014 if the target's TOC already lists these files, its build will fail until they are delivered.`;
+    failedFilesNotice = `
+
+### \u26A0\uFE0F Files Failed to Translate
+
+The following new file(s) could not be translated and are **absent from this PR**. ${tocSentence} The error details and recovery steps are in the failure issue this run opens on the source repository.
+
+${lines.join("\n")}`;
+  }
+  const scopeNotice = formatScopeNotice(scopeSkipped ?? []);
+  const stillOpenNotice = formatStillOpenNotice(stillOpen ?? []);
+  const lectureSetNotice = lectureSet ? formatLectureSetNotice(lectureSet) : "";
+  const overwrittenNotice = formatOverwrittenStatesNotice(overwrittenStates ?? []);
+  const metadataFiles = fileMetadata ? fileMetadata.map((f) => {
+    const entry = {
+      path: f.path,
+      type: f.type
+    };
+    if (f.previousPath)
+      entry.previousPath = f.previousPath;
+    return entry;
+  }) : [
+    ...translatedFiles.map((f) => ({ path: f.path })),
+    ...filesToDelete.map((f) => ({ path: f.path }))
+  ];
+  const metadata = {
+    schemaVersion: SYNC_METADATA_SCHEMA_VERSION,
+    sourceRepo: `${sourceRepoOwner}/${sourceRepoName}`,
+    sourcePR: prNumber,
+    mode: "sync",
+    sourceCommitSha: config.sourceCommitSha,
+    targetBaseSha: targetBaseSha || "",
+    sourceLanguage: config.sourceLanguage,
+    targetLanguage: config.targetLanguage,
+    claudeModel: config.claudeModel,
+    files: metadataFiles
+  };
+  const metadataBlock = `<!-- translation-sync-metadata
+${JSON.stringify(metadata, null, 2)}
+-->`;
+  return `## Automated Translation Sync
+
+This PR contains automated translations from [${sourceRepoOwner}/${sourceRepoName}](https://github.com/${sourceRepoOwner}/${sourceRepoName}).
+
+### Source PR
+**[#${prNumber}${sourcePrTitle ? ` - ${sourcePrTitle}` : ""}](https://github.com/${sourceRepoOwner}/${sourceRepoName}/pull/${prNumber})**
+
+${filesChangedSection}${failedFilesNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
+
+### Details
+- **Source Language**: ${config.sourceLanguage}
+- **Target Language**: ${config.targetLanguage}
+- **Model**: ${config.claudeModel}
+
+---
+*This PR was created automatically by the [translation action](https://github.com/quantecon/action-translation).*
+
+${metadataBlock}`;
+}
+function buildPrTitle(translatedFiles, filesToDelete, config, sourcePrInfo) {
+  if (sourcePrInfo?.title) {
+    return `\u{1F310} [translation-sync] ${sourcePrInfo.title}`;
+  }
+  const allFiles = [...translatedFiles.map((f) => f.path), ...filesToDelete.map((f) => f.path)];
+  let titleFileList;
+  if (allFiles.length === 1) {
+    titleFileList = allFiles[0];
+  } else if (allFiles.length === 2) {
+    titleFileList = `${allFiles[0]} + 1 more`;
+  } else {
+    titleFileList = `${allFiles.length} files`;
+  }
+  return `\u{1F310} [translation-sync] ${titleFileList}`;
+}
+function buildLabelSet(inputLabels, sourcePrLabels) {
+  const labelsToAdd = /* @__PURE__ */ new Set();
+  for (const label of inputLabels) {
+    labelsToAdd.add(label);
+  }
+  if (sourcePrLabels) {
+    for (const label of sourcePrLabels) {
+      labelsToAdd.add(label);
+    }
+  }
+  return Array.from(labelsToAdd);
+}
+async function requestReviewers(octokit, targetOwner, targetRepo, prNumber, config, logger) {
+  if (config.prReviewers.length === 0 && config.prTeamReviewers.length === 0) {
+    return;
+  }
+  try {
+    const reviewRequest = {};
+    if (config.prReviewers.length > 0) {
+      reviewRequest.reviewers = config.prReviewers;
+    }
+    if (config.prTeamReviewers.length > 0) {
+      reviewRequest.team_reviewers = config.prTeamReviewers;
+    }
+    await octokit.rest.pulls.requestReviewers({
+      owner: targetOwner,
+      repo: targetRepo,
+      pull_number: prNumber,
+      ...reviewRequest
+    });
+    const reviewersList = [];
+    if (config.prReviewers.length > 0) {
+      reviewersList.push(`users: ${config.prReviewers.join(", ")}`);
+    }
+    if (config.prTeamReviewers.length > 0) {
+      reviewersList.push(`teams: ${config.prTeamReviewers.join(", ")}`);
+    }
+    logger.info(`Requested reviewers: ${reviewersList.join("; ")}`);
+  } catch (reviewerError) {
+    logger.warning(`Could not request reviewers: ${reviewerError instanceof Error ? reviewerError.message : String(reviewerError)}`);
+  }
+}
+function parseTranslationSyncMetadata(prBody) {
+  const match = prBody.match(/<!-- translation-sync-metadata\r?\n([\s\S]*?)\r?\n-->/);
+  if (!match)
+    return void 0;
+  try {
+    const parsed = JSON.parse(match[1]);
+    if (typeof parsed.sourceRepo !== "string" || typeof parsed.sourcePR !== "number" || typeof parsed.sourceCommitSha !== "string" || typeof parsed.sourceLanguage !== "string" || typeof parsed.targetLanguage !== "string" || typeof parsed.claudeModel !== "string" || !Array.isArray(parsed.files)) {
+      return void 0;
+    }
+    if (!parsed.targetBaseSha) {
+      parsed.targetBaseSha = "";
+    }
+    return parsed;
+  } catch {
+    return void 0;
+  }
+}
+var SYNC_METADATA_FILE_TYPES = /* @__PURE__ */ new Set([
+  "markdown",
+  "renamed",
+  "removed",
+  "toc"
+]);
+var STATE_FOLDER = ".translate/state/";
+var FULL_SHA = /^[0-9a-f]{40}$/i;
+var REPO_FULL_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
+function isRepoFullName(name) {
+  const repoName = name.split("/")[1];
+  return REPO_FULL_NAME.test(name) && repoName !== "." && repoName !== "..";
+}
+function namesAnotherSource(blockSourceRepo, sourceRepo) {
+  return sourceRepo !== "" && isRepoFullName(blockSourceRepo) && blockSourceRepo.toLowerCase() !== sourceRepo.toLowerCase();
+}
+var LANGUAGE_CODE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
+var CLAUDE_MODEL_ID = /^claude-[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
+var UNKNOWN_SOURCE_SHA = "unknown";
+function metadataPathProblems(field, path9, docsFolder) {
+  if (typeof path9 !== "string" || path9 === "")
+    return [`${field} is not a non-empty string`];
+  if (/[\u0000-\u001f\u007f\\]/.test(path9)) {
+    return [`${field} ${JSON.stringify(path9)} contains a control character or a backslash`];
+  }
+  if (path9.startsWith("/"))
+    return [`${field} ${JSON.stringify(path9)} is absolute`];
+  if (path9.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return [`${field} ${JSON.stringify(path9)} is not in canonical form`];
+  }
+  if (path9.toLowerCase().startsWith(".github/")) {
+    return [`${field} ${JSON.stringify(path9)} is under .github/`];
+  }
+  if (docsFolder !== "" && !path9.startsWith(docsFolder) && !path9.startsWith(STATE_FOLDER)) {
+    return [
+      `${field} ${JSON.stringify(path9)} is outside the docs folder (${docsFolder}) and ${STATE_FOLDER}`
+    ];
+  }
+  return [];
+}
+function validateSyncMetadata(metadata, docsFolder, sourceRepo = "") {
+  const problems = [];
+  if (!isRepoFullName(metadata.sourceRepo)) {
+    problems.push(`sourceRepo ${JSON.stringify(metadata.sourceRepo)} is not owner/repo`);
+  } else if (namesAnotherSource(metadata.sourceRepo, sourceRepo)) {
+    problems.push(`sourceRepo ${JSON.stringify(metadata.sourceRepo)} is not this edition's source repository, ${sourceRepo} (the rebase workflow's source-repo)`);
+  }
+  if (!Number.isInteger(metadata.sourcePR) || metadata.sourcePR < 0) {
+    problems.push(`sourcePR ${JSON.stringify(metadata.sourcePR)} is not a whole number`);
+  }
+  if (metadata.mode !== void 0 && metadata.mode !== "sync" && metadata.mode !== "resync") {
+    problems.push(`mode ${JSON.stringify(metadata.mode)} is not "sync" or "resync"`);
+  }
+  const unknownResyncSource = metadata.mode === "resync" && metadata.sourceCommitSha === UNKNOWN_SOURCE_SHA;
+  if (!FULL_SHA.test(metadata.sourceCommitSha) && !unknownResyncSource) {
+    problems.push(`sourceCommitSha ${JSON.stringify(metadata.sourceCommitSha)} is not a full commit SHA`);
+  }
+  if (metadata.targetBaseSha !== "" && !(typeof metadata.targetBaseSha === "string" && FULL_SHA.test(metadata.targetBaseSha))) {
+    problems.push(`targetBaseSha ${JSON.stringify(metadata.targetBaseSha)} is not a full commit SHA`);
+  }
+  if (!LANGUAGE_CODE.test(metadata.sourceLanguage)) {
+    problems.push(`sourceLanguage ${JSON.stringify(metadata.sourceLanguage)} is not a language code`);
+  }
+  if (!getSupportedLanguages().includes(metadata.targetLanguage.toLowerCase())) {
+    problems.push(`targetLanguage ${JSON.stringify(metadata.targetLanguage)} is not a supported language`);
+  }
+  if (!CLAUDE_MODEL_ID.test(metadata.claudeModel)) {
+    problems.push(`claudeModel ${JSON.stringify(metadata.claudeModel)} is not a Claude model ID`);
+  }
+  if (metadata.files.length === 0) {
+    problems.push("files is empty");
+  }
+  metadata.files.forEach((entry, index) => {
+    const at = `files[${index}]`;
+    if (entry === null || typeof entry !== "object") {
+      problems.push(`${at} is not an object`);
+      return;
+    }
+    problems.push(...metadataPathProblems(`${at}.path`, entry.path, docsFolder));
+    if (entry.type !== void 0 && !SYNC_METADATA_FILE_TYPES.has(entry.type)) {
+      problems.push(`${at}.type ${JSON.stringify(entry.type)} is not one of the contract's types`);
+    }
+    if (entry.type === "toc" && typeof entry.path === "string" && entry.path.split("/").pop() !== "_toc.yml") {
+      problems.push(`${at} is a toc entry for ${JSON.stringify(entry.path)}, not a _toc.yml`);
+    }
+    if (entry.previousPath !== void 0) {
+      problems.push(...metadataPathProblems(`${at}.previousPath`, entry.previousPath, docsFolder));
+    }
+  });
+  return problems;
+}
+
+// dist/contracts.js
+var REVIEW_TRIGGER_LABEL = "action-translation";
+var SYNC_PR_LABELS = [REVIEW_TRIGGER_LABEL, "automated"];
+var RESYNC_PR_LABELS = [
+  REVIEW_TRIGGER_LABEL,
+  "action-translation-sync",
+  "resync"
+];
+var FAILURE_ISSUE_LABEL = "translation-sync-failure";
+var TARGET_REPO_LABELS = [
+  .../* @__PURE__ */ new Set([...SYNC_PR_LABELS, ...RESYNC_PR_LABELS])
+];
+var AUTO_MERGE_MODES = ["off", "shadow"];
+var SYNC_SCOPES = ["all", "existing"];
+
+// dist/inputs.js
+function validateClaudeModel(model) {
+  const isValid = VALID_MODEL_PATTERNS.some((pattern) => pattern.test(model));
+  if (!isValid) {
+    core2.warning(`Unrecognized Claude model: '${model}'. Expected patterns like 'claude-sonnet-5' or 'claude-sonnet-4-5-YYYYMMDD'. The model will still be used, but verify it's correct.`);
+  }
+}
+function getMode() {
+  const mode = core2.getInput("mode", { required: true });
+  if (!mode) {
+    throw new Error(`Missing required input: 'mode'. Expected 'sync', 'review', or 'rebase'.`);
+  }
+  if (mode !== "sync" && mode !== "review" && mode !== "rebase") {
+    throw new Error(`Invalid mode: '${mode}'. Expected 'sync', 'review', or 'rebase'.`);
+  }
+  return mode;
+}
+function getInputs() {
+  const targetRepo = core2.getInput("target-repo", { required: true });
+  const targetLanguage = core2.getInput("target-language", { required: true });
+  const docsFolderInput = core2.getInput("docs-folder", { required: false });
+  const docsFolder = docsFolderInput === "." || docsFolderInput === "/" ? "" : docsFolderInput;
+  const sourceLanguage = core2.getInput("source-language", { required: false }) || "en";
+  const glossaryPath = core2.getInput("glossary-path", { required: false }) || "";
+  const anthropicApiKey = core2.getInput("anthropic-api-key", { required: true });
+  const claudeModel = core2.getInput("claude-model", { required: false }) || DEFAULT_CLAUDE_MODEL;
+  const githubToken = core2.getInput("github-token", { required: true });
+  const bibliographyMode = parseBibliographyMode(core2.getInput("bibliography", { required: false }));
+  const syncScopeRaw = core2.getInput("sync-scope", { required: false }) || SYNC_SCOPES[0];
+  if (!SYNC_SCOPES.includes(syncScopeRaw)) {
+    throw new Error(`Invalid sync-scope: '${syncScopeRaw}'. Expected ${SYNC_SCOPES.map((s) => `'${s}'`).join(" or ")}.`);
+  }
+  const syncScope = syncScopeRaw;
+  const prLabelsRaw = core2.getInput("pr-labels", { required: false }) || SYNC_PR_LABELS.join(",");
+  const prLabels = prLabelsRaw.split(",").map((l) => l.trim()).filter((l) => l.length > 0);
+  if (!prLabels.includes(REVIEW_TRIGGER_LABEL)) {
+    core2.warning(`pr-labels omits '${REVIEW_TRIGGER_LABEL}' \u2014 review workflows gate on that label, so translation PRs will not be reviewed`);
+  }
+  const prReviewersRaw = core2.getInput("pr-reviewers", { required: false }) || "";
+  const prReviewers = prReviewersRaw.split(",").map((r) => r.trim()).filter((r) => r.length > 0);
+  const prTeamReviewersRaw = core2.getInput("pr-team-reviewers", { required: false }) || "";
+  const prTeamReviewers = prTeamReviewersRaw.split(",").map((t) => t.trim()).filter((t) => t.length > 0);
+  const testModeRaw = core2.getInput("test-mode", { required: false }) || "false";
+  const testMode = testModeRaw.toLowerCase() === "true";
+  if (!targetRepo.includes("/")) {
+    throw new Error(`Invalid target-repo format: ${targetRepo}. Expected format: owner/repo`);
+  }
+  validateLanguageCode(targetLanguage);
+  validateClaudeModel(claudeModel);
+  const normalizedDocsFolder = docsFolder === "" ? "" : docsFolder.endsWith("/") ? docsFolder : `${docsFolder}/`;
+  return {
+    targetRepo,
+    targetLanguage,
+    docsFolder: normalizedDocsFolder,
+    sourceLanguage,
+    glossaryPath,
+    anthropicApiKey,
+    claudeModel,
+    githubToken,
+    prLabels,
+    prReviewers,
+    prTeamReviewers,
+    testMode,
+    bibliographyMode,
+    syncScope
+  };
+}
+function getRebaseInputs() {
+  const docsFolderInput = core2.getInput("docs-folder", { required: false });
+  const docsFolder = docsFolderInput === "." || docsFolderInput === "/" ? "" : docsFolderInput;
+  const glossaryPath = core2.getInput("glossary-path", { required: false }) || "";
+  const anthropicApiKey = core2.getInput("anthropic-api-key", { required: true });
+  const githubToken = core2.getInput("github-token", { required: true });
+  const normalizedDocsFolder = docsFolder === "" ? "" : docsFolder.endsWith("/") ? docsFolder : `${docsFolder}/`;
+  const sourceRepo = core2.getInput("source-repo", { required: false }).trim();
+  if (sourceRepo !== "" && !isRepoFullName(sourceRepo)) {
+    throw new Error(`Invalid source-repo format: ${sourceRepo}. Expected format: owner/repo`);
+  }
+  return {
+    docsFolder: normalizedDocsFolder,
+    glossaryPath,
+    anthropicApiKey,
+    githubToken,
+    rebaseStaleSiblings: core2.getInput("rebase-stale-siblings", { required: false }).toLowerCase() === "true",
+    bibliographyMode: parseBibliographyMode(core2.getInput("bibliography", { required: false })),
+    sourceRepo
+  };
+}
+function getReviewInputs() {
+  const sourceRepo = core2.getInput("source-repo", { required: true });
+  const maxSuggestionsRaw = core2.getInput("max-suggestions", { required: false }) || "5";
+  const maxSuggestions = parseInt(maxSuggestionsRaw, 10);
+  if (isNaN(maxSuggestions) || maxSuggestions < 0) {
+    throw new Error(`Invalid max-suggestions: '${maxSuggestionsRaw}'. Expected a non-negative integer.`);
+  }
+  const docsFolderInput = core2.getInput("docs-folder", { required: false });
+  const docsFolder = docsFolderInput === "." || docsFolderInput === "/" ? "" : docsFolderInput;
+  const sourceLanguage = core2.getInput("source-language", { required: false }) || "en";
+  const glossaryPath = core2.getInput("glossary-path", { required: false }) || "";
+  const anthropicApiKey = core2.getInput("anthropic-api-key", { required: true });
+  const claudeModel = core2.getInput("claude-model", { required: false }) || DEFAULT_CLAUDE_MODEL;
+  const githubToken = core2.getInput("github-token", { required: true });
+  const autoMergeModeRaw = core2.getInput("auto-merge-mode", { required: false }) || AUTO_MERGE_MODES[0];
+  if (!sourceRepo.includes("/")) {
+    throw new Error(`Invalid source-repo format: ${sourceRepo}. Expected format: owner/repo`);
+  }
+  if (autoMergeModeRaw === "active") {
+    throw new Error("auto-merge-mode 'active' is not implemented \u2014 the active gate ships with a later release (#103); use 'shadow'");
+  }
+  if (!AUTO_MERGE_MODES.includes(autoMergeModeRaw)) {
+    throw new Error(`Invalid auto-merge-mode: '${autoMergeModeRaw}'. Expected ${AUTO_MERGE_MODES.map((m) => `'${m}'`).join(" or ")}.`);
+  }
+  const autoMergeMode = autoMergeModeRaw;
+  validateClaudeModel(claudeModel);
+  const normalizedDocsFolder = docsFolder === "" ? "" : docsFolder.endsWith("/") ? docsFolder : `${docsFolder}/`;
+  return {
+    sourceRepo,
+    maxSuggestions,
+    docsFolder: normalizedDocsFolder,
+    sourceLanguage,
+    glossaryPath,
+    anthropicApiKey,
+    claudeModel,
+    githubToken,
+    autoMergeMode
+  };
+}
+var RESYNC_COMMAND = "\\translate-resync";
+function mergedIntoDefaultBranch(baseRef, defaultBranch, prNumber) {
+  if (!defaultBranch) {
+    core2.warning(`Could not determine the repository default branch; assuming PR #${prNumber} landed on it.`);
+    return true;
+  }
+  if (!baseRef) {
+    core2.warning(`Could not determine the base branch of PR #${prNumber}; assuming it landed on '${defaultBranch}'.`);
+    return true;
+  }
+  if (baseRef !== defaultBranch) {
+    core2.info(`PR #${prNumber} was merged into '${baseRef}', not the default branch '${defaultBranch}'. Skipping sync \u2014 only merges into the default branch are translated.`);
+    return false;
+  }
+  return true;
+}
+function validatePREvent(context3, testMode) {
+  const { eventName, payload } = context3;
+  if (eventName === "issue_comment") {
+    return validateResyncComment(payload);
+  }
+  if (eventName !== "pull_request") {
+    throw new Error(`This action only works on pull_request or issue_comment events. Got: ${eventName}. For manual testing, add the 'test-translation' label to a PR instead of using workflow_dispatch.`);
+  }
+  if (testMode || payload.action === "labeled" && payload.label?.name === "test-translation") {
+    const prNumber2 = payload.pull_request?.number;
+    if (!prNumber2) {
+      throw new Error("Could not determine PR number from event payload");
+    }
+    core2.info(`\u{1F9EA} Running in TEST mode for PR #${prNumber2} (using PR head commit, not merge)`);
+    return { merged: true, prNumber: prNumber2, isTestMode: true, isResync: false };
+  }
+  if (payload.action !== "closed") {
+    throw new Error(`This action only runs when PRs are closed or labeled with test-translation. Got action: ${payload.action}`);
+  }
+  const merged = payload.pull_request?.merged === true;
+  const prNumber = payload.pull_request?.number;
+  if (!prNumber) {
+    throw new Error("Could not determine PR number from event payload");
+  }
+  if (!merged) {
+    core2.info("PR was closed but not merged. Skipping sync.");
+    return { merged: false, prNumber, isTestMode: false, isResync: false };
+  }
+  if (!mergedIntoDefaultBranch(payload.pull_request?.base?.ref, payload.repository?.default_branch, prNumber)) {
+    return { merged: false, prNumber, isTestMode: false, isResync: false };
+  }
+  core2.info(`\u{1F680} Running in PRODUCTION mode for merged PR #${prNumber}`);
+  return { merged, prNumber, isTestMode: false, isResync: false };
+}
+var TRUSTED_ASSOCIATIONS = /* @__PURE__ */ new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+function validateResyncComment(payload) {
+  const noOp = { merged: false, prNumber: 0, isTestMode: false, isResync: false };
+  if (payload.action !== "created") {
+    core2.info(`Ignoring issue_comment action: ${payload.action}. Only 'created' is supported for resync.`);
+    return noOp;
+  }
+  if (!payload.issue?.pull_request) {
+    core2.info("Ignoring issue_comment on an issue (not a pull request). Resync only works on PRs.");
+    return noOp;
+  }
+  const commentBody = (payload.comment?.body || "").trim();
+  if (!commentBody.startsWith(RESYNC_COMMAND)) {
+    core2.info("Ignoring issue_comment without resync command.");
+    return noOp;
+  }
+  const parts = commentBody.split(/\s+/);
+  const requestedLang = parts.length > 1 ? parts[1].toLowerCase() : void 0;
+  const supportedLanguages = new Set(getSupportedLanguages());
+  const resyncLanguage = requestedLang && supportedLanguages.has(requestedLang) ? requestedLang : void 0;
+  if (requestedLang && !resyncLanguage) {
+    core2.warning(`Ignoring unsupported language '${requestedLang}' in ${RESYNC_COMMAND}. Proceeding with resync for all languages.`);
+  }
+  const association = payload.comment?.author_association || "";
+  if (!TRUSTED_ASSOCIATIONS.has(association)) {
+    core2.warning(`Ignoring \\translate-resync from user with association '${association}'. Only OWNER, MEMBER, and COLLABORATOR can trigger resync.`);
+    return noOp;
+  }
+  const prNumber = payload.issue?.number;
+  if (!prNumber) {
+    throw new Error("Could not determine PR number from issue_comment payload");
+  }
+  if (resyncLanguage) {
+    core2.info(`\u{1F504} RESYNC triggered by comment on PR #${prNumber} for language '${resyncLanguage}'`);
+  } else {
+    core2.info(`\u{1F504} RESYNC triggered by comment on PR #${prNumber} (all languages)`);
+  }
+  return { merged: true, prNumber, isTestMode: false, isResync: true, resyncLanguage };
+}
+function validateReviewPREvent(context3) {
+  const { eventName, payload } = context3;
+  if (eventName !== "pull_request") {
+    throw new Error(`Review mode only works on pull_request events. Got: ${eventName}`);
+  }
+  const prNumber = payload.pull_request?.number;
+  if (!prNumber) {
+    throw new Error("Could not determine PR number from event payload");
+  }
+  core2.info(`\u{1F4DD} Running REVIEW mode for PR #${prNumber}`);
+  return { prNumber };
+}
+
+// dist/translator.js
+init_sdk();
+init_sdk();
+var core3 = __toESM(require_core(), 1);
+
+// dist/structural-parity.js
+var FLEXIBLE_ARG_DIRECTIVES = /* @__PURE__ */ new Set([
+  "admonition",
+  "dropdown",
+  "card",
+  "grid-item-card",
+  "tab-item",
+  "exercise",
+  "exercise-start",
+  "contents",
+  "index",
+  "code-cell",
+  "attention",
+  "caution",
+  "danger",
+  "error",
+  "hint",
+  "important",
+  "note",
+  "seealso",
+  "tip",
+  "warning"
+]);
+var FLEXIBLE_ARG_PREFIX = "prf:";
+function isFlexibleArgDirective(name) {
+  return FLEXIBLE_ARG_DIRECTIVES.has(name) || name.startsWith(FLEXIBLE_ARG_PREFIX);
+}
+var FENCE_LINE2 = /^\s*(`{3,}|~{3,})(.*)$/;
+var DIRECTIVE_INFO2 = /^\{([A-Za-z0-9_+:.-]+)\}\s*(.*)$/;
+var ANCHOR_LINE = /^\(([^()\s]+)\)=\s*$/;
+function walkFences(content, visit) {
+  let openFence = null;
+  const lines = content.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = FENCE_LINE2.exec(line);
+    if (openFence) {
+      if (fence && fence[1][0] === openFence.char && fence[1].length >= openFence.length && fence[2].trim() === "") {
+        openFence = null;
+      }
+      continue;
+    }
+    visit(line, i, fence);
+    if (fence) {
+      openFence = { char: fence[1][0], length: fence[1].length };
+    }
+  }
+  return openFence !== null;
+}
+function extractStructuralTokens(content) {
+  const directives = [];
+  const anchors = [];
+  walkFences(content, (line, i, fence) => {
+    if (fence) {
+      const info9 = DIRECTIVE_INFO2.exec(fence[2].trim());
+      if (info9) {
+        directives.push({ name: info9[1], arg: info9[2].trim(), line: i + 1 });
+      }
+      return;
+    }
+    const anchor = ANCHOR_LINE.exec(line);
+    if (anchor) {
+      anchors.push({ label: anchor[1], line: i + 1 });
+    }
+  });
+  return { directives, anchors };
+}
+function endsInsideFence(content) {
+  return walkFences(content, () => {
+  });
+}
+function isFenceLine(line) {
+  return FENCE_LINE2.test(line);
+}
+function checkStructuralParity(sourceContent, outputContent) {
+  const source = extractStructuralTokens(sourceContent);
+  const output = extractStructuralTokens(outputContent);
+  const violations = [];
+  if (source.directives.length !== output.directives.length) {
+    violations.push({
+      message: `directive count differs: source has ${source.directives.length}, output has ${output.directives.length} \u2014 a wholesale mismatch usually means the document was re-fenced or truncated`
+    });
+  }
+  const pairCount = Math.min(source.directives.length, output.directives.length);
+  for (let i = 0; i < pairCount; i++) {
+    const s = source.directives[i];
+    const o = output.directives[i];
+    if (s.name !== o.name) {
+      violations.push({
+        message: `directive #${i + 1} name changed: source line ${s.line} has {${s.name}}, output line ${o.line} has {${o.name}}`
+      });
+      continue;
+    }
+    if (isFlexibleArgDirective(s.name)) {
+      const sHas = s.arg !== "";
+      const oHas = o.arg !== "";
+      if (sHas !== oHas) {
+        violations.push({
+          message: `directive #${i + 1} {${s.name}} ${sHas ? "lost" : "gained"} its argument: source line ${s.line} has ${sHas ? `"${s.arg}"` : "no argument"}, output line ${o.line} has ${oHas ? `"${o.arg}"` : "none"}`
+        });
+      }
+    } else if (s.arg !== o.arg) {
+      violations.push({
+        message: `directive #${i + 1} {${s.name}} argument changed: source line ${s.line} has "${s.arg}", output line ${o.line} has "${o.arg}" \u2014 structural arguments are never translated`
+      });
+    }
+  }
+  const sourceLabels = source.anchors.map((a) => a.label);
+  const outputLabels = output.anchors.map((a) => a.label);
+  if (sourceLabels.join("\n") !== outputLabels.join("\n")) {
+    const counts = (labels) => {
+      const m = /* @__PURE__ */ new Map();
+      for (const l of labels)
+        m.set(l, (m.get(l) ?? 0) + 1);
+      return m;
+    };
+    const describe = (label, n) => n > 1 ? `(${label})= \xD7${n}` : `(${label})=`;
+    const sourceCounts = counts(sourceLabels);
+    const outputCounts = counts(outputLabels);
+    const missing = [];
+    const invented = [];
+    for (const [label, n] of sourceCounts) {
+      const d = n - (outputCounts.get(label) ?? 0);
+      if (d > 0)
+        missing.push(describe(label, d));
+    }
+    for (const [label, n] of outputCounts) {
+      const d = n - (sourceCounts.get(label) ?? 0);
+      if (d > 0)
+        invented.push(describe(label, d));
+    }
+    const parts = [];
+    if (missing.length > 0) {
+      parts.push(`missing from output: ${missing.join(", ")}`);
+    }
+    if (invented.length > 0) {
+      parts.push(`not in source: ${invented.join(", ")}`);
+    }
+    if (parts.length === 0) {
+      parts.push(`same labels, different order \u2014 source: ${sourceLabels.join(", ")}; output: ${outputLabels.join(", ")}`);
+    }
+    violations.push({
+      message: `target anchors diverge \u2014 ${parts.join("; ")}`
+    });
+  }
+  return { ok: violations.length === 0, violations };
+}
+function formatParityViolations(filename, result) {
+  const bullets = result.violations.map((v) => `  - ${v.message}`).join("\n");
+  return `structural parity check failed for ${filename}:
+${bullets}`;
+}
+
+// dist/whole-document.js
+var WRAPPER_OPENING = /^(`{3,}|~{3,})\s*(?:markdown|md|myst)?\s*$/i;
+var BARE_FENCE = /^(`{3,}|~{3,})\s*$/;
+function startsWithFence(content) {
+  const first = content.replace(/^\uFEFF/, "").split("\n").find((line) => line.trim() !== "");
+  return first !== void 0 && isFenceLine(first);
+}
+function indentedAsAWhole(content) {
+  const later = content.split("\n").slice(1).filter((line) => line.trim() !== "");
+  return later.length > 0 && later.every((line) => /^\s/.test(line));
+}
+function unwrapDocumentFence(text, references) {
+  const unchanged = { text, unwrapped: false };
+  const lines = text.split("\n");
+  let first = 0;
+  while (first < lines.length && lines[first].trim() === "")
+    first++;
+  let last = lines.length - 1;
+  while (last > first && lines[last].trim() === "")
+    last--;
+  if (first >= last)
+    return unchanged;
+  const opening = WRAPPER_OPENING.exec(lines[first]);
+  const closing = BARE_FENCE.exec(lines[last]);
+  if (!opening || !closing || closing[1][0] !== opening[1][0] || closing[1].length < opening[1].length) {
+    return unchanged;
+  }
+  if (references.some(startsWithFence))
+    return unchanged;
+  if (references.length > 0 && endsInsideFence(references[0]))
+    return unchanged;
+  const inner = lines.slice(first + 1, last).join("\n").trim();
+  const document = endsInsideFence(inner) ? lines.slice(first + 1).join("\n").trim() : inner;
+  if (endsInsideFence(document) || indentedAsAWhole(document))
+    return unchanged;
+  return { text: document, unwrapped: true };
+}
+var H1_LINE = /^#\s+\S/;
+function layoutOf(content) {
+  const lines = content.split("\n");
+  const frontMatterEnd = lines[0] === "---" ? lines.findIndex((l, i) => i > 0 && l === "---") : -1;
+  let title = -1;
+  walkFences(content, (line, i, fence) => {
+    if (title === -1 && !fence && i > frontMatterEnd && H1_LINE.test(line))
+      title = i;
+  });
+  return { lines, frontMatterEnd, title };
+}
+function restoreHead(output, source, frontMatterFrom = source) {
+  const out = layoutOf(output);
+  const src = layoutOf(source);
+  if (out.title === -1 || src.title === -1)
+    return null;
+  let head;
+  if (frontMatterFrom === source) {
+    head = src.lines.slice(0, src.title);
+  } else {
+    const from = layoutOf(frontMatterFrom);
+    const frontMatter = from.frontMatterEnd === -1 ? [] : from.lines.slice(0, from.frontMatterEnd + 1);
+    const preTitle = src.lines.slice(src.frontMatterEnd + 1, src.title);
+    while (preTitle.length > 0 && preTitle[0].trim() === "")
+      preTitle.shift();
+    head = frontMatter.length > 0 ? [...frontMatter, "", ...preTitle] : preTitle;
+  }
+  const modelHead = out.lines.slice(0, out.title).join("\n").trim();
+  return {
+    text: [...head, ...out.lines.slice(out.title)].join("\n"),
+    replaced: modelHead !== head.join("\n").trim()
+  };
+}
+var FRONT_MATTER_KEY = /^(jupytext|kernelspec|translation):/;
+var NOTEBOOK_KEYS = ["jupytext", "kernelspec"];
+var TOP_LEVEL_KEY = /^([A-Za-z_][A-Za-z0-9_-]*):/;
+function frontMatterKeys(layout) {
+  const keys = /* @__PURE__ */ new Set();
+  for (let i = 1; i < layout.frontMatterEnd; i++) {
+    const key = TOP_LEVEL_KEY.exec(layout.lines[i]);
+    if (key)
+      keys.add(key[1]);
+  }
+  return keys;
+}
+function checkFrontMatter(sourceContent, outputContent) {
+  const violations = [];
+  const output = layoutOf(outputContent);
+  const stray = [];
+  walkFences(outputContent, (line, i, fence) => {
+    if (fence || i <= output.frontMatterEnd)
+      return;
+    const key = FRONT_MATTER_KEY.exec(line);
+    if (key)
+      stray.push({ line: i + 1, key: key[1] });
+  });
+  if (stray.length > 0) {
+    violations.push({
+      message: `front-matter key \`${stray[0].key}:\` at output line ${stray[0].line} is outside the front matter (${stray.length} such line${stray.length === 1 ? "" : "s"}): a second, unopened or unclosed front-matter block`
+    });
+  }
+  const sourceKeys = frontMatterKeys(layoutOf(sourceContent));
+  const outputKeys = frontMatterKeys(output);
+  const lost = NOTEBOOK_KEYS.filter((key) => sourceKeys.has(key) && !outputKeys.has(key));
+  if (lost.length > 0) {
+    violations.push({
+      message: `front matter lost ${lost.map((key) => `\`${key}\``).join(" and ")}, which the source's has: without ${lost.length === 1 ? "it" : "them"} MyST-NB does not read the page as a notebook and drops every code cell`
+    });
+  }
+  return violations;
+}
+function checkFenceEnd(sourceContent, outputContent) {
+  if (endsInsideFence(sourceContent))
+    return [];
+  let opened = -1;
+  const open = walkFences(outputContent, (_line, i, fence) => {
+    if (fence)
+      opened = i;
+  });
+  if (!open)
+    return [];
+  return [
+    {
+      message: `output ends inside the fence opened at output line ${opened + 1}, and the source does not: a stray fence line, such as a code-fence wrapper's closing line, or a closing fence left out`
+    }
+  ];
+}
+function checkWrittenDocument(sourceContent, outputContent) {
+  const parity = checkStructuralParity(sourceContent, outputContent);
+  const violations = [
+    ...parity.violations,
+    ...checkFrontMatter(sourceContent, outputContent),
+    ...checkFenceEnd(sourceContent, outputContent)
+  ];
+  return { ok: violations.length === 0, violations };
+}
+
+// dist/translator.js
+var INCOMPLETE_DOCUMENT_MARKER = "-----> INCOMPLETE DOCUMENT <------";
+var INCOMPLETE_DOCUMENT_STOP = "The model stopped and printed the incomplete-document marker";
+function incompleteDocumentError(outputTokens, maxTokens) {
+  return `${INCOMPLETE_DOCUMENT_STOP} after ${outputTokens} output tokens, short of its limit of ${maxTokens}: the response was not truncated.`;
+}
+var RETRY_CONFIG = {
+  maxRetries: 3,
+  baseDelayMs: 1e3
+  // 1s, 2s, 4s with exponential backoff
+};
+function estimateOutputTokens(sourceLength, targetLanguage) {
+  const baseTokens = Math.ceil(sourceLength / 4);
+  let expansionFactor = 1.5;
+  if (["ar", "fa", "he"].includes(targetLanguage)) {
+    expansionFactor = 1.8;
+  }
+  if (["zh", "zh-cn", "zh-tw", "ja", "ko"].includes(targetLanguage)) {
+    expansionFactor = 1.3;
+  }
+  const estimatedTokens = Math.ceil(baseTokens * expansionFactor);
+  const buffer = 2e3;
+  return estimatedTokens + buffer;
+}
+function checkDocumentSize(sourceLength, targetLanguage) {
+  const estimated = estimateOutputTokens(sourceLength, targetLanguage);
+  const OUTPUT_BUDGET_TOKENS = MAX_TOKENS.fullDocument;
+  if (estimated > OUTPUT_BUDGET_TOKENS) {
+    return `Document too large: estimated ${estimated} tokens exceeds the output budget of ${OUTPUT_BUDGET_TOKENS} tokens. This document needs section-by-section translation rather than bulk translation.`;
+  }
+  if (process.env.TRANSLATE_DEBUG) {
+    console.log(`Pre-flight check: source=${sourceLength} chars, estimated output=${estimated} tokens, output budget=${OUTPUT_BUDGET_TOKENS}`);
+  }
+  return null;
+}
+function hasTranslation(term, language) {
+  return typeof term[language] === "string" && term[language] !== "";
+}
+function formatApiError(error4) {
+  if (error4 instanceof AuthenticationError) {
+    return "Authentication failed: Invalid or expired API key. Check your anthropic-api-key secret.";
+  }
+  if (error4 instanceof RateLimitError) {
+    return "Rate limit exceeded: Too many requests. The action will retry automatically, or try again later.";
+  }
+  if (error4 instanceof APIConnectionError) {
+    return "Connection error: Unable to reach Anthropic API. Check network connectivity.";
+  }
+  if (error4 instanceof BadRequestError) {
+    return `Bad request: ${error4.message}. This may indicate an issue with the prompt or content.`;
+  }
+  if (error4 instanceof APIError) {
+    if (error4.message?.includes("overloaded")) {
+      return "Anthropic API is temporarily overloaded. Retries exhausted \u2014 please try again later.";
+    }
+    return `API error (${error4.status}): ${error4.message}`;
+  }
+  if (error4 instanceof Error) {
+    return error4.message;
+  }
+  return "Unknown translation error";
+}
+var TranslationService = class {
+  client;
+  model;
+  debug;
+  // Counted at the chokepoint so retried/discarded attempts are included —
+  // the per-result tokensUsed fields miss them (#164/F53).
+  usage = emptyApiUsage();
+  // The model named on every final message. With server-side fallbacks off it
+  // is the requested model; a run report records it so that a measurement can
+  // show which model served it.
+  servedModels = /* @__PURE__ */ new Set();
+  // Attempts retried after a transient error (429, 5xx, overload, connection).
+  retries = 0;
+  // Whole-document responses that came back wrapped in a code fence (#363).
+  fenceUnwraps = 0;
+  // Language keys already warned about matching no glossary term, so a
+  // section-by-section run warns once rather than once per section (#348).
+  glossaryKeysWarned = /* @__PURE__ */ new Set();
+  constructor(apiKey, model = DEFAULT_CLAUDE_MODEL, debug = false) {
+    this.client = new Anthropic({ apiKey, maxRetries: 0 });
+    this.model = model;
+    this.debug = debug;
+  }
+  log(message) {
+    if (this.debug) {
+      core3.info(`[Translator] ${message}`);
+    }
+  }
+  /** Total API usage this instance has accumulated, retries included. */
+  getUsage() {
+    return { ...this.usage };
+  }
+  /** Every model that served a final message on this instance, sorted. */
+  getServedModels() {
+    return [...this.servedModels].sort();
+  }
+  /** How many attempts this instance retried after a transient error. */
+  getRetryCount() {
+    return this.retries;
+  }
+  /**
+   * How many whole-document responses on this instance came back wrapped in a
+   * code fence and were unwrapped (#363).
+   */
+  getFenceUnwrapCount() {
+    return this.fenceUnwraps;
+  }
+  /**
+   * A whole-document response with a code fence wrapping it removed, when
+   * `unwrapDocumentFence` finds one (#363). Each unwrap is logged with or
+   * without debug, and counted: how often the model wraps is a measurement.
+   */
+  unwrapDocument(text, references, operationName) {
+    const result = unwrapDocumentFence(text, references);
+    if (result.unwrapped) {
+      this.fenceUnwraps++;
+      core3.info(`[Translator] ${operationName}: removed a code fence wrapping the whole document (#363)`);
+    }
+    return result.text;
+  }
+  /**
+   * Sleep for a given number of milliseconds
+   */
+  sleep(ms) {
+    return new Promise((resolve4) => setTimeout(resolve4, ms));
+  }
+  /**
+   * Call Claude API with retry logic and exponential backoff.
+   *
+   * The request carries the model's thinking / effort fields for the operation
+   * class (`modelRequestParams`), and only a response that ended naturally is
+   * returned: a max_tokens stop, a refusal or any other stop reason throws a
+   * typed error once the attempt's usage has been counted.
+   *
+   * Retries on transient errors:
+   * - RateLimitError (429)
+   * - APIConnectionError (network issues)
+   * - APIError with 5xx status (server errors)
+   * - APIError with overloaded_error (status undefined)
+   * - a stream cut short: the connection dropped mid-read ('terminated'), or
+   *   the body ended before the message did (`isStreamCutShort`). The
+   *   abandoned attempt has no final usage, so none is counted for it; the
+   *   retry is counted as any other.
+   *
+   * Does NOT retry on:
+   * - AuthenticationError (invalid API key)
+   * - BadRequestError (prompt issues)
+   * - TruncatedResponseError, ModelRefusalError, UnexpectedStopReasonError
+   *   (a rerun at the same cap cannot fit; a refusal is not transient)
+   * - Other non-transient errors
+   */
+  async callWithRetry(createParams, operationName, operationClass) {
+    const { maxRetries, baseDelayMs } = RETRY_CONFIG;
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        const stream2 = this.client.messages.stream({
+          ...createParams,
+          ...modelRequestParams(createParams.model, operationClass)
+        });
+        const message = await stream2.finalMessage();
+        addUsage(this.usage, message.usage);
+        if (message.model) {
+          this.servedModels.add(message.model);
+        }
+        this.log(`${operationName}: tokens in=${message.usage.input_tokens} out=${message.usage.output_tokens} cacheRead=${message.usage.cache_read_input_tokens ?? 0} cacheWrite=${message.usage.cache_creation_input_tokens ?? 0}`);
+        assertCompleteResponse(message, operationName, createParams.max_tokens);
+        return message;
+      } catch (error4) {
+        if (error4 instanceof AuthenticationError || error4 instanceof BadRequestError) {
+          throw error4;
+        }
+        const isRetryable = isRetryableAnthropicError(error4);
+        if (!isRetryable || attempt === maxRetries) {
+          throw error4;
+        }
+        const delay = baseDelayMs * Math.pow(2, attempt - 1);
+        this.retries++;
+        this.log(`${operationName}: retryable error on attempt ${attempt}/${maxRetries}: ${error4 instanceof Error ? error4.message : error4}. Retrying in ${delay}ms...`);
+        await this.sleep(delay);
+      }
+    }
+    throw new Error("Unexpected: retry loop completed without result");
+  }
+  /**
+   * One user message split at the stable / per-call boundary, with a
+   * cache_control breakpoint on the stable block (#292).
+   *
+   * The stable block (operation rules + language rules + glossary) must be
+   * byte-identical across calls to the SAME prompt builder — each builder's
+   * rules differ, so each writes its own cache entry rather than sharing one
+   * across all translator operations (a typical run is dominated by a single
+   * builder, so this costs little). Anything per-call (customInstructions,
+   * document content) belongs in the volatile block. Repeat calls then read
+   * the stable block at ~0.1× the input rate (5-minute TTL, refreshed by
+   * every read). Below the model's minimum cacheable prefix the marker is
+   * silently ignored, which is harmless.
+   */
+  cachedPromptMessages(stablePrefix, volatileSuffix) {
+    return [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: stablePrefix, cache_control: { type: "ephemeral" } },
+          { type: "text", text: volatileSuffix }
+        ]
+      }
+    ];
+  }
+  /**
+   * Translate a section (update, new, or resync)
+   */
+  async translateSection(request2) {
+    try {
+      if (request2.mode === "update") {
+        return await this.translateSectionUpdate(request2);
+      } else if (request2.mode === "resync") {
+        return await this.translateSectionResync(request2);
+      } else {
+        return await this.translateNewSection(request2);
+      }
+    } catch (error4) {
+      return {
+        success: false,
+        error: formatApiError(error4)
+      };
+    }
+  }
+  /**
+   * Update existing section (mode='update')
+   * Claude sees: old English, new English, current translation → produces updated translation
+   */
+  async translateSectionUpdate(request2) {
+    const { oldEnglish, newEnglish, currentTranslation, sourceLanguage, targetLanguage, glossary } = request2;
+    if (!oldEnglish || !newEnglish || !currentTranslation) {
+      return {
+        success: false,
+        error: "Update mode requires oldEnglish, newEnglish, and currentTranslation"
+      };
+    }
+    const glossarySection = glossary ? this.formatGlossary(glossary, targetLanguage) : "";
+    const languageConfig = getLanguageConfig(targetLanguage);
+    const additionalRules = languageConfig.additionalRules.length > 0 ? languageConfig.additionalRules.map((rule, i) => `${9 + i}. ${rule}`).join("\n") : "";
+    const stablePrefix = `You are updating a translation of a technical document section from ${sourceLanguage} to ${targetLanguage}.
+
+TASK: The ${sourceLanguage} section has been modified. Update the existing ${targetLanguage} translation to reflect these changes.
+
+CRITICAL RULES:
+1. Compare the OLD and NEW ${sourceLanguage} versions to understand what changed
+2. Update the CURRENT ${targetLanguage} translation to reflect these changes
+3. Maintain consistency with the existing ${targetLanguage} style and terminology
+4. Preserve all MyST Markdown formatting, code blocks, math equations, and directives
+5. DO NOT translate code, math, URLs, or technical identifiers
+6. **NEVER remove i18n/localization code from code cells.** The translation may contain extra code inside code cells that does NOT exist in the source \u2014 this is intentional localization (e.g., font configuration like \`from matplotlib import font_manager\`, \`fontP.set_family('SimHei')\`, \`plt.rcParams\` settings, or lines marked \`# i18n\`). Always preserve these.
+7. Use the glossary for consistent terminology
+8. MARKDOWN SYNTAX: Ensure proper markdown syntax in your output:
+   - Headings MUST have a space after # (e.g., "## Title" not "##Title")
+   - Code blocks must have matching \`\`\` delimiters
+   - Math blocks must have matching $$ delimiters
+   - CRITICAL: Do NOT mix fence markers - use $$...$$ for math OR \`\`\`{math}...\`\`\` for directive math, but NEVER $$...\`\`\` or \`\`\`...$$
+${additionalRules}
+${additionalRules ? "" : "9. "}Return ONLY the updated ${targetLanguage} section, no explanations
+${glossarySection}`;
+    const volatileSuffix = `${request2.customInstructions || ""}
+
+[OLD ${sourceLanguage} VERSION]
+${oldEnglish}
+[/OLD ${sourceLanguage} VERSION]
+
+[NEW ${sourceLanguage} VERSION]
+${newEnglish}
+[/NEW ${sourceLanguage} VERSION]
+
+[CURRENT ${targetLanguage} TRANSLATION]
+${currentTranslation}
+[/CURRENT ${targetLanguage} TRANSLATION]
+
+Provide ONLY the updated ${targetLanguage} translation. Do not include any markers, explanations, or comments.`;
+    this.log(`Translating section update, mode=update`);
+    this.log(`Old ${sourceLanguage} length: ${oldEnglish.length}`);
+    this.log(`New ${sourceLanguage} length: ${newEnglish.length}`);
+    this.log(`Current ${targetLanguage} length: ${currentTranslation.length}`);
+    const response = await this.callWithRetry({
+      model: this.model,
+      max_tokens: maxTokensFor(this.model, "section"),
+      messages: this.cachedPromptMessages(stablePrefix, volatileSuffix)
+    }, "translateSectionUpdate", "section");
+    const text = extractResponseText(response).trim();
+    if (!text) {
+      return {
+        success: false,
+        error: "translateSectionUpdate: response contained no text"
+      };
+    }
+    this.log(`Translated section length: ${text.length}`);
+    return {
+      success: true,
+      translatedSection: text,
+      tokensUsed: response.usage.input_tokens + response.usage.output_tokens
+    };
+  }
+  /**
+   * Resync existing section (mode='resync')
+   * Claude sees: current English + current translation → produces resynced translation
+   *
+   * Used for drift recovery when no baseline (old English) is available.
+   * Preserves existing translation style, terminology, and localization
+   * wherever the meaning hasn't changed.
+   */
+  async translateSectionResync(request2) {
+    const { newEnglish, currentTranslation, sourceLanguage, targetLanguage, glossary } = request2;
+    if (!newEnglish || !currentTranslation) {
+      return {
+        success: false,
+        error: "Resync mode requires newEnglish (current source) and currentTranslation"
+      };
+    }
+    const glossarySection = glossary ? this.formatGlossary(glossary, targetLanguage) : "";
+    const languageConfig = getLanguageConfig(targetLanguage);
+    const additionalRules = languageConfig.additionalRules.length > 0 ? languageConfig.additionalRules.map((rule, i) => `${8 + i}. ${rule}`).join("\n") : "";
+    const stablePrefix = `You are resyncing a ${targetLanguage} translation to match the current ${sourceLanguage} source.
+
+TASK: The ${sourceLanguage} source may have changed since the translation was made. Update the ${targetLanguage} translation to accurately reflect the current source content.
+
+CRITICAL RULES:
+1. Preserve the existing ${targetLanguage} translation style, terminology choices, and localization decisions wherever the meaning hasn't changed
+2. Only modify parts of the translation where the ${sourceLanguage} source has different content
+3. Preserve all MyST Markdown formatting, code blocks, math equations, and directives
+4. DO NOT translate code, math, URLs, or technical identifiers
+5. **NEVER remove i18n/localization code from code cells.** The translation may contain extra code inside code cells that does NOT exist in the source \u2014 this is intentional localization (e.g., font configuration like \`from matplotlib import font_manager\`, \`fontP.set_family('SimHei')\`, \`plt.rcParams\` settings, or lines marked \`# i18n\`). Always preserve these.
+6. Use the glossary for consistent terminology
+7. MARKDOWN SYNTAX: Ensure proper markdown syntax:
+   - Headings MUST have a space after # (e.g., "## Title" not "##Title")
+   - Code blocks must have matching \`\`\` delimiters
+   - Math blocks must have matching $$ delimiters
+   - CRITICAL: Do NOT mix fence markers - use $$...$$ for math OR \`\`\`{math}...\`\`\` for directive math, but NEVER $$...\`\`\` or \`\`\`...$$
+${additionalRules}
+${additionalRules ? "" : "8. "}Return ONLY the updated ${targetLanguage} section, no explanations
+${glossarySection}`;
+    const volatileSuffix = `${request2.customInstructions || ""}
+
+[CURRENT ${sourceLanguage} SOURCE]
+${newEnglish}
+[/CURRENT ${sourceLanguage} SOURCE]
+
+[EXISTING ${targetLanguage} TRANSLATION]
+${currentTranslation}
+[/EXISTING ${targetLanguage} TRANSLATION]
+
+Provide ONLY the resynced ${targetLanguage} translation. Preserve the existing translation's style and only change what's needed to match the current source. Do not include any markers, explanations, or comments.`;
+    this.log(`Translating section resync, mode=resync`);
+    this.log(`Current ${sourceLanguage} length: ${newEnglish.length}`);
+    this.log(`Existing ${targetLanguage} length: ${currentTranslation.length}`);
+    const response = await this.callWithRetry({
+      model: this.model,
+      max_tokens: maxTokensFor(this.model, "section"),
+      messages: this.cachedPromptMessages(stablePrefix, volatileSuffix)
+    }, "translateSectionResync", "section");
+    const text = extractResponseText(response).trim();
+    if (!text) {
+      return {
+        success: false,
+        error: "translateSectionResync: response contained no text"
+      };
+    }
+    this.log(`Resynced section length: ${text.length}`);
+    return {
+      success: true,
+      translatedSection: text,
+      tokensUsed: response.usage.input_tokens + response.usage.output_tokens
+    };
+  }
+  /**
+   * Translate new section (mode='new')
+   * Claude sees: English section → produces translation
+   */
+  async translateNewSection(request2) {
+    const { englishSection, sourceLanguage, targetLanguage, glossary } = request2;
+    if (!englishSection) {
+      return {
+        success: false,
+        error: "New mode requires englishSection"
+      };
+    }
+    const glossarySection = glossary ? this.formatGlossary(glossary, targetLanguage) : "";
+    const languageConfig = getLanguageConfig(targetLanguage);
+    const additionalRules = languageConfig.additionalRules.length > 0 ? languageConfig.additionalRules.map((rule, i) => `${9 + i}. ${rule}`).join("\n") : "";
+    const stablePrefix = `You are translating a new section of technical documentation from ${sourceLanguage} to ${targetLanguage}.
+
+RULES:
+1. Translate all prose content accurately
+2. Preserve all MyST Markdown formatting, structure, and directives
+3. DO NOT translate code blocks (keep code as-is)
+4. DO NOT translate mathematical equations (keep LaTeX as-is)
+5. DO NOT translate URLs, file paths, or technical identifiers
+6. Use the glossary for consistent terminology
+7. Maintain heading structure and levels
+8. MARKDOWN SYNTAX: Ensure proper markdown syntax in your output:
+   - Headings MUST have a space after # (e.g., "## Title" not "##Title")
+   - Code blocks must have matching \`\`\` delimiters
+   - Math blocks must have matching $$ delimiters
+   - CRITICAL: Do NOT mix fence markers - use $$...$$ for math OR \`\`\`{math}...\`\`\` for directive math, but NEVER $$...\`\`\` or \`\`\`...$$
+${additionalRules}
+${additionalRules ? "" : "9. "}Return ONLY the translated section, no explanations
+${glossarySection}`;
+    const volatileSuffix = `${request2.customInstructions || ""}
+
+[${sourceLanguage} SECTION TO TRANSLATE]
+${englishSection}
+[/END SECTION]
+
+Provide ONLY the ${targetLanguage} translation. Do not include any markers, explanations, or comments.`;
+    this.log(`Translating new section, mode=new`);
+    this.log(`${sourceLanguage} section length: ${englishSection.length}`);
+    const response = await this.callWithRetry({
+      model: this.model,
+      max_tokens: maxTokensFor(this.model, "section"),
+      messages: this.cachedPromptMessages(stablePrefix, volatileSuffix)
+    }, "translateNewSection", "section");
+    const text = extractResponseText(response).trim();
+    if (!text) {
+      return {
+        success: false,
+        error: "translateNewSection: response contained no text"
+      };
+    }
+    this.log(`Translated section length: ${text.length}`);
+    return {
+      success: true,
+      translatedSection: text,
+      tokensUsed: response.usage.input_tokens + response.usage.output_tokens
+    };
+  }
+  /**
+   * Translate full document (for new files)
+   */
+  async translateFullDocument(request2) {
+    const { content, sourceLanguage, targetLanguage, glossary } = request2;
+    const glossarySection = glossary ? this.formatGlossary(glossary, targetLanguage) : "";
+    const languageConfig = getLanguageConfig(targetLanguage);
+    const additionalRules = languageConfig.additionalRules.length > 0 ? languageConfig.additionalRules.map((rule, i) => `${10 + i}. ${rule}`).join("\n") : "";
+    const stablePrefix = `You are translating a complete technical lecture from ${sourceLanguage} to ${targetLanguage}.
+
+RULES:
+1. Translate all prose content
+2. Preserve all MyST Markdown directives and structure exactly
+3. DO NOT translate code blocks (keep code as-is)
+4. DO NOT translate mathematical equations (keep LaTeX as-is)
+5. DO NOT translate URLs, file paths, or technical identifiers
+6. Use the provided glossary for consistent terminology
+7. Maintain the exact same heading structure and anchors
+8. MARKDOWN SYNTAX: Ensure proper markdown syntax in your output:
+   - Headings MUST have a space after # (e.g., "## Title" not "##Title")
+   - Code blocks must have matching \`\`\` delimiters  
+   - Math blocks must have matching $$ delimiters
+   - CRITICAL: Do NOT mix fence markers - use $$...$$ for math OR \`\`\`{math}...\`\`\` for directive math, but NEVER $$...\`\`\` or \`\`\`...$$
+9. DIRECTIVE BLOCKS: MyST directive blocks MUST be balanced:
+   - Every \`\`\`{exercise-start} MUST have matching \`\`\`{exercise-end}
+   - Every \`\`\`{solution-start} MUST have matching \`\`\`{solution-end}
+   - Every \`\`\`{code-cell} MUST have closing \`\`\`
+${additionalRules}
+${glossarySection}
+
+IMPORTANT: You MUST translate the ENTIRE document. Do not stop mid-sentence or mid-code.
+If you are approaching token limits and cannot complete the translation, print:
+"${INCOMPLETE_DOCUMENT_MARKER}"
+`;
+    const volatileSuffix = `${request2.customInstructions || ""}
+
+CONTENT:
+${content}
+
+Provide the complete translated document maintaining exact MyST structure.`;
+    const sizeError = checkDocumentSize(content.length, targetLanguage);
+    if (sizeError) {
+      throw new Error(sizeError);
+    }
+    const maxTokens = maxTokensFor(this.model, "fullDocument");
+    this.log(`Translating full document`);
+    this.log(`Content length: ${content.length} chars`);
+    const response = await this.callWithRetry({
+      model: this.model,
+      max_tokens: maxTokens,
+      messages: this.cachedPromptMessages(stablePrefix, volatileSuffix)
+    }, "translateFullDocument", "fullDocument");
+    const translatedText = this.unwrapDocument(extractResponseText(response).trim(), [content], "translateFullDocument");
+    if (!translatedText) {
+      return {
+        success: false,
+        error: "translateFullDocument: response contained no text"
+      };
+    }
+    if (translatedText.includes(INCOMPLETE_DOCUMENT_MARKER)) {
+      return {
+        success: false,
+        error: incompleteDocumentError(response.usage.output_tokens, maxTokens)
+      };
+    }
+    this.log(`Translation complete: ${response.usage.input_tokens} input tokens, ${response.usage.output_tokens} output tokens`);
+    return {
+      success: true,
+      translatedSection: translatedText,
+      tokensUsed: response.usage.input_tokens + response.usage.output_tokens
+    };
+  }
+  /**
+   * Resync a full document (whole-file RESYNC for forward command).
+   *
+   * Claude sees the complete SOURCE document and the complete existing TARGET
+   * translation, and produces an updated translation that faithfully reflects
+   * the current source while preserving the existing translation's style,
+   * terminology choices, and localization additions.
+   *
+   * This is the recommended approach over section-by-section RESYNC because:
+   * - Preserves cross-section context (localized plot labels, font config)
+   * - 2-3× cheaper (glossary sent once, not per-section)
+   * - Fewer diff lines (more surgical changes)
+   */
+  async translateDocumentResync(request2) {
+    const { sourceContent, targetContent, sourceLanguage, targetLanguage, glossary } = request2;
+    const glossarySection = glossary ? this.formatGlossary(glossary, targetLanguage) : "";
+    const languageConfig = getLanguageConfig(targetLanguage);
+    const additionalRules = languageConfig.additionalRules.length > 0 ? languageConfig.additionalRules.map((rule, i) => `${9 + i}. ${rule}`).join("\n") : "";
+    const sent = {
+      glossaryTermsSent: (glossary?.terms ?? []).filter((term) => hasTranslation(term, targetLanguage)).length,
+      languageRulesSent: languageConfig.additionalRules.length
+    };
+    const stablePrefix = `You are a professional translator specialising in quantitative economics.
+
+You are given:
+1. The **current ${sourceLanguage} source** document (authoritative)
+2. The **current ${targetLanguage} translation** (may be outdated or have errors)
+
+Your task: produce an **updated ${targetLanguage} translation** that accurately reflects the current ${sourceLanguage} source.
+
+## Critical rules
+
+1. **Preserve the existing translation's style, terminology, and localization choices** wherever the meaning hasn't changed. Do NOT re-translate sections that are already correct \u2014 keep them exactly as-is.
+2. **Fix any errors** in the translation \u2014 missing content, incorrect formulas, wrong code, structural differences.
+3. **Add any missing content** that exists in the source but not in the translation.
+4. **Remove any content** that exists in the translation but not in the source \u2014 EXCEPT for i18n/localization additions (see rule 6).
+5. **Preserve all MyST Markdown syntax** exactly \u2014 directives, roles, code blocks, math blocks, cross-references, frontmatter.
+6. **The existing translation's in-code localization is ground truth \u2014 NEVER revert it to ${sourceLanguage}.** Code cells in the translation often deliberately differ from the source: every line containing ${targetLanguage} text or other localization was added on purpose, usually by hand. Apply these rules line by line:
+   - If the source code around a localized line is unchanged: keep that line EXACTLY as it is in the translation.
+   - If the source changed the surrounding code: carry the localization into the updated code \u2014 keep the label/mapping machinery and translate any new user-visible strings to match.
+   - Drop a localized line only when the source removed the code it belongs to entirely.
+   - NEVER replace a localized string with its ${sourceLanguage} source equivalent.
+   Common localization patterns that MUST be preserved:
+   - Font configuration: \`from matplotlib import font_manager\`, \`fontP = font_manager.FontProperties()\`, \`fontP.set_family('SimHei')\`, \`fontP.set_size(14)\`
+   - rcParams: \`plt.rcParams['font.sans-serif'] = ['SimHei']\`, \`plt.rcParams['axes.unicode_minus'] = False\`
+   - Translated plot strings: \`set_xlabel\`/\`set_ylabel\`/\`set_title\`/\`legend\`/\`annotate\`/\`ax.text\` labels, legend-label lists, plotly trace names
+   - Label-translation dicts and column mappings: \`DataFrame.rename\` maps, CSV column-name mappings, country/category name lists, date formatters
+   - Data-source substitutions that load localized data: a read of a file that exists only in the translation repo (e.g. \`pd.read_csv("datasets/country_code_cn.csv")\` or a localized JSON/CSV mapping) and the localized column names selected from it. The file is invisible to you because it lives only in the translation repo \u2014 that is exactly why the substitution was made by hand. Keep the translation's read and its column choices even when the source derives the same data differently, and apply source-side data updates (new rows, categories, entities) THROUGH the localized mechanism rather than reverting to the source's derivation.
+   - Translated \`print()\` strings and docstrings
+   - Any imports, variable assignments, or configuration lines that appear in the translation's code cells but not in the source's code cells
+   - Locale-appropriate reference links
+   - Full-width punctuation where conventionally used
+   - Lines marked with \`# i18n\` comments
+   Keep localized label text as plain strings \u2014 NEVER wrap ${targetLanguage} text in math delimiters (\`$...$\`).
+   When in doubt about whether a code line in the translation is localization, **keep the translation's version**.
+7. **Preserve the frontmatter (YAML between --- markers) from the TARGET translation** \u2014 do not replace it with the source frontmatter. Only update the heading-map if section headings changed.
+8. **Use the glossary below for consistent terminology** \u2014 when a term from the glossary appears, use the specified translation.
+${additionalRules}
+${glossarySection}
+
+## Output format
+
+Return ONLY the complete updated ${targetLanguage} document. No explanations, no commentary, no code fences wrapping the document. Start directly with the document's first line: the frontmatter \`---\` marker if the ${targetLanguage} translation has frontmatter, otherwise its first content line. NEVER add a \`---\` marker to a document that does not have frontmatter.
+`;
+    const volatileSuffix = `${request2.customInstructions || ""}
+
+## Current ${sourceLanguage} Source
+
+${sourceContent}
+
+## Current ${targetLanguage} Translation
+
+${targetContent}`;
+    const sizeError = checkDocumentSize(sourceContent.length + targetContent.length, targetLanguage);
+    if (sizeError) {
+      throw new Error(sizeError);
+    }
+    const maxTokens = maxTokensFor(this.model, "fullDocument");
+    this.log(`Resyncing full document`);
+    this.log(`Source length: ${sourceContent.length} chars`);
+    this.log(`Target length: ${targetContent.length} chars`);
+    try {
+      const response = await this.callWithRetry({
+        model: this.model,
+        max_tokens: maxTokens,
+        messages: this.cachedPromptMessages(stablePrefix, volatileSuffix)
+      }, "translateDocumentResync", "fullDocument");
+      const translatedText = this.unwrapDocument(extractResponseText(response).trim(), [sourceContent, targetContent], "translateDocumentResync");
+      if (!translatedText) {
+        return {
+          success: false,
+          error: "translateDocumentResync: response contained no text",
+          ...sent
+        };
+      }
+      if (translatedText.includes(INCOMPLETE_DOCUMENT_MARKER)) {
+        return {
+          success: false,
+          error: incompleteDocumentError(response.usage.output_tokens, maxTokens),
+          ...sent
+        };
+      }
+      this.log(`Resync complete: ${response.usage.input_tokens} input tokens, ${response.usage.output_tokens} output tokens`);
+      return {
+        success: true,
+        translatedSection: translatedText,
+        tokensUsed: response.usage.input_tokens + response.usage.output_tokens,
+        ...sent
+      };
+    } catch (error4) {
+      return {
+        success: false,
+        error: formatApiError(error4),
+        ...sent
+      };
+    }
+  }
+  /**
+   * Format glossary for inclusion in prompt
+   */
+  formatGlossary(glossary, targetLanguage) {
+    if (!glossary.terms || glossary.terms.length === 0) {
+      return "";
+    }
+    const kept = glossary.terms.filter((term) => {
+      if (hasTranslation(term, targetLanguage)) {
+        return true;
+      }
+      this.log(`Glossary term "${term.en}" has no ${targetLanguage} translation \u2014 skipped`);
+      return false;
+    });
+    if (kept.length === 0 && !this.glossaryKeysWarned.has(targetLanguage)) {
+      this.glossaryKeysWarned.add(targetLanguage);
+      core3.warning(`Glossary has ${glossary.terms.length} terms but none for "${targetLanguage}", so the request carries no glossary terms. Glossary entries are keyed by language code (e.g. "zh-cn").`);
+    }
+    const terms = kept.map((term) => {
+      const translation = term[targetLanguage];
+      const context3 = term.context ? ` (${term.context})` : "";
+      return `  - "${term.en}" \u2192 "${translation}"${context3}`;
+    }).join("\n");
+    return `GLOSSARY:
+${terms}
+${this.formatStyleExamples(glossary, targetLanguage)}`;
+  }
+  /**
+   * Format the glossary's editor-approved sentence pairs as style exemplars.
+   *
+   * Rendered inside the glossary section, so it sits in the prompt-cached
+   * stable block of every builder and reaches every write path with no extra
+   * plumbing. The set is fixed per glossary version (no per-call retrieval) —
+   * the stable block must be byte-identical across calls to stay cacheable.
+   */
+  formatStyleExamples(glossary, targetLanguage) {
+    const examples = (glossary.style_examples ?? []).filter((example) => typeof example[targetLanguage] === "string" && example[targetLanguage] !== "");
+    if (examples.length === 0) {
+      return "";
+    }
+    const pairs2 = examples.map((example) => `  EN: ${example.en}
+  ${targetLanguage.toUpperCase()}: ${example[targetLanguage]}`).join("\n\n");
+    return `
+STYLE EXAMPLES:
+Sentences from earlier lectures, exactly as the native-speaker editor approved them. Match their register, sentence rhythm, comma placement, verb forms and clause order in your own translation. They illustrate style only \u2014 never copy their content, and where an example and a numbered rule seem to differ, follow the rule.
+${pairs2}
+`;
+  }
+};
+
+// dist/parser.js
+var MissingTitleError = class extends Error {
+  constructor() {
+    super("Document must have a # title heading");
+    this.name = "MissingTitleError";
+  }
+};
+var MystParser = class _MystParser {
+  /**
+   * Parse markdown content into sections based on ## headings
+   * Each section includes all content until the next ## heading
+   * Handles arbitrary nesting depth (##, ###, ####, #####, ######)
+   */
+  async parseSections(content, filepath) {
+    const lines = content.split("\n");
+    const sections = [];
+    let frontmatter;
+    let preamble;
+    let contentStartIndex = 0;
+    if (lines[0] === "---") {
+      const endIndex = lines.slice(1).findIndex((line) => line === "---");
+      if (endIndex !== -1) {
+        frontmatter = lines.slice(0, endIndex + 2).join("\n");
+        contentStartIndex = endIndex + 2;
+      }
+    }
+    const firstSectionIndex = lines.slice(contentStartIndex).findIndex((line) => line.match(/^##\s+/));
+    if (firstSectionIndex !== -1) {
+      const preambleLines = lines.slice(contentStartIndex, contentStartIndex + firstSectionIndex);
+      const preambleText = preambleLines.join("\n").trim();
+      if (preambleText) {
+        preamble = preambleText;
+      }
+      contentStartIndex = contentStartIndex + firstSectionIndex;
+    } else {
+      const preambleLines = lines.slice(contentStartIndex);
+      const preambleText = preambleLines.join("\n").trim();
+      if (preambleText) {
+        preamble = preambleText;
+      }
+      contentStartIndex = lines.length;
+    }
+    const sectionStack = [];
+    for (let i = contentStartIndex; i < lines.length; i++) {
+      const line = lines[i];
+      const lineNum = i + 1;
+      const headingMatch = line.match(/^(#{2,6})\s+(.+)$/);
+      if (headingMatch) {
+        const level = headingMatch[1].length;
+        const headingText = headingMatch[2];
+        const id = this.generateHeadingId(headingText);
+        const newSection = {
+          heading: line,
+          level,
+          id,
+          content: line + "\n",
+          startLine: lineNum,
+          endLine: lineNum,
+          subsections: []
+        };
+        if (level > 2 && sectionStack.length > 0) {
+          newSection.parentId = sectionStack[sectionStack.length - 1].id;
+        }
+        while (sectionStack.length > 0 && sectionStack[sectionStack.length - 1].level >= level) {
+          const completed = sectionStack.pop();
+          completed.endLine = lineNum - 1;
+          if (sectionStack.length > 0) {
+            sectionStack[sectionStack.length - 1].subsections.push(completed);
+          } else {
+            sections.push(completed);
+          }
+        }
+        sectionStack.push(newSection);
+        continue;
+      }
+      if (sectionStack.length > 0) {
+        const currentDeepest = sectionStack[sectionStack.length - 1];
+        currentDeepest.content += line + "\n";
+        currentDeepest.endLine = lineNum;
+      }
+    }
+    while (sectionStack.length > 0) {
+      const completed = sectionStack.pop();
+      if (sectionStack.length > 0) {
+        sectionStack[sectionStack.length - 1].subsections.push(completed);
+      } else {
+        sections.push(completed);
+      }
+    }
+    const trimSection = (section) => {
+      section.content = section.content.trimEnd();
+      section.subsections.forEach(trimSection);
+    };
+    sections.forEach(trimSection);
+    return {
+      sections,
+      frontmatter,
+      preamble,
+      metadata: {
+        filepath,
+        totalLines: lines.length,
+        sectionCount: sections.length
+      }
+    };
+  }
+  /**
+   * Strip MyST inline roles from heading text to extract display text.
+   * Handles single roles, multiple roles, and mixed role+text headings.
+   * e.g. "{index}`Pandas <single: Pandas>`" → "Pandas"
+   *      "{role}`Simple Text`" → "Simple Text"
+   *      "The {index}`Newton-Raphson Method <single: Newton-Raphson Method>`" → "The Newton-Raphson Method"
+   *      "{index}`Mutable <single: Mutable>` Versus {index}`Immutable <single: Immutable>` Parameters" → "Mutable Versus Immutable Parameters"
+   *      "Plain Heading" → "Plain Heading"
+   */
+  static stripMystRoles(text) {
+    let result = text;
+    result = result.replace(/\{[^}]+\}`([^`]+?)\s*<[^>]+>`/g, (_match, display) => display.trim());
+    result = result.replace(/\{[^}]+\}`([^`]+?)`/g, (_match, display) => display.trim());
+    return result.trim();
+  }
+  /**
+   * Generate heading ID/anchor from heading text
+   * Follows the same rules as MyST/Sphinx for consistency.
+   * Uses Unicode-aware matching to preserve non-Latin scripts
+   * (Chinese, Arabic, Japanese, etc.) in heading IDs.
+   *
+   * Leading and trailing hyphens are dropped, so a heading's surrounding
+   * whitespace, or whitespace left beside stripped punctuation, never
+   * changes its id: `## Foo ` and `## Foo` are one section, and so are
+   * `## Overview !` and `## Overview!` (#90, defect 6). Ids are recomputed
+   * on every run and never compared across runs, so nothing needs migrating.
+   */
+  generateHeadingId(text) {
+    return text.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, "").replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
+  }
+  /**
+   * Find a section by ID (searches recursively through subsections)
+   */
+  findSectionById(sections, id) {
+    for (const section of sections) {
+      if (section.id === id) {
+        return section;
+      }
+      const found = this.findSectionById(section.subsections, id);
+      if (found) {
+        return found;
+      }
+    }
+    return void 0;
+  }
+  /**
+   * Find section by position/index
+   */
+  findSectionByPosition(sections, index) {
+    return sections[index];
+  }
+  /**
+   * Whether a document has a `# title` heading, by the rule
+   * `parseDocumentComponents` splits on.
+   */
+  async hasTitle(content, filepath) {
+    try {
+      await this.parseDocumentComponents(content, filepath);
+      return true;
+    } catch (error4) {
+      if (error4 instanceof MissingTitleError)
+        return false;
+      throw error4;
+    }
+  }
+  /**
+   * Parse document into explicit components: CONFIG + TITLE + INTRO + SECTIONS
+   *
+   * This provides a more structured view of the document that ensures
+   * complete reconstruction by always including all components.
+   *
+   * @param content - The markdown content to parse
+   * @param filepath - Path to the file (for metadata)
+   * @returns DocumentComponents with all parts explicitly separated
+   */
+  async parseDocumentComponents(content, filepath) {
+    const parsed = await this.parseSections(content, filepath);
+    const lines = content.split("\n");
+    let contentStartIndex = 0;
+    const config = parsed.frontmatter || "";
+    if (config) {
+      const configLines = config.split("\n");
+      contentStartIndex = configLines.length;
+    }
+    let title = "";
+    let titleText = "";
+    const preTitleLines = [];
+    let titleEndIndex = contentStartIndex;
+    let insideFence = false;
+    while (titleEndIndex < lines.length) {
+      const line = lines[titleEndIndex];
+      if (line.match(/^(`{3,}|~{3,})/)) {
+        insideFence = !insideFence;
+        preTitleLines.push(line);
+        titleEndIndex++;
+        continue;
+      }
+      if (insideFence) {
+        preTitleLines.push(line);
+        titleEndIndex++;
+        continue;
+      }
+      const titleMatch = line.match(/^#\s+(.+)$/);
+      if (titleMatch) {
+        title = line;
+        titleText = _MystParser.stripMystRoles(titleMatch[1]);
+        titleEndIndex++;
+        break;
+      }
+      preTitleLines.push(line);
+      titleEndIndex++;
+    }
+    const preTitle = preTitleLines.join("\n").trim();
+    if (!title) {
+      throw new MissingTitleError();
+    }
+    let intro = "";
+    const introEndIndex = parsed.sections.length > 0 ? parsed.sections[0].startLine - 1 : lines.length;
+    intro = lines.slice(titleEndIndex, introEndIndex).join("\n").trim();
+    const sections = parsed.sections;
+    return {
+      config,
+      preTitle,
+      title,
+      titleText,
+      intro,
+      sections,
+      metadata: {
+        filepath,
+        totalLines: lines.length,
+        sectionCount: sections.length
+      }
+    };
+  }
+};
+
+// dist/diff-detector.js
+var core4 = __toESM(require_core(), 1);
+var DiffDetector = class {
+  parser;
+  debug;
+  constructor(debug = false) {
+    this.parser = new MystParser();
+    this.debug = debug;
+  }
+  log(message) {
+    if (this.debug) {
+      core4.info(`[DiffDetector] ${message}`);
+    }
+  }
+  /**
+   * Detect section-level changes between old and new documents
+   * Also detects preamble changes (title and intro before first ## section)
+   */
+  async detectSectionChanges(oldContent, newContent, filepath) {
+    this.log(`Detecting section changes in ${filepath}`);
+    const oldSections = await this.parser.parseSections(oldContent, filepath);
+    const newSections = await this.parser.parseSections(newContent, filepath);
+    this.log(`Old document: ${oldSections.sections.length} sections`);
+    this.log(`New document: ${newSections.sections.length} sections`);
+    const changes = [];
+    const processedOldSections = /* @__PURE__ */ new Set();
+    if (oldSections.preamble !== newSections.preamble) {
+      const oldPreamble = oldSections.preamble?.trim() || "";
+      const newPreamble = newSections.preamble?.trim() || "";
+      if (oldPreamble !== newPreamble) {
+        this.log(`PREAMBLE MODIFIED: Content changed`);
+        changes.push({
+          type: "modified",
+          oldSection: {
+            id: "_preamble",
+            heading: "",
+            // Preamble has no heading
+            level: 0,
+            // Special level for preamble
+            content: oldPreamble,
+            startLine: 1,
+            endLine: 1,
+            subsections: []
+          },
+          newSection: {
+            id: "_preamble",
+            heading: "",
+            level: 0,
+            content: newPreamble,
+            startLine: 1,
+            endLine: 1,
+            subsections: []
+          }
+        });
+      }
+    }
+    for (let i = 0; i < newSections.sections.length; i++) {
+      const newSection = newSections.sections[i];
+      const oldSectionByPosition = oldSections.sections[i];
+      const oldSectionById = this.parser.findSectionById(oldSections.sections, newSection.id);
+      let matchedOldSection;
+      if (oldSectionByPosition && this.sectionsMatch(oldSectionByPosition, newSection)) {
+        matchedOldSection = oldSectionByPosition;
+        this.log(`Matched section "${newSection.heading}" by position ${i}`);
+      } else if (oldSectionById) {
+        matchedOldSection = oldSectionById;
+        this.log(`Matched section "${newSection.heading}" by ID "${newSection.id}"`);
+      }
+      if (!matchedOldSection) {
+        this.log(`ADDED: Section "${newSection.heading}" at position ${i}`);
+        changes.push({
+          type: "added",
+          newSection,
+          position: {
+            index: i,
+            afterSectionId: i > 0 ? newSections.sections[i - 1].id : void 0
+          }
+        });
+      } else {
+        processedOldSections.add(matchedOldSection.id);
+        if (!this.sectionContentEqual(matchedOldSection, newSection)) {
+          this.log(`MODIFIED: Section "${newSection.heading}"`);
+          changes.push({
+            type: "modified",
+            oldSection: matchedOldSection,
+            newSection
+          });
+        } else {
+          this.log(`UNCHANGED: Section "${newSection.heading}"`);
+        }
+      }
+    }
+    for (const oldSection of oldSections.sections) {
+      if (!processedOldSections.has(oldSection.id)) {
+        this.log(`DELETED: Section "${oldSection.heading}"`);
+        changes.push({
+          type: "deleted",
+          oldSection
+        });
+      }
+    }
+    this.log(`Total section changes detected: ${changes.length}`);
+    return changes;
+  }
+  /**
+   * Check if two sections match (for position-based matching)
+   * Sections match if they have the same ID (heading)
+   *
+   * Note: We used to check structural similarity (level + subsection count),
+   * but this caused false matches when inserting new sections.
+   * Now we require ID match for position-based matching.
+   */
+  sectionsMatch(section1, section2) {
+    return section1.id === section2.id;
+  }
+  /**
+   * Check if section content has changed (including all nested subsections recursively)
+   */
+  sectionContentEqual(section1, section2) {
+    if (section1.content.trim() !== section2.content.trim()) {
+      return false;
+    }
+    if (section1.subsections.length !== section2.subsections.length) {
+      return false;
+    }
+    for (let i = 0; i < section1.subsections.length; i++) {
+      if (!this.sectionContentEqual(section1.subsections[i], section2.subsections[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+};
+
+// dist/typography.js
+var NBSP = "\xA0";
+var EXISTING_NBSP = /[\u00A0\u202F]/;
+var HIGH_PUNCTUATION = /[;:!?]/;
+var PROSE_DIRECTIVES = /* @__PURE__ */ new Set([
+  "admonition",
+  "attention",
+  "caution",
+  "danger",
+  "error",
+  "hint",
+  "important",
+  "note",
+  "seealso",
+  "tip",
+  "warning",
+  "exercise",
+  "exercise-start",
+  "exercise-end",
+  "solution",
+  "solution-start",
+  "solution-end",
+  "epigraph",
+  "margin",
+  "sidebar",
+  "topic",
+  "card",
+  "grid-item-card",
+  "proof",
+  "theorem",
+  "lemma",
+  "corollary",
+  "definition",
+  "remark",
+  "conjecture"
+]);
+var FENCE_OPEN = /^(\s{0,3})(`{3,}|~{3,}|:{3,})\s*(?:\{([\w:-]+)\})?/;
+var DIRECTIVE_OPTION = /^\s*:[a-zA-Z][\w-]*:/;
+var MATH_DELIM = /\$\$/g;
+var HTML_LITERAL_OPEN = /^\s*<(script|pre|style|textarea)(?=[\s>]|$)/i;
+var CELL_BREAK = /^\s*\+\+\+/;
+function isDelimiterRow(line) {
+  return /^[\s|:-]+$/.test(line) && line.includes("|") && line.includes("-");
+}
+function repairDelimiterRow(line) {
+  return line.replace(/[\u00A0\u202F]/g, "");
+}
+function proseContextClass(line) {
+  if (isDelimiterRow(line))
+    return "delimiter-row";
+  if (CELL_BREAK.test(line) || /^[\s|:-]+$/.test(line))
+    return "literal";
+  return "prose";
+}
+function closesFence(open, fence) {
+  if (!open || !fence)
+    return false;
+  const [, , marker, directive] = open;
+  return !directive && marker[0] === fence.marker[0] && marker.length >= fence.marker.length;
+}
+function classifyLines(lines) {
+  const classes = new Array(lines.length).fill("literal");
+  const stack = [];
+  let inFrontmatter = false;
+  let inMathBlock = false;
+  let awaitingOptions = false;
+  let htmlCloser = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (i === 0 && line.trim() === "---") {
+      inFrontmatter = true;
+      continue;
+    }
+    if (inFrontmatter) {
+      if (line.trim() === "---")
+        inFrontmatter = false;
+      continue;
+    }
+    const top = stack[stack.length - 1];
+    const open = FENCE_OPEN.exec(line);
+    if (htmlCloser) {
+      if (htmlCloser.test(line)) {
+        htmlCloser = null;
+        continue;
+      }
+      if (!closesFence(open, top))
+        continue;
+      htmlCloser = null;
+    }
+    if (top && !top.prose) {
+      if (closesFence(open, top))
+        stack.pop();
+      continue;
+    }
+    const delimiters = (line.match(MATH_DELIM) || []).length;
+    if (inMathBlock || delimiters > 0) {
+      if (delimiters % 2 === 1)
+        inMathBlock = !inMathBlock;
+      continue;
+    }
+    if (open) {
+      const directive = open[3];
+      if (closesFence(open, top)) {
+        stack.pop();
+        continue;
+      }
+      const marker = open[2];
+      const prose = Boolean(directive) && PROSE_DIRECTIVES.has(directive.toLowerCase());
+      stack.push({ marker, prose });
+      awaitingOptions = prose;
+      continue;
+    }
+    if (top && awaitingOptions) {
+      if (DIRECTIVE_OPTION.test(line))
+        continue;
+      if (line.trim() === "")
+        continue;
+      awaitingOptions = false;
+    }
+    const html = HTML_LITERAL_OPEN.exec(line);
+    if (html) {
+      const closer = new RegExp(`</${html[1]}>`, "i");
+      if (!closer.test(line))
+        htmlCloser = closer;
+      continue;
+    }
+    classes[i] = proseContextClass(line);
+  }
+  return classes;
+}
+var INLINE_PROTECTED = [
+  /\$[^$\n]+\$/g,
+  // inline math
+  /`[^`\n]+`/g,
+  // inline code — also covers MyST roles: {doc}`intro <sec:intro>`
+  /!?\[[^\]]*\]\([^)]*\)/g,
+  // links and images, including the URL
+  // A whole one-line <style>…</style> (or script/pre/textarea) span, content
+  // included — the generic tag mask below masks only the tags (#325).
+  /<(script|pre|style|textarea)\b[^>]*>.*?<\/\1>/gi,
+  /<[^>\n]+>/g,
+  // HTML tags and autolinks
+  /&(?:[a-zA-Z]+\d*|#\d+|#x[0-9a-fA-F]+);/g,
+  // HTML entities — &nbsp; ends in ;
+  /https?:\/\/\S+/g
+  // bare URLs
+];
+var PLACEHOLDER = "\0";
+function applyFrenchSpacing(text) {
+  return text.replace(/(\S)([ \t]*)([;:!?]+)(?=[\s)\]»"'.,]|$)/g, (match, before, gap, run2) => {
+    if (EXISTING_NBSP.test(before))
+      return match;
+    if (before === "\\")
+      return match;
+    if (HIGH_PUNCTUATION.test(before))
+      return match;
+    if (gap.length === 0 && /\d/.test(before) && run2 === ":")
+      return match;
+    return `${before}${NBSP}${run2}`;
+  });
+}
+var ELISION_PREFIXES = "c|d|j|l|m|n|s|t|qu|jusqu|lorsqu|puisqu|quoiqu|quelqu|presqu";
+var ELISION_BEFORE_MARKUP = new RegExp(`(?<![\\p{L}\\p{N}'\u2018\u2019])(${ELISION_PREFIXES})'(?=${PLACEHOLDER}|[\\[{*_\xAB\u201C])`, "giu");
+function applyFrenchElision(text) {
+  return text.replace(ELISION_BEFORE_MARKUP, "$1\u2019");
+}
+var DEFINITION_LABEL = /^\s{0,3}\[[^\]]*\]:/;
+var DEFINITION_CORRUPTED = /^(\s{0,3}\[[^\]]*\])[\u00A0\u202F]+:/;
+function applyToProse(line, rule) {
+  const chunks = [];
+  let masked = line.replace(DEFINITION_CORRUPTED, "$1:");
+  masked = masked.replace(DEFINITION_LABEL, (m) => {
+    chunks.push(m);
+    return `${PLACEHOLDER}${chunks.length - 1}${PLACEHOLDER}`;
+  });
+  for (const pattern of INLINE_PROTECTED) {
+    masked = masked.replace(pattern, (m) => {
+      chunks.push(m);
+      return `${PLACEHOLDER}${chunks.length - 1}${PLACEHOLDER}`;
+    });
+  }
+  if (/^\s*\([^)\n]*\)=\s*$/.test(masked))
+    return line;
+  let out = rule(masked);
+  for (let i = 0; i < INLINE_PROTECTED.length + 1; i++) {
+    const next = out.replace(new RegExp(`${PLACEHOLDER}(\\d+)${PLACEHOLDER}`, "g"), (_, idx) => chunks[Number(idx)] ?? "");
+    if (next === out)
+      break;
+    out = next;
+  }
+  return out;
+}
+var RULES = /* @__PURE__ */ new Map([
+  ["fr", (text) => applyFrenchElision(applyFrenchSpacing(text))]
+]);
+function applyTypography(content, language) {
+  const rule = RULES.get(language);
+  if (!rule)
+    return content;
+  const lines = content.split("\n");
+  const classes = classifyLines(lines);
+  return lines.map((line, i) => {
+    if (classes[i] === "prose")
+      return applyToProse(line, rule);
+    if (classes[i] === "delimiter-row")
+      return repairDelimiterRow(line);
+    return line;
+  }).join("\n");
+}
+
+// dist/file-processor.js
+var core5 = __toESM(require_core(), 1);
+
 // dist/heading-map.js
 var PATH_SEPARATOR = "::";
 function normalizeHeadingForMatch(heading) {
@@ -53857,362 +55678,6 @@ function findVerbatimViolations(source, target) {
 var import_fs = require("fs");
 var path6 = __toESM(require("path"), 1);
 
-// dist/cli/translate-state.js
-var fs5 = __toESM(require("fs"), 1);
-var path4 = __toESM(require("path"), 1);
-var import_util = require("util");
-var TRANSLATE_DIR = ".translate";
-var STATE_DIR = "state";
-var _cachedVersion;
-function getToolVersion() {
-  if (_cachedVersion !== void 0)
-    return _cachedVersion;
-  if (typeof __dirname === "string") {
-    try {
-      const pkgPath = path4.resolve(__dirname, "../../package.json");
-      _cachedVersion = JSON.parse(fs5.readFileSync(pkgPath, "utf-8")).version;
-      return _cachedVersion;
-    } catch {
-    }
-  }
-  try {
-    let dir = path4.dirname(process.argv[1]);
-    for (let i = 0; i < 5; i++) {
-      const pkgPath = path4.join(dir, "package.json");
-      if (fs5.existsSync(pkgPath)) {
-        const pkg = JSON.parse(fs5.readFileSync(pkgPath, "utf-8"));
-        if (pkg.name === "action-translation") {
-          _cachedVersion = pkg.version;
-          return _cachedVersion;
-        }
-      }
-      const parent = path4.dirname(dir);
-      if (parent === dir)
-        break;
-      dir = parent;
-    }
-  } catch {
-  }
-  try {
-    let dir = process.cwd();
-    for (let i = 0; i < 5; i++) {
-      const pkgPath = path4.join(dir, "package.json");
-      if (fs5.existsSync(pkgPath)) {
-        const pkg = JSON.parse(fs5.readFileSync(pkgPath, "utf-8"));
-        if (pkg.name === "action-translation") {
-          _cachedVersion = pkg.version;
-          return _cachedVersion;
-        }
-      }
-      const parent = path4.dirname(dir);
-      if (parent === dir)
-        break;
-      dir = parent;
-    }
-  } catch {
-  }
-  _cachedVersion = "unknown";
-  return _cachedVersion;
-}
-function isPlainMapping(value) {
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-var ENGINE_STATE_KEYS = /* @__PURE__ */ new Set([
-  "source-sha",
-  "synced-at",
-  "model",
-  "mode",
-  "section-count",
-  "tool-version"
-]);
-function mergeFileState(existing, state, shownPath) {
-  const engine = {};
-  for (const [key, value] of Object.entries(state)) {
-    if (ENGINE_STATE_KEYS.has(key))
-      engine[key] = value;
-  }
-  const content = serializeFileState(engine);
-  if (existing === void 0)
-    return { content };
-  let parsed;
-  try {
-    parsed = load(existing, { schema: CORE_SCHEMA });
-  } catch (error4) {
-    const message = error4 instanceof Error ? error4.message.split("\n")[0] : String(error4);
-    const tag = /^unknown tag !<([^>]*)>/.exec(message)?.[1];
-    const reason = tag !== void 0 ? `it uses the YAML tag ${tag.replace(/^tag:yaml\.org,2002:/, "!!")}, which state files do not support` : `it could not be read as YAML (${message})`;
-    return {
-      content,
-      overwritten: true,
-      overwrittenReason: reason,
-      warning: (tag !== void 0 ? `${shownPath} could not be read, since ${reason}, so it was overwritten` : `${shownPath} could not be read as YAML (${message}), so it was overwritten`) + ": any keys it held besides the ones sync writes are gone"
-    };
-  }
-  if (parsed === void 0 || parsed === null) {
-    return {
-      content,
-      warning: `${shownPath} held no keys (it was empty, or only comments), so it was overwritten`
-    };
-  }
-  if (!isPlainMapping(parsed)) {
-    return {
-      content,
-      overwritten: true,
-      overwrittenReason: "it is not a YAML mapping of keys to values",
-      warning: `${shownPath} was not a YAML mapping of keys to values, so it was overwritten: any keys it held besides the ones sync writes are gone`
-    };
-  }
-  const keptKeys = Object.keys(parsed).filter((key) => !ENGINE_STATE_KEYS.has(key));
-  if (keptKeys.length === 0)
-    return { content };
-  const blocks = keptKeyBlocks(existing);
-  if (blocks) {
-    const merged = content + blocks.join("");
-    if (keepsValues(merged, parsed, keptKeys, content))
-      return { content: merged };
-  }
-  const asText = keptKeysAsText(existing, keptKeys, parsed);
-  if (asText !== void 0) {
-    const merged = content + asText;
-    if (keepsValues(merged, parsed, keptKeys, content)) {
-      return {
-        content: merged,
-        warning: `${shownPath}: the keys it held besides the ones sync writes were kept, but their text could not be carried over as written, so they were written out again: each value keeps its text, but quoting, comments and layout may have changed`
-      };
-    }
-  }
-  return {
-    content: content + dump(definedCopy(keptKeys, (key) => parsed[key]), DUMP_OPTIONS),
-    warning: `${shownPath}: the keys it held besides the ones sync writes were kept, but their text could not be carried over as written, so their values were re-serialised: quoting, comments and number formatting may have changed`
-  };
-}
-var DUMP_OPTIONS = {
-  lineWidth: -1,
-  quotingType: '"',
-  schema: CORE_SCHEMA
-};
-function definedCopy(keys, valueOf) {
-  const copy = {};
-  for (const key of keys) {
-    Object.defineProperty(copy, key, {
-      value: valueOf(key),
-      enumerable: true,
-      writable: true,
-      configurable: true
-    });
-  }
-  return copy;
-}
-var PlainScalar = class {
-  text;
-  constructor(text) {
-    this.text = text;
-  }
-  // So that js-yaml, which names a mapping key by its string, names it by the text.
-  get [Symbol.toStringTag]() {
-    return "PlainScalar";
-  }
-  toString() {
-    return this.text;
-  }
-};
-var TEXT_KEEPING_SCHEMA = FAILSAFE_SCHEMA.extend({
-  // The four implicit types of CORE_SCHEMA (the typings do not list the field).
-  implicit: CORE_SCHEMA.implicit.map((type2) => new Type(type2.tag, {
-    kind: "scalar",
-    resolve: type2.resolve,
-    construct: (data) => new PlainScalar(String(data)),
-    instanceOf: PlainScalar,
-    represent: (value) => value.text
-  }))
-});
-function keptKeysAsText(existing, keptKeys, parsed) {
-  let loaded;
-  try {
-    loaded = load(existing, { schema: TEXT_KEEPING_SCHEMA });
-  } catch {
-    return void 0;
-  }
-  if (!isPlainMapping(loaded))
-    return void 0;
-  const mapping = loaded;
-  const hasOwn2 = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-  const coreKey = (key, core10) => {
-    if (hasOwn2(core10, key))
-      return key;
-    let value;
-    try {
-      value = load(key, { schema: CORE_SCHEMA });
-    } catch {
-      return void 0;
-    }
-    if (value !== null && typeof value !== "boolean" && typeof value !== "number") {
-      return void 0;
-    }
-    return hasOwn2(core10, String(value)) ? String(value) : void 0;
-  };
-  let marker = "plain-key-";
-  while (existing.includes(marker))
-    marker += "x";
-  const keyTexts = [];
-  let failed = false;
-  const pairedMapping = (value, core10, keys2) => {
-    const out = /* @__PURE__ */ new Map();
-    const used = /* @__PURE__ */ new Set();
-    for (const key of keys2) {
-      const name = coreKey(key, core10);
-      if (name === void 0 || used.has(name)) {
-        failed = true;
-        continue;
-      }
-      used.add(name);
-      let written = key;
-      if (name !== key) {
-        keyTexts.push(key);
-        written = `${marker}${keyTexts.length - 1}${marker}`;
-      }
-      out.set(written, paired(value[key], core10[name]));
-    }
-    return definedCopy([...out.keys()], (key) => out.get(key));
-  };
-  const open = /* @__PURE__ */ new Set();
-  const paired = (value, core10) => {
-    if (value === null)
-      return new PlainScalar("null");
-    if (typeof value === "object") {
-      if (open.has(value)) {
-        failed = true;
-        return value;
-      }
-      open.add(value);
-      try {
-        if (Array.isArray(value)) {
-          if (!Array.isArray(core10) || core10.length !== value.length) {
-            failed = true;
-            return value;
-          }
-          return value.map((item, index) => paired(item, core10[index]));
-        }
-        if (isPlainMapping(value)) {
-          if (!isPlainMapping(core10)) {
-            failed = true;
-            return value;
-          }
-          return pairedMapping(value, core10, Object.keys(value));
-        }
-      } finally {
-        open.delete(value);
-      }
-    }
-    return value;
-  };
-  const keys = Object.keys(mapping).filter((key) => {
-    const name = coreKey(key, parsed);
-    return name === void 0 || !ENGINE_STATE_KEYS.has(name);
-  });
-  let kept;
-  try {
-    kept = pairedMapping(mapping, parsed, keys);
-  } catch {
-    return void 0;
-  }
-  if (failed || Object.keys(kept).length !== keptKeys.length)
-    return void 0;
-  let dumped;
-  try {
-    dumped = dump(kept, { ...DUMP_OPTIONS, schema: TEXT_KEEPING_SCHEMA });
-  } catch {
-    return void 0;
-  }
-  return keyTexts.reduce((text, keyText, index) => text.split(`${marker}${index}${marker}`).join(keyText), dumped);
-}
-function keptKeyBlocks(text) {
-  if (text.startsWith("\uFEFF") || text.includes("	"))
-    return void 0;
-  const lines = text.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
-  if (lines.length > 0 && lines[lines.length - 1] === "")
-    lines.pop();
-  const isBlankOrComment = (line) => line.trim() === "" || line.trimStart().startsWith("#");
-  const opener = lines.findIndex((line) => !isBlankOrComment(line));
-  if (opener !== -1 && /^---\s*(#.*)?$/.test(lines[opener]))
-    lines.splice(opener, 1);
-  const keyLines = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (/^(---|\.\.\.)(\s|$)/.test(line) || line.startsWith("%"))
-      return void 0;
-    if (line === "" || /^\s/.test(line) || line.startsWith("#"))
-      continue;
-    if (/^-(\s|$)/.test(line))
-      continue;
-    if (/^[{[?]/.test(line))
-      return void 0;
-    keyLines.push(i);
-  }
-  if (keyLines.length === 0)
-    return void 0;
-  const starts = keyLines.map((keyLine, index) => {
-    if (index === 0)
-      return 0;
-    let start = keyLine;
-    while (start > keyLines[index - 1] + 1 && isBlankOrComment(lines[start - 1]))
-      start--;
-    return start;
-  });
-  const blocks = [];
-  let before = /* @__PURE__ */ new Set();
-  for (let index = 0; index < starts.length; index++) {
-    const end = index + 1 < starts.length ? starts[index + 1] : lines.length;
-    let blockLines = lines.slice(starts[index], end);
-    if (index + 1 === starts.length) {
-      while (blockLines.length > 0 && blockLines[blockLines.length - 1].trim() === "") {
-        blockLines = blockLines.slice(0, -1);
-      }
-    }
-    let loaded;
-    try {
-      loaded = load(lines.slice(0, end).join("\n") + "\n", { schema: CORE_SCHEMA });
-    } catch {
-      return void 0;
-    }
-    if (!isPlainMapping(loaded))
-      return void 0;
-    const keys = Object.keys(loaded);
-    const added = keys.filter((key) => !before.has(key));
-    if (added.length !== 1 || keys.length !== before.size + 1)
-      return void 0;
-    before = new Set(keys);
-    if (!ENGINE_STATE_KEYS.has(added[0]))
-      blocks.push(blockLines.join("\n") + "\n");
-  }
-  return blocks;
-}
-function keepsValues(merged, original, keptKeys, engineText) {
-  let reloaded;
-  let engine;
-  try {
-    reloaded = load(merged, { schema: CORE_SCHEMA });
-    engine = load(engineText, { schema: CORE_SCHEMA });
-  } catch {
-    return false;
-  }
-  if (!isPlainMapping(reloaded) || !isPlainMapping(engine))
-    return false;
-  const engineKeys = Object.keys(engine);
-  if (Object.keys(reloaded).length !== engineKeys.length + keptKeys.length)
-    return false;
-  return engineKeys.every((key) => (0, import_util.isDeepStrictEqual)(reloaded[key], engine[key])) && keptKeys.every((key) => Object.prototype.hasOwnProperty.call(reloaded, key) && (0, import_util.isDeepStrictEqual)(reloaded[key], original[key]));
-}
-function serializeFileState(state) {
-  return dump(state, { lineWidth: -1, quotingType: '"' });
-}
-function stateFileRelativePath(filename) {
-  return `${TRANSLATE_DIR}/${STATE_DIR}/${filename}.yml`;
-}
-
 // dist/toc-captions.js
 var CAPTION_LINE_RE = /^(\s*(?:-\s+)?caption:\s*)(.*?)(\s*)$/;
 function partFiles(part) {
@@ -54348,348 +55813,6 @@ function mergeTargetCaptions(sourceYaml, targetYaml, logger) {
   logger?.warning("_toc.yml caption merge could not be applied in place \u2014 re-serialising the document");
   return dump(expected, { lineWidth: -1, noArrayIndent: true });
 }
-
-// dist/lecture-set.js
-var path5 = __toESM(require("path"), 1);
-var LectureSetError = class extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "LectureSetError";
-  }
-};
-var LectureReadError = class extends Error {
-  file;
-  cause;
-  constructor(file, cause) {
-    super(`${file} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
-    this.file = file;
-    this.cause = cause;
-    this.name = "LectureReadError";
-  }
-};
-function tocYmlEntries(doc) {
-  const out = [];
-  const visit = (entries) => {
-    if (!Array.isArray(entries))
-      return;
-    for (const entry of entries) {
-      if (typeof entry !== "object" || entry === null)
-        continue;
-      const e = entry;
-      if (typeof e.file === "string")
-        out.push({ kind: "file", value: e.file });
-      else if (typeof e.glob === "string")
-        out.push({ kind: "glob", value: e.glob });
-      else if (typeof e.url === "string")
-        out.push({ kind: "url", value: e.url });
-      visit(e.chapters);
-      visit(e.sections);
-    }
-  };
-  if (!doc || typeof doc !== "object")
-    return out;
-  const root = doc;
-  if (typeof root.root === "string")
-    out.push({ kind: "file", value: root.root });
-  visit(root.chapters);
-  visit(root.sections);
-  if (Array.isArray(root.parts)) {
-    for (const part of root.parts) {
-      if (typeof part === "object" && part !== null) {
-        visit(part.chapters);
-      }
-    }
-  }
-  return out;
-}
-function collectTocFiles(doc) {
-  const rootFile = doc && typeof doc === "object" ? doc.root : void 0;
-  const entries = tocYmlEntries(doc);
-  const rest = typeof rootFile === "string" ? entries.slice(1) : entries;
-  return rest.filter((e) => e.kind === "file").map((e) => e.value);
-}
-var TOC_YML_FORMATS = ["jb-book", "jb-article"];
-var TOC_YML = {
-  file: "_toc.yml",
-  built: true,
-  entries(text) {
-    let doc;
-    try {
-      doc = load(text);
-    } catch (e) {
-      throw new LectureSetError(`_toc.yml is not valid YAML: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
-      throw new LectureSetError("_toc.yml is empty or not a YAML mapping");
-    }
-    const { format, root } = doc;
-    if (format !== void 0 && !TOC_YML_FORMATS.includes(String(format))) {
-      throw new LectureSetError(`_toc.yml has format '${String(format)}'; the lecture set reads ${TOC_YML_FORMATS.join(" and ")}`);
-    }
-    if (typeof root !== "string") {
-      throw new LectureSetError("_toc.yml has no root: jb-book and jb-article both name one");
-    }
-    return tocYmlEntries(doc);
-  }
-};
-var MYST_YML = {
-  file: "myst.yml",
-  built: false,
-  entries() {
-    throw new LectureSetError("myst.yml's ToC is not supported yet: the lecture set reads _toc.yml only, until the first edition moves to mystmd (#449)");
-  }
-};
-var TOC_FRONT_ENDS = [TOC_YML, MYST_YML];
-function findTocFrontEnd(files) {
-  const present = new Set(files);
-  const found = TOC_FRONT_ENDS.find((f) => present.has(f.file));
-  if (!found) {
-    throw new LectureSetError(`the docs folder has no ${TOC_FRONT_ENDS.map((f) => f.file).join(" or ")}, so it has no lecture set`);
-  }
-  return found;
-}
-function normalizeDocsPath(file) {
-  const n = path5.posix.normalize(file.replace(/\\/g, "/"));
-  if (n === ".." || n.startsWith("../") || n.startsWith("/"))
-    return void 0;
-  return n === "." ? "" : n;
-}
-function globPattern(glob2) {
-  const escape2 = (c) => c.replace(/[.+^${}()|[\]\\/-]/g, "\\$&");
-  let re = "";
-  for (let i = 0; i < glob2.length; i++) {
-    const c = glob2[i];
-    const close = c === "[" ? glob2.indexOf("]", i + 2) : -1;
-    if (c === "*" && glob2[i + 1] === "*") {
-      re += ".*";
-      i++;
-    } else if (c === "*")
-      re += "[^/]*";
-    else if (c === "?")
-      re += "[^/]";
-    else if (close > 0) {
-      const body = glob2.slice(i + 1, close);
-      const cls = (b) => b.replace(/[\\^]/g, "\\$&");
-      re += body.startsWith("!") ? `[^${cls(body.slice(1))}]` : `[${cls(body)}]`;
-      i = close;
-    } else
-      re += escape2(c);
-  }
-  return new RegExp(`^${re}$`);
-}
-var SOURCE_SUFFIXES = [".md", ".ipynb", ".rst", ".Rmd", ".myst"];
-function resolveTocFile(entry, files) {
-  const value = normalizeDocsPath(entry);
-  if (value === void 0 || value === "")
-    return { kind: "missing", entry };
-  const suffix = SOURCE_SUFFIXES.find((s) => value.endsWith(s) && value.length > s.length);
-  const stem = suffix ? value.slice(0, -suffix.length) : value;
-  if (files.has(`${stem}.md`))
-    return { kind: "markdown", file: `${stem}.md` };
-  for (const s of SOURCE_SUFFIXES) {
-    if (files.has(`${stem}${s}`))
-      return { kind: "other", file: `${stem}${s}` };
-  }
-  return { kind: "missing", entry };
-}
-function expandTocGlob(glob2, files) {
-  const value = normalizeDocsPath(glob2);
-  if (value === void 0)
-    return [];
-  const re = globPattern(value);
-  return files.filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).filter((stem) => re.test(stem)).sort().map((stem) => `${stem}.md`);
-}
-var FENCE_RE = /^\s*(`{3,}|~{3,}|:{3,})(.*)$/;
-var DIRECTIVE_RE = /^\{([A-Za-z0-9_+:.-]+)\}\s*(.*)$/;
-var VERBATIM_DIRECTIVES = /* @__PURE__ */ new Set([
-  "code",
-  "code-block",
-  "code-cell",
-  "sourcecode",
-  "literalinclude",
-  "include",
-  "math",
-  "raw",
-  "eval-rst",
-  "mermaid",
-  "graphviz"
-]);
-function includeArguments(text) {
-  const out = [];
-  const open = [];
-  for (const line of text.split(/\r?\n/)) {
-    const m = FENCE_RE.exec(line);
-    const top = open[open.length - 1];
-    const closes = m !== null && top !== void 0 && m[1][0] === top.char && m[1].length >= top.length && m[2].trim() === "";
-    if (top?.verbatim) {
-      if (closes)
-        open.pop();
-      continue;
-    }
-    if (!m)
-      continue;
-    if (closes) {
-      open.pop();
-      continue;
-    }
-    const directive = DIRECTIVE_RE.exec(m[2].trim());
-    if (directive) {
-      if (directive[1] === "include" && directive[2] !== "")
-        out.push(directive[2]);
-      open.push({
-        char: m[1][0],
-        length: m[1].length,
-        verbatim: VERBATIM_DIRECTIVES.has(directive[1])
-      });
-    } else if (m[1][0] !== ":") {
-      open.push({ char: m[1][0], length: m[1].length, verbatim: true });
-    }
-  }
-  return out;
-}
-function includesOf(text, fromFile) {
-  const out = [];
-  const dir = path5.posix.dirname(fromFile);
-  for (const raw of includeArguments(text)) {
-    const arg = raw.replace(/^(["'])(.*)\1$/, "$2");
-    const joined = arg.startsWith("/") ? arg.slice(1) : path5.posix.join(dir, arg);
-    const target = normalizeDocsPath(joined);
-    if (target === void 0 || !target.endsWith(".md"))
-      continue;
-    if (!out.includes(target))
-      out.push(target);
-  }
-  return out;
-}
-var SKIPPED_FOLDERS = /* @__PURE__ */ new Set(["_build", "node_modules"]);
-function isBookFile(file) {
-  const folders = file.split("/").slice(0, -1);
-  return !folders.some((f) => f.startsWith(".") || SKIPPED_FOLDERS.has(f));
-}
-var DEFAULT_CONCURRENCY = 8;
-var LectureSetReader = class {
-  source;
-  files;
-  fileSet;
-  cache = /* @__PURE__ */ new Map();
-  concurrency;
-  tocPromise;
-  constructor(source, options = {}) {
-    this.source = source;
-    this.files = source.files.filter(isBookFile);
-    this.fileSet = new Set(this.files);
-    this.concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY);
-  }
-  /**
-   * Walk the documents, then the files they include, in order, reading a
-   * batch at a time. `visit` sees each file's includes in queue order and
-   * returns true to stop the walk.
-   */
-  async walk(documents, visit) {
-    const seen = new Set(documents);
-    const queue = [...documents];
-    for (let i = 0; i < queue.length; ) {
-      const batch = queue.slice(i, i + this.concurrency);
-      const texts = await Promise.all(batch.map((f) => this.read(f)));
-      for (let j = 0; j < batch.length; j++) {
-        const includes = includesOf(texts[j], batch[j]);
-        if (visit(batch[j], includes))
-          return;
-        for (const target of includes) {
-          if (this.fileSet.has(target) && !seen.has(target)) {
-            seen.add(target);
-            queue.push(target);
-          }
-        }
-      }
-      i += batch.length;
-    }
-  }
-  read(file) {
-    let p = this.cache.get(file);
-    if (!p) {
-      p = this.source.read(file).catch((e) => {
-        throw new LectureReadError(file, e);
-      });
-      this.cache.set(file, p);
-    }
-    return p;
-  }
-  /** The ToC's documents. Throws a `LectureSetError` when the folder has no usable ToC. */
-  toc() {
-    this.tocPromise ??= this.readToc();
-    return this.tocPromise;
-  }
-  async readToc() {
-    const frontEnd = findTocFrontEnd(this.files);
-    const entries = frontEnd.built ? frontEnd.entries(await this.read(frontEnd.file)) : frontEnd.entries("");
-    const documents = [];
-    const otherDocuments = [];
-    const missingEntries = [];
-    const add = (file) => {
-      if (!documents.includes(file))
-        documents.push(file);
-    };
-    for (const entry of entries) {
-      if (entry.kind === "url")
-        continue;
-      if (entry.kind === "glob") {
-        expandTocGlob(entry.value, this.files).forEach(add);
-        continue;
-      }
-      const resolved = resolveTocFile(entry.value, this.fileSet);
-      if (resolved.kind === "markdown")
-        add(resolved.file);
-      else if (resolved.kind === "other")
-        otherDocuments.push(resolved.file);
-      else if (!missingEntries.includes(resolved.entry))
-        missingEntries.push(resolved.entry);
-    }
-    return { toc: frontEnd.file, documents, otherDocuments, missingEntries };
-  }
-  /**
-   * The whole set: the documents, then every `.md` they include, followed
-   * through further includes. Reads every document and fragment once.
-   */
-  async lectureSet() {
-    const toc = await this.toc();
-    const fragments = [];
-    const missingIncludes = [];
-    const inSet = new Set(toc.documents);
-    await this.walk(toc.documents, (from, includes) => {
-      for (const target of includes) {
-        if (!this.fileSet.has(target)) {
-          missingIncludes.push({ from, target });
-        } else if (!inSet.has(target)) {
-          inSet.add(target);
-          fragments.push(target);
-        }
-      }
-      return false;
-    });
-    return { ...toc, fragments, missingIncludes, has: (file) => inSet.has(file) };
-  }
-  /**
-   * Where one file stands, reading no more than it must: a ToC document is
-   * known from the ToC alone, and the include scan stops at the first file
-   * that includes this one (after the batch it is in). For sync, where every
-   * read is an API call. A ToC entry backed by a notebook is 'outside': it is
-   * a document, but not a lecture.
-   */
-  async membership(file) {
-    const toc = await this.toc();
-    if (toc.documents.includes(file))
-      return "document";
-    if (!this.fileSet.has(file))
-      return "outside";
-    let found = false;
-    await this.walk(toc.documents, (_from, includes) => {
-      found = includes.includes(file);
-      return found;
-    });
-    return found ? "fragment" : "outside";
-  }
-};
 
 // dist/sync-orchestrator.js
 async function loadGlossary(targetLanguage, builtInGlossaryDir, customGlossaryPath, logger) {
@@ -55343,1114 +56466,6 @@ var SyncOrchestrator = class {
   }
 };
 
-// dist/branch-naming.js
-var SYNC_BRANCH_PREFIX = "translation-sync-";
-var RESYNC_BRANCH_PREFIX = "resync/";
-var TRANSLATION_BRANCH_PREFIXES = [SYNC_BRANCH_PREFIX, RESYNC_BRANCH_PREFIX];
-function isTranslationBranch(ref) {
-  return TRANSLATION_BRANCH_PREFIXES.some((prefix) => ref.startsWith(prefix) && ref.length > prefix.length);
-}
-function isOwnTranslationPull(pull, repoFullName, baseBranch) {
-  const ref = pull.head?.ref;
-  const headRepo = pull.head?.repo?.full_name;
-  if (typeof ref !== "string" || !isTranslationBranch(ref))
-    return false;
-  if (typeof headRepo !== "string" || headRepo === "")
-    return false;
-  if (headRepo.toLowerCase() !== repoFullName.toLowerCase())
-    return false;
-  return baseBranch === void 0 || pull.base?.ref === baseBranch;
-}
-function isResyncBranch(ref) {
-  return ref.startsWith(RESYNC_BRANCH_PREFIX) && ref.length > RESYNC_BRANCH_PREFIX.length;
-}
-
-// dist/sync-scope.js
-function docsRelativePath(filename, docsFolder) {
-  if (!docsFolder)
-    return filename;
-  const prefix = docsFolder.endsWith("/") ? docsFolder : `${docsFolder}/`;
-  return filename.startsWith(prefix) ? filename.slice(prefix.length) : filename;
-}
-function stateFileFor(filename, docsFolder) {
-  return stateFileRelativePath(docsRelativePath(filename, docsFolder));
-}
-function statusOf(error4) {
-  return error4?.status;
-}
-function messageOf(error4) {
-  return error4 instanceof Error ? error4.message : String(error4);
-}
-async function targetHasFile(client, target, path9) {
-  try {
-    await client.rest.repos.getContent({ owner: target.owner, repo: target.repo, path: path9 });
-    return true;
-  } catch (error4) {
-    const status = statusOf(error4);
-    if (status === 404)
-      return false;
-    throw new Error(`could not read ${path9} from ${target.owner}/${target.repo} (status ${status ?? "unknown"}): ${messageOf(error4)}`);
-  }
-}
-async function scopeChangedLectures(client, classified, target, docsFolder, logger) {
-  const inScope = [];
-  const skipped = [];
-  const errors = [];
-  const edition = `${target.owner}/${target.repo}`;
-  if (classified.changedMarkdownFiles.length + classified.renamedMarkdownFiles.length > 0) {
-    try {
-      await client.rest.repos.get({ owner: target.owner, repo: target.repo });
-    } catch (error4) {
-      const message = `Fetch failed (scope): could not read the edition ${edition} (status ${statusOf(error4) ?? "unknown"}), so nothing was synced: ${messageOf(error4)}`;
-      logger.error(message);
-      return {
-        classified: {
-          changedMarkdownFiles: [],
-          renamedMarkdownFiles: [],
-          changedTocFiles: [],
-          removedMarkdownFiles: [],
-          removedTocFiles: []
-        },
-        inScope,
-        skipped,
-        errors: [message]
-      };
-    }
-  }
-  const keep = async (path9, previousPath) => {
-    const decidingPath = previousPath ?? path9;
-    const statePath = stateFileFor(decidingPath, docsFolder);
-    const skip = (reason) => previousPath ? { path: path9, previousPath, statePath, reason } : { path: path9, statePath, reason };
-    try {
-      if (!await targetHasFile(client, target, statePath)) {
-        skipped.push(skip("not-in-edition"));
-        logger.info(`${path9}: not synced \u2014 ${edition} has no ${statePath}`);
-        return false;
-      }
-      if (!await targetHasFile(client, target, decidingPath)) {
-        skipped.push(skip("lecture-missing"));
-        logger.warning(`${path9}: not synced \u2014 ${edition} has ${statePath} but not ${decidingPath}, so the lecture is not translated from scratch. Restore the lecture or remove its state file.`);
-        return false;
-      }
-    } catch (error4) {
-      const message = `Fetch failed (scope): ${path9}: ${messageOf(error4)}`;
-      errors.push(message);
-      logger.error(message);
-      return false;
-    }
-    inScope.push(path9);
-    return true;
-  };
-  const changedMarkdownFiles = [];
-  for (const file of classified.changedMarkdownFiles) {
-    if (await keep(file.filename))
-      changedMarkdownFiles.push(file);
-  }
-  const renamedMarkdownFiles = [];
-  for (const file of classified.renamedMarkdownFiles) {
-    if (await keep(file.filename, file.previous_filename || void 0)) {
-      renamedMarkdownFiles.push(file);
-    }
-  }
-  return {
-    classified: { ...classified, changedMarkdownFiles, renamedMarkdownFiles },
-    inScope,
-    skipped,
-    errors
-  };
-}
-async function applySyncScope(scope, client, classified, target, docsFolder, logger) {
-  if (scope !== "existing")
-    return void 0;
-  const scoped = await scopeChangedLectures(client, classified, target, docsFolder, logger);
-  logger.info(`sync-scope: existing \u2014 ${scoped.inScope.length} changed lecture(s) in scope, ${scoped.skipped.length} not synced` + (scoped.errors.length > 0 ? `, ${scoped.errors.length} scope error(s)` : ""));
-  return scoped;
-}
-function nothingToSync(classified) {
-  return classified.changedMarkdownFiles.length === 0 && classified.renamedMarkdownFiles.length === 0 && classified.changedTocFiles.length === 0 && classified.removedMarkdownFiles.length === 0 && classified.removedTocFiles.length === 0;
-}
-function refuseUnreadLectures(files) {
-  const kept = [];
-  const errors = [];
-  for (const file of files) {
-    if ((file.type === "markdown" || file.type === "renamed") && file.isNewFile) {
-      const read = file.previousFilename ?? file.filename;
-      errors.push(`Fetch failed (${file.type}): ${file.filename}: the edition has ${read} (sync-scope: existing), but its content could not be read, so it was not translated from scratch`);
-    } else {
-      kept.push(file);
-    }
-  }
-  return { files: kept, errors };
-}
-var NOT_SYNCED_HEADING = "### Lectures Not Synced";
-var LECTURE_MISSING_HEADING = "### \u26A0\uFE0F State File Without a Lecture";
-function lectureLabel(skip) {
-  return skip.previousPath ? `\`${skip.path}\` (renamed from \`${skip.previousPath}\`)` : `\`${skip.path}\``;
-}
-function formatScopeNotice(skipped) {
-  const notInEdition = skipped.filter((s) => s.reason === "not-in-edition");
-  const lectureMissing = skipped.filter((s) => s.reason === "lecture-missing");
-  let notice2 = "";
-  if (notInEdition.length > 0) {
-    notice2 += `
-
-${NOT_SYNCED_HEADING}
-
-The source PR also changed these lectures. This edition does not have them yet (no state file under \`.translate/state/\`), so \`sync-scope: existing\` leaves them out of this PR.
-
-` + notInEdition.map((s) => `- ${lectureLabel(s)}`).join("\n");
-  }
-  if (lectureMissing.length > 0) {
-    notice2 += `
-
-${LECTURE_MISSING_HEADING}
-
-This edition has a state file for each of these lectures but not the lecture itself, so this PR does not translate them from scratch. Restore each lecture, or remove its state file.
-
-` + lectureMissing.map((s) => `- ${lectureLabel(s)}: \`${s.statePath}\``).join("\n");
-  }
-  return notice2;
-}
-function buildScopeSummary(input) {
-  const { scoped } = input;
-  const existing = (input.syncScope ?? (scoped ? "existing" : "all")) === "existing";
-  const left = scoped?.classified ?? input.remaining;
-  const sourcePr = `[${input.sourceRepo}#${input.prNumber}](https://github.com/${input.sourceRepo}/pull/${input.prNumber})`;
-  let outcome;
-  if (input.prUrl) {
-    outcome = `**Translation PR:** ${input.prUrl}` + (input.errorCount > 0 ? ` The run also failed with ${input.errorCount} error(s); see the log.` : "");
-  } else if (input.errorCount > 0) {
-    outcome = `**No translation PR.** The run failed with ${input.errorCount} error(s); see the log.`;
-  } else if (left && nothingToSync(left)) {
-    outcome = scoped ? "**No translation PR.** Nothing this source PR changed is in scope." : "**No translation PR.** Nothing this source PR changed is in the lecture set.";
-  } else {
-    outcome = "**No translation PR.** The run produced no changes.";
-  }
-  const lines = [
-    `## Translation sync (${input.targetLanguage})` + (existing ? ": `sync-scope: existing`" : ""),
-    "",
-    `Source PR ${sourcePr} \u2192 edition \`${input.targetRepo}\``,
-    "",
-    outcome
-  ];
-  if (scoped)
-    lines.push(...scopeSections(scoped));
-  if (input.lectureSet)
-    lines.push("", input.lectureSet);
-  return lines.join("\n") + "\n";
-}
-function scopeSections(scoped) {
-  const notInEdition = scoped.skipped.filter((s) => s.reason === "not-in-edition");
-  const lectureMissing = scoped.skipped.filter((s) => s.reason === "lecture-missing");
-  const lines = [
-    "",
-    "A changed lecture syncs only when this edition has its state file under `.translate/state/`. Removals and `_toc.yml` are not scoped.",
-    "",
-    `### In scope (${scoped.inScope.length})`,
-    "",
-    ...scoped.inScope.length > 0 ? scoped.inScope.map((p) => `- \`${p}\``) : ["None."]
-  ];
-  if (notInEdition.length > 0) {
-    lines.push("", `### Not synced: not in this edition yet (${notInEdition.length})`, "", ...notInEdition.map((s) => `- ${lectureLabel(s)}`));
-  }
-  if (lectureMissing.length > 0) {
-    lines.push("", `### \u26A0\uFE0F Not synced: state file without a lecture (${lectureMissing.length})`, "", "Restore each lecture, or remove its state file.", "", ...lectureMissing.map((s) => `- ${lectureLabel(s)}: \`${s.statePath}\``));
-  }
-  if (scoped.errors.length > 0) {
-    lines.push("", `### \u274C Scope unknown (${scoped.errors.length})`, "", "These reads failed, so the lectures they cover were neither synced nor skipped, and the run failed.", "", ...scoped.errors.map((e) => `- ${e}`));
-  }
-  return lines;
-}
-async function writeJobSummary(summary2, markdown, logger) {
-  try {
-    await summary2.addRaw(markdown, true).write();
-  } catch (error4) {
-    logger.warning(`Could not write the job summary: ${error4 instanceof Error ? error4.message : String(error4)}`);
-  }
-}
-
-// dist/git-commit.js
-var DEFAULT_RETRY = {
-  attempts: 3,
-  delayMs: (attempt) => 2e3 * 4 ** (attempt - 1),
-  // 2 s, then 8 s
-  sleep: (ms) => new Promise((resolve4) => setTimeout(resolve4, ms))
-};
-var RETRY_AFTER_CAP_S = 60;
-function statusOf2(error4) {
-  const status = error4?.status;
-  return typeof status === "number" ? status : void 0;
-}
-function messageOf2(error4) {
-  return error4 instanceof Error ? error4.message : String(error4);
-}
-function isRetryableGitHubError(error4) {
-  const status = statusOf2(error4);
-  if (status === void 0)
-    return false;
-  if (status >= 500 || status === 429)
-    return true;
-  return status === 403 && /secondary rate limit/i.test(messageOf2(error4));
-}
-function retryAfterMs(error4) {
-  const headers = error4?.response?.headers;
-  const seconds = Number(headers?.["retry-after"]);
-  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, RETRY_AFTER_CAP_S) * 1e3 : void 0;
-}
-async function withRetry(what, call, logger, policy) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await call();
-    } catch (error4) {
-      if (attempt >= policy.attempts || !isRetryableGitHubError(error4))
-        throw error4;
-      const wait = retryAfterMs(error4) ?? policy.delayMs(attempt);
-      logger.warning(`${what} failed (${statusOf2(error4)}: ${messageOf2(error4)}); attempt ${attempt + 1} of ${policy.attempts} in ${Math.round(wait / 1e3)} s`);
-      await policy.sleep(wait);
-    }
-  }
-}
-var short = (sha) => sha.slice(0, 7);
-async function existsAt(octokit, params, logger, policy) {
-  try {
-    await withRetry(`reading ${params.path} at ${short(params.ref)}`, () => octokit.rest.repos.getContent(params), logger, policy);
-    return true;
-  } catch (error4) {
-    if (statusOf2(error4) === 404)
-      return false;
-    throw error4;
-  }
-}
-async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
-  const { owner, repo, baseSha } = params;
-  const written = new Set(params.files.map((file) => file.path));
-  const deletions = [];
-  for (const path9 of new Set(params.deletions)) {
-    if (written.has(path9))
-      continue;
-    if (await existsAt(octokit, { owner, repo, path: path9, ref: baseSha }, logger, policy)) {
-      deletions.push(path9);
-    } else {
-      logger.info(`${path9}: not in ${short(baseSha)}, so there is nothing to delete`);
-    }
-  }
-  const tree = [
-    ...params.files.map((file) => ({
-      path: file.path,
-      mode: "100644",
-      type: "blob",
-      content: file.content
-    })),
-    ...deletions.map((path9) => ({ path: path9, mode: "100644", type: "blob", sha: null }))
-  ];
-  if (tree.length === 0)
-    return { unchanged: true };
-  const base = await withRetry(`reading commit ${short(baseSha)}`, () => octokit.rest.git.getCommit({ owner, repo, commit_sha: baseSha }), logger, policy);
-  const created = await withRetry("creating the tree", () => octokit.rest.git.createTree({ owner, repo, base_tree: base.data.tree.sha, tree }), logger, policy);
-  if (created.data.sha === base.data.tree.sha)
-    return { unchanged: true };
-  const commit = await withRetry("creating the commit", () => octokit.rest.git.createCommit({
-    owner,
-    repo,
-    message: params.message,
-    tree: created.data.sha,
-    parents: [baseSha]
-  }), logger, policy);
-  return { unchanged: false, sha: commit.data.sha, treeSha: created.data.sha };
-}
-function rebaseCommitMessage(params) {
-  const lines = [
-    `Rebase translations onto ${params.baseBranch} (${short(params.baseSha)}) after #${params.mergedPrNumber}`,
-    "",
-    ...params.files.map((file) => file.path),
-    ...params.deletions.map((path9) => `deleted: ${path9}`)
-  ];
-  return lines.join("\n");
-}
-function nothingLeftComment(params) {
-  const declared = params.declaredFiles.map((path9) => `- \`${path9}\``).join("\n");
-  return `\u{1F5C2}\uFE0F **Closed: nothing left to carry.** After #${params.mergedPrNumber} was merged, this PR's translation was rebuilt on \`${params.baseBranch}\` (\`${short(params.baseSha)}\`), and the rebuilt files are identical to what \`${params.baseBranch}\` already holds.
-
-The files this PR declares:
-
-${declared}
-
-The branch was not changed, so it still holds this PR's previous commits. The rebase automation closed the PR rather than push a branch with no commits ahead of \`${params.baseBranch}\` (#280).`;
-}
-async function writeRebasedBranch(octokit, params, logger, policy = DEFAULT_RETRY) {
-  const { owner, repo, pullNumber, branch, baseBranch, baseSha } = params;
-  let built;
-  try {
-    built = await buildCommit(octokit, {
-      owner,
-      repo,
-      baseSha,
-      files: params.files,
-      deletions: params.deletions,
-      message: rebaseCommitMessage(params)
-    }, logger, policy);
-  } catch (error4) {
-    throw new Error(`could not build the rebased commit on ${baseBranch} (${short(baseSha)}); branch left untouched: ${messageOf2(error4)}`);
-  }
-  if (built.unchanged) {
-    await octokit.rest.issues.createComment({
-      owner,
-      repo,
-      issue_number: pullNumber,
-      body: nothingLeftComment(params)
-    });
-    await octokit.rest.pulls.update({ owner, repo, pull_number: pullNumber, state: "closed" });
-    logger.info(`PR #${pullNumber}: nothing left to carry onto ${baseBranch}; closed, branch unchanged`);
-    return { outcome: "closed" };
-  }
-  try {
-    await octokit.rest.git.updateRef({
-      owner,
-      repo,
-      ref: `heads/${branch}`,
-      sha: built.sha,
-      force: true
-    });
-  } catch (error4) {
-    throw new Error(`could not move ${branch} to the rebased commit ${short(built.sha)}: ${messageOf2(error4)}`);
-  }
-  let state;
-  try {
-    const { data } = await withRetry(`reading PR #${pullNumber} back`, () => octokit.rest.pulls.get({ owner, repo, pull_number: pullNumber }), logger, policy);
-    state = data.state;
-  } catch (error4) {
-    throw new Error(`${branch} moved to the rebased commit ${short(built.sha)}, but PR #${pullNumber} could not be read back: ${messageOf2(error4)}`);
-  }
-  if (state !== "open") {
-    throw new Error(`PR #${pullNumber} is ${state} after ${branch} moved to the rebased commit ${short(built.sha)}. The branch holds the rebased translation; recreate the PR from it (#280)`);
-  }
-  return { outcome: "moved", commitSha: built.sha };
-}
-
-// dist/sync-lecture-set.js
-function statusOf3(error4) {
-  return error4?.status;
-}
-function messageOf3(error4) {
-  return (error4 instanceof Error ? error4.message : String(error4)).split("\n")[0];
-}
-function prefixOf(docsFolder) {
-  return docsFolder && !docsFolder.endsWith("/") ? `${docsFolder}/` : docsFolder;
-}
-function shortRef(ref) {
-  return ref.endsWith("^") ? `${ref.slice(0, 7)}^` : ref.slice(0, 7);
-}
-async function githubLectureSetSource(client, source, docsFolder, ref, read, logger = SILENT, retry = DEFAULT_RETRY) {
-  const prefix = prefixOf(docsFolder);
-  const where = `${source.owner}/${source.repo} at ${shortRef(ref)}`;
-  let data;
-  try {
-    ({ data } = await withRetry(`Reading the file list of ${where}`, () => client.rest.git.getTree({
-      owner: source.owner,
-      repo: source.repo,
-      tree_sha: ref,
-      recursive: "true"
-    }), logger, retry));
-  } catch (error4) {
-    throw new Error(`could not read the file list of ${source.owner}/${source.repo} at ${shortRef(ref)} (status ${statusOf3(error4) ?? "unknown"}): ${messageOf3(error4)}`);
-  }
-  if (data.truncated) {
-    throw new Error(`GitHub truncated the file list of ${source.owner}/${source.repo} at ${shortRef(ref)}, so the lecture set cannot be read whole`);
-  }
-  const files = data.tree.filter((entry) => entry.type === "blob" && typeof entry.path === "string").map((entry) => entry.path).filter((path9) => path9.startsWith(prefix)).map((path9) => path9.slice(prefix.length));
-  return {
-    files,
-    read: (file) => file === TOC_FILE ? withRetry(`Reading ${prefix}${file} from ${where}`, () => read(`${prefix}${file}`, ref), logger, retry) : read(`${prefix}${file}`, ref)
-  };
-}
-var TOC_FILE = "_toc.yml";
-var SILENT = { info: () => {
-}, warning: () => {
-} };
-async function placeOnLectureSet(client, source, read, classified, docsFolder, sha, edition, logger, retry = DEFAULT_RETRY) {
-  const prefix = prefixOf(docsFolder);
-  const tocPath = `${prefix}_toc.yml`;
-  const sourceName = `${source.owner}/${source.repo}`;
-  const unchanged = {
-    classified,
-    outside: [],
-    tocRemoved: [],
-    tocAdded: [],
-    errors: []
-  };
-  const tocChanged = classified.changedTocFiles.some((file) => file.filename === tocPath);
-  const lectures = classified.changedMarkdownFiles.length + classified.renamedMarkdownFiles.length;
-  if (lectures === 0 && !tocChanged)
-    return unchanged;
-  const readSetAt = async (ref) => {
-    const texts = /* @__PURE__ */ new Map();
-    const folder = await githubLectureSetSource(client, source, docsFolder, ref, read, logger, retry);
-    const reader = new LectureSetReader({
-      files: folder.files,
-      read: async (file) => {
-        const text = await folder.read(file);
-        texts.set(file, text);
-        return text;
-      }
-    });
-    const toc = await reader.toc();
-    return {
-      reader,
-      files: new Set(folder.files.filter(isBookFile)),
-      toc,
-      tocText: texts.get(toc.toc)
-    };
-  };
-  const failure = (error4, ref) => {
-    if (error4 instanceof LectureReadError) {
-      return `could not read ${prefix}${error4.file} from ${sourceName} at ${shortRef(ref)} (status ${statusOf3(error4.cause) ?? "unknown"}): ${messageOf3(error4.cause)}`;
-    }
-    return messageOf3(error4);
-  };
-  let after;
-  try {
-    after = await readSetAt(sha);
-  } catch (error4) {
-    const refused = `Sync refused: the source's lecture set at ${shortRef(sha)} could not be read: ${failure(error4, sha)}. Without it the run cannot tell which changed files are lectures, so nothing was synced.`;
-    logger.error(refused);
-    return { ...unchanged, errors: [refused], refused };
-  }
-  if (after.toc.missingEntries.length > 0) {
-    const one = after.toc.missingEntries.length === 1;
-    logger.info(`${tocPath} lists ${after.toc.missingEntries.map((e) => `'${e}'`).join(", ")}, with no file behind ${one ? "it" : "them"}; ${one ? "it is" : "they are"} not in the lecture set`);
-  }
-  const errors = [];
-  const recordError = (message) => {
-    errors.push(message);
-    logger.error(message);
-  };
-  const places = /* @__PURE__ */ new Map();
-  const place = async (path9) => {
-    try {
-      const membership = await after.reader.membership(docsRelativePath(path9, docsFolder));
-      return membership === "outside" ? "outside" : "in";
-    } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${failure(error4, sha)}, so whether it is in the lecture set is unknown. It was not synced.`);
-      return "error";
-    }
-  };
-  for (const file of classified.changedMarkdownFiles) {
-    places.set(file.filename, await place(file.filename));
-  }
-  for (const file of classified.renamedMarkdownFiles) {
-    places.set(file.filename, await place(file.filename));
-  }
-  const tocRemoved = [];
-  const tocAdded = [];
-  if (tocChanged) {
-    let before;
-    const parent = `${sha}^`;
-    try {
-      before = await readSetAt(parent);
-    } catch (error4) {
-      if (error4 instanceof LectureSetError) {
-        logger.info(`${tocPath} before this PR could not be read as a ToC (${messageOf3(error4)}), so the lectures this PR adds to it or takes out of it are not listed`);
-      } else {
-        recordError(`Fetch failed (lecture set): ${tocPath}: ${failure(error4, parent)}, so the lectures this PR adds to it or takes out of it are unknown.`);
-      }
-    }
-    if (before) {
-      const changed = /* @__PURE__ */ new Set([
-        ...classified.changedMarkdownFiles.map((f) => f.filename),
-        ...classified.renamedMarkdownFiles.map((f) => f.filename)
-      ]);
-      const stillOutside = async (set2, ref, doc) => {
-        try {
-          return await set2.reader.membership(doc) === "outside";
-        } catch (error4) {
-          recordError(`Fetch failed (lecture set): ${prefix}${doc}: ${failure(error4, ref)}, so whether this PR's change to ${tocPath} leaves it in the lecture set is unknown.`);
-          return false;
-        }
-      };
-      for (const doc of before.toc.documents) {
-        if (after.toc.documents.includes(doc) || !after.files.has(doc))
-          continue;
-        const path9 = `${prefix}${doc}`;
-        const known = places.get(path9);
-        if (known === "outside" || known === void 0 && await stillOutside(after, sha, doc)) {
-          tocRemoved.push(path9);
-        }
-      }
-      for (const doc of after.toc.documents) {
-        const path9 = `${prefix}${doc}`;
-        if (before.toc.documents.includes(doc) || changed.has(path9))
-          continue;
-        if (await stillOutside(before, parent, doc))
-          tocAdded.push(path9);
-      }
-    }
-  }
-  const outside = [];
-  const changedMarkdownFiles = classified.changedMarkdownFiles.filter((file) => {
-    const where = places.get(file.filename);
-    if (where === "outside" && !tocRemoved.includes(file.filename)) {
-      outside.push({ path: file.filename });
-      logger.info(`${file.filename}: not synced \u2014 outside the lecture set (${tocPath} does not list it, and no lecture includes it)`);
-    }
-    return where === "in";
-  });
-  const renamedMarkdownFiles = classified.renamedMarkdownFiles.filter((file) => {
-    const where = places.get(file.filename);
-    if (where === "outside") {
-      const previousPath = file.previous_filename;
-      outside.push({ path: file.filename, previousPath });
-      logger.warning(`${previousPath} was renamed to ${file.filename}, which is outside the lecture set: ${edition} keeps its translation of ${previousPath}, which sync no longer updates`);
-    }
-    return where === "in";
-  });
-  for (const path9 of tocRemoved) {
-    logger.info(`${path9}: taken out of ${tocPath} and kept in the docs folder \u2014 ${edition} keeps its translation, which sync no longer updates`);
-  }
-  return {
-    classified: { ...classified, changedMarkdownFiles, renamedMarkdownFiles },
-    outside,
-    tocRemoved,
-    tocAdded,
-    errors,
-    sourceFiles: after.files,
-    ...after.tocText !== void 0 ? { toc: { path: tocPath, content: after.tocText } } : {}
-  };
-}
-async function findLectureSetGaps(client, target, docsFolder, input, logger) {
-  const prefix = prefixOf(docsFolder);
-  const tocAdded = [];
-  const missingIncludes = [];
-  const errors = [];
-  const recordError = (message) => {
-    errors.push(message);
-    logger.error(message);
-  };
-  for (const path9 of input.tocAdded) {
-    try {
-      tocAdded.push({
-        path: path9,
-        inEdition: await targetHasFile(client, target, stateFileFor(path9, docsFolder))
-      });
-    } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${messageOf3(error4)}, so the catch-up for this lecture, which this PR adds to the ToC without delivering it, is unknown.`);
-    }
-  }
-  const delivered = new Set(input.delivered.map((lecture) => lecture.path));
-  const includedBy = /* @__PURE__ */ new Map();
-  for (const lecture of input.delivered) {
-    for (const file of includesOf(lecture.content, docsRelativePath(lecture.path, docsFolder))) {
-      const path9 = `${prefix}${file}`;
-      if (delivered.has(path9) || input.sourceFiles && !input.sourceFiles.has(file))
-        continue;
-      includedBy.set(path9, [...includedBy.get(path9) ?? [], lecture.path]);
-    }
-  }
-  for (const [path9, by] of includedBy) {
-    try {
-      if (!await targetHasFile(client, target, path9)) {
-        missingIncludes.push({ path: path9, includedBy: by });
-        logger.warning(`${path9}: ${by.join(", ")} ${by.length === 1 ? "includes" : "include"} it, and ${target.owner}/${target.repo} does not have it`);
-      }
-    } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${messageOf3(error4)}, so whether the edition has this file, which ${by.join(", ")} ${by.length === 1 ? "includes" : "include"}, is unknown.`);
-    }
-  }
-  return { tocAdded, missingIncludes, errors };
-}
-var OUTSIDE_SET_HEADING = "### Files Outside the Lecture Set";
-var TOC_REMOVED_HEADING = "### Lectures Taken Out of the ToC";
-var TOC_ADDED_HEADING = "### \u26A0\uFE0F ToC Entries With Nothing Delivered";
-var MISSING_INCLUDES_HEADING = "### \u26A0\uFE0F Included Files the Edition Lacks";
-function outsideItem(file) {
-  return file.previousPath ? `- \`${file.path}\` (renamed from \`${file.previousPath}\`): the edition keeps its translation of \`${file.previousPath}\`, which sync no longer updates` : `- \`${file.path}\``;
-}
-function tocAddedItem(entry, docsFolder) {
-  const file = docsRelativePath(entry.path, docsFolder);
-  return entry.inEdition ? `- \`${entry.path}\`: \`translate status -f ${file}\`, then \`translate forward -f ${file}\`` : `- \`${entry.path}\`: \`translate init -f ${file}\``;
-}
-function missingIncludeItem(include, docsFolder) {
-  const by = include.includedBy.map((p) => `\`${p}\``).join(", ");
-  return `- \`${include.path}\` (included by ${by}): \`translate init -f ${docsRelativePath(include.path, docsFolder)}\``;
-}
-function formatLectureSetNotice(report) {
-  const toc = `\`${prefixOf(report.docsFolder)}_toc.yml\``;
-  let notice2 = "";
-  if (report.outside.length > 0) {
-    notice2 += `
-
-${OUTSIDE_SET_HEADING}
-
-The source PR also changed these \`.md\` files. ${toc} does not list them and no lecture includes them, so they are not lectures, and this PR leaves them out.
-
-` + report.outside.map(outsideItem).join("\n");
-  }
-  if (report.tocRemoved.length > 0) {
-    notice2 += `
-
-${TOC_REMOVED_HEADING}
-
-The source PR took these lectures out of ${toc} and kept them in the docs folder, so sync no longer updates them. The edition keeps its translation and state file of each, and its \`_toc.yml\`, a mirror of the source's, no longer lists them.
-
-` + report.tocRemoved.map((p) => `- \`${p}\``).join("\n");
-  }
-  if (report.tocAdded.length > 0) {
-    notice2 += `
-
-${TOC_ADDED_HEADING}
-
-The source PR added these lectures to ${toc} without changing them, so this PR delivers nothing for them, though the edition's \`_toc.yml\` now lists them. Catch each one up from a checkout of the source's default branch: with \`translate status\` and \`translate forward\` when the edition has its state file, and with \`translate init -f\` when it has none, as for a lecture listed for the first time. \`translate init -f\` overwrites a translation without asking, so use it only for a lecture the edition does not have.
-
-` + report.tocAdded.map((e) => tocAddedItem(e, report.docsFolder)).join("\n");
-  }
-  if (report.missingIncludes.length > 0) {
-    notice2 += `
-
-${MISSING_INCLUDES_HEADING}
-
-Lectures this PR delivers include these files with \`{include}\`, and the edition does not have them, so its build cannot resolve those includes. Translate each one from a checkout of the source's default branch:
-
-` + report.missingIncludes.map((i) => missingIncludeItem(i, report.docsFolder)).join("\n");
-  }
-  return notice2;
-}
-function formatLectureSetSummary(report, errors) {
-  const lines = [];
-  const section = (heading, items, note) => {
-    if (items.length === 0)
-      return;
-    lines.push("", `${heading} (${items.length})`, "");
-    if (note)
-      lines.push(note, "");
-    lines.push(...items);
-  };
-  const toc = `\`${prefixOf(report.docsFolder)}_toc.yml\``;
-  section("### Not synced: outside the lecture set", report.outside.map(outsideItem), `${toc} does not list these files, and no lecture includes them.`);
-  section("### Not synced: taken out of the ToC", report.tocRemoved.map((p) => `- \`${p}\``), "The edition keeps its translation and state file of each.");
-  section("### \u26A0\uFE0F Added to the ToC, nothing delivered", report.tocAdded.map((e) => tocAddedItem(e, report.docsFolder)), "Catch each one up from a checkout of the source's default branch.");
-  section("### \u26A0\uFE0F Included, but not in this edition", report.missingIncludes.map((i) => missingIncludeItem(i, report.docsFolder)), "Translate each one from a checkout of the source's default branch.");
-  section("### \u274C Lecture set unknown", errors.map((e) => `- ${e}`), "These reads failed, so the files they cover were neither synced nor listed, and the run failed.");
-  return lines.length > 0 ? lines.join("\n").slice(1) : "";
-}
-
-// dist/pr-creator.js
-var SYNC_METADATA_SCHEMA_VERSION = 1;
-var PENDING_SECTIONS_RECOVERY = "If that PR is abandoned, recover the lecture with `translate forward -f <file>`, run from a checkout of the source's default branch, where `<file>` is the lecture's path inside the docs folder. That regenerates the whole lecture, so on a lecture that has been natively reviewed, add the missing sections by hand instead.";
-function formatStillOpenNotice(lectures) {
-  if (lectures.length === 0)
-    return "";
-  const lines = lectures.map((l) => `- \`${l.file}\`: translation at source \`${l.stateSha.slice(0, 7)}\`; ${l.openPulls.join(", ")} ${l.openPulls.length === 1 ? "carries" : "carry"} earlier changes to it`);
-  return `
-
-### \u26A0\uFE0F Earlier Translation PR Still Open
-
-The translation of each lecture below is at an earlier source commit than the English this source PR changed, and an open translation PR carries the changes in between. This PR was built on the translation without them. **Merge the earlier PR first**: once it merges, rebase mode rebuilds this PR on top of it.
-
-${lines.join("\n")}`;
-}
-function formatOverwrittenStatesNotice(states) {
-  if (states.length === 0)
-    return "";
-  const lines = states.map((s) => `- \`${s.path}\`: ${s.reason}`);
-  return `
-
-### \u26A0\uFE0F State Files Overwritten
-
-Each state file below could not be read as a YAML mapping, so this PR writes it afresh: any keys it held besides the ones sync writes, such as a sign-off, are gone. Restore them from the file's history if they matter.
-
-${lines.join("\n")}`;
-}
-async function createTranslationPR(octokit, translatedFiles, filesToDelete, config, logger, sourcePrInfo, skippedSections, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
-  const { targetOwner, targetRepo } = config;
-  const { data: targetRepoData } = await octokit.rest.repos.get({
-    owner: targetOwner,
-    repo: targetRepo
-  });
-  const defaultBranch = targetRepoData.default_branch;
-  const { data: refData } = await octokit.rest.git.getRef({
-    owner: targetOwner,
-    repo: targetRepo,
-    ref: `heads/${defaultBranch}`
-  });
-  const baseSha = refData.object.sha;
-  const timestamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-").slice(0, -5);
-  const branchName = `${SYNC_BRANCH_PREFIX}${timestamp2}-pr-${config.prNumber}`;
-  await octokit.rest.git.createRef({
-    owner: targetOwner,
-    repo: targetRepo,
-    ref: `refs/heads/${branchName}`,
-    sha: baseSha
-  });
-  logger.info(`Created branch: ${branchName}`);
-  for (const file of translatedFiles) {
-    await octokit.rest.repos.createOrUpdateFileContents({
-      owner: targetOwner,
-      repo: targetRepo,
-      path: file.path,
-      message: `Update translation: ${file.path}`,
-      content: Buffer.from(file.content).toString("base64"),
-      branch: branchName,
-      sha: file.sha
-      // Include SHA if updating existing file
-    });
-    logger.info(`Committed: ${file.path}`);
-  }
-  for (const file of filesToDelete) {
-    await octokit.rest.repos.deleteFile({
-      owner: targetOwner,
-      repo: targetRepo,
-      path: file.path,
-      message: `Delete removed file: ${file.path}`,
-      branch: branchName,
-      sha: file.sha
-    });
-    logger.info(`Deleted: ${file.path}`);
-  }
-  const prBody = buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, baseSha, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates);
-  const prTitle = buildPrTitle(translatedFiles, filesToDelete, config, sourcePrInfo);
-  let pr;
-  try {
-    ({ data: pr } = await octokit.rest.pulls.create({
-      owner: targetOwner,
-      repo: targetRepo,
-      title: prTitle,
-      body: prBody,
-      head: branchName,
-      base: defaultBranch
-    }));
-    logger.info(`Created PR: ${pr.html_url}`);
-  } catch (createError) {
-    pr = await findPullForBranch(octokit, targetOwner, targetRepo, branchName, logger);
-    if (!pr)
-      throw createError;
-    logger.warning(`Creating the PR reported an error (${createError instanceof Error ? createError.message : String(createError)}), but PR #${pr.number} exists for branch ${branchName}: adopting it: ${pr.html_url}`);
-  }
-  const labelsToAdd = buildLabelSet(config.prLabels, sourcePrInfo?.labels);
-  if (labelsToAdd.length > 0) {
-    const maxAttempts = 3;
-    const delayMs = 2e3;
-    let labeled = false;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        await octokit.rest.issues.addLabels({
-          owner: targetOwner,
-          repo: targetRepo,
-          issue_number: pr.number,
-          labels: labelsToAdd
-        });
-        logger.info(`Added labels: ${labelsToAdd.join(", ")}`);
-        labeled = true;
-        break;
-      } catch (labelError) {
-        if (attempt < maxAttempts) {
-          logger.info(`Label attempt ${attempt}/${maxAttempts} failed, retrying in ${delayMs}ms...`);
-          await new Promise((resolve4) => setTimeout(resolve4, delayMs));
-        } else {
-          logger.warning(`Could not add labels to PR #${pr.number} after ${maxAttempts} attempts: ${labelError instanceof Error ? labelError.message : String(labelError)}`);
-        }
-      }
-    }
-    if (!labeled) {
-      logger.warning(`PR #${pr.number} created successfully but labels could not be applied. Downstream workflows that filter by label may not trigger.`);
-    }
-  }
-  await requestReviewers(octokit, targetOwner, targetRepo, pr.number, config, logger);
-  return {
-    prUrl: pr.html_url,
-    branchName,
-    prNumber: pr.number
-  };
-}
-async function findPullForBranch(octokit, targetOwner, targetRepo, branchName, logger) {
-  const maxAttempts = 3;
-  const delayMs = 2e3;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      const { data } = await octokit.rest.pulls.list({
-        owner: targetOwner,
-        repo: targetRepo,
-        head: `${targetOwner}:${branchName}`,
-        state: "all"
-      });
-      const found = (data ?? []).find((p) => p?.head?.ref === branchName);
-      if (found)
-        return found;
-      logger.info(`No PR found for branch ${branchName} (lookup ${attempt}/${maxAttempts})`);
-    } catch (lookupError) {
-      logger.info(`Lookup ${attempt}/${maxAttempts} of the PR for branch ${branchName} failed: ${lookupError instanceof Error ? lookupError.message : String(lookupError)}`);
-    }
-    if (attempt < maxAttempts) {
-      await new Promise((resolve4) => setTimeout(resolve4, delayMs));
-    }
-  }
-  return void 0;
-}
-function buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, targetBaseSha, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
-  const newFiles = translatedFiles.filter((f) => !f.sha);
-  const updatedFiles = translatedFiles.filter((f) => f.sha);
-  let filesChangedSection = "";
-  if (newFiles.length > 0) {
-    filesChangedSection += "### Files Added\n" + newFiles.map((f) => `- \u2705 \`${f.path}\``).join("\n");
-  }
-  if (updatedFiles.length > 0) {
-    if (filesChangedSection)
-      filesChangedSection += "\n\n";
-    filesChangedSection += "### Files Updated\n" + updatedFiles.map((f) => `- \u270F\uFE0F \`${f.path}\``).join("\n");
-  }
-  if (filesToDelete.length > 0) {
-    if (filesChangedSection)
-      filesChangedSection += "\n\n";
-    filesChangedSection += "### Files Deleted\n" + filesToDelete.map((f) => `- \u274C \`${f.path}\``).join("\n");
-  }
-  const sourcePrTitle = sourcePrInfo?.title || "";
-  const { sourceRepoOwner, sourceRepoName, prNumber } = config;
-  let skippedNotice = "";
-  if (skippedSections && skippedSections.size > 0) {
-    const lines = [];
-    for (const [file, headings] of skippedSections) {
-      lines.push(`- \`${file}\`: ${headings.map((h) => `\`${h.replace(/`/g, "\\`")}\``).join(", ")}`);
-    }
-    skippedNotice = `
-
-### \u26A0\uFE0F Sections Pending Earlier Translation PR
-
-The following sections were **not modified by this source PR** and are missing from the target. They have been omitted from this PR to keep it scoped to the source PR's actual changes. An earlier translation PR should add them. ${PENDING_SECTIONS_RECOVERY}
-
-${lines.join("\n")}`;
-  }
-  let droppedNotice = "";
-  if (droppedTargetSections && droppedTargetSections.size > 0) {
-    const lines = [];
-    for (const [file, headings] of droppedTargetSections) {
-      lines.push(`- \`${file}\`: ${headings.map((h) => `\`${h.replace(/`/g, "\\`")}\``).join(", ")}`);
-    }
-    droppedNotice = `
-
-### \u26A0\uFE0F Target-Only Sections Removed
-
-The following sections exist in the current translation but have **no counterpart in the source document**, so this sync removes them (the translation mirrors the source's structure). If the source deleted these sections, this removal is correct \u2014 merge as usual. If they are human-authored additions you want to keep, move them into a target-only file before merging (see [adding content to a translated edition](https://github.com/QuantEcon/action-translation/blob/main/docs/user/faq.md#how-do-i-add-content-to-a-translated-edition-that-isnt-in-the-source)).
-
-${lines.join("\n")}`;
-  }
-  let failedFilesNotice = "";
-  if (failedNewFiles && failedNewFiles.files.length > 0) {
-    const lines = failedNewFiles.files.map((f) => `- \u274C \`${f}\``);
-    const tocSentence = failedNewFiles.filteredTocPaths.length > 0 ? `Their entries have been removed from ${failedNewFiles.filteredTocPaths.map((p) => `\`${p}\``).join(", ")} so the target build stays green; the entries return with the files once they are delivered.` : `No \`_toc.yml\` was part of this sync, so nothing was removed from it \u2014 if the target's TOC already lists these files, its build will fail until they are delivered.`;
-    failedFilesNotice = `
-
-### \u26A0\uFE0F Files Failed to Translate
-
-The following new file(s) could not be translated and are **absent from this PR**. ${tocSentence} The error details and recovery steps are in the failure issue this run opens on the source repository.
-
-${lines.join("\n")}`;
-  }
-  const scopeNotice = formatScopeNotice(scopeSkipped ?? []);
-  const stillOpenNotice = formatStillOpenNotice(stillOpen ?? []);
-  const lectureSetNotice = lectureSet ? formatLectureSetNotice(lectureSet) : "";
-  const overwrittenNotice = formatOverwrittenStatesNotice(overwrittenStates ?? []);
-  const metadataFiles = fileMetadata ? fileMetadata.map((f) => {
-    const entry = {
-      path: f.path,
-      type: f.type
-    };
-    if (f.previousPath)
-      entry.previousPath = f.previousPath;
-    return entry;
-  }) : [
-    ...translatedFiles.map((f) => ({ path: f.path })),
-    ...filesToDelete.map((f) => ({ path: f.path }))
-  ];
-  const metadata = {
-    schemaVersion: SYNC_METADATA_SCHEMA_VERSION,
-    sourceRepo: `${sourceRepoOwner}/${sourceRepoName}`,
-    sourcePR: prNumber,
-    mode: "sync",
-    sourceCommitSha: config.sourceCommitSha,
-    targetBaseSha: targetBaseSha || "",
-    sourceLanguage: config.sourceLanguage,
-    targetLanguage: config.targetLanguage,
-    claudeModel: config.claudeModel,
-    files: metadataFiles
-  };
-  const metadataBlock = `<!-- translation-sync-metadata
-${JSON.stringify(metadata, null, 2)}
--->`;
-  return `## Automated Translation Sync
-
-This PR contains automated translations from [${sourceRepoOwner}/${sourceRepoName}](https://github.com/${sourceRepoOwner}/${sourceRepoName}).
-
-### Source PR
-**[#${prNumber}${sourcePrTitle ? ` - ${sourcePrTitle}` : ""}](https://github.com/${sourceRepoOwner}/${sourceRepoName}/pull/${prNumber})**
-
-${filesChangedSection}${failedFilesNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
-
-### Details
-- **Source Language**: ${config.sourceLanguage}
-- **Target Language**: ${config.targetLanguage}
-- **Model**: ${config.claudeModel}
-
----
-*This PR was created automatically by the [translation action](https://github.com/quantecon/action-translation).*
-
-${metadataBlock}`;
-}
-function buildPrTitle(translatedFiles, filesToDelete, config, sourcePrInfo) {
-  if (sourcePrInfo?.title) {
-    return `\u{1F310} [translation-sync] ${sourcePrInfo.title}`;
-  }
-  const allFiles = [...translatedFiles.map((f) => f.path), ...filesToDelete.map((f) => f.path)];
-  let titleFileList;
-  if (allFiles.length === 1) {
-    titleFileList = allFiles[0];
-  } else if (allFiles.length === 2) {
-    titleFileList = `${allFiles[0]} + 1 more`;
-  } else {
-    titleFileList = `${allFiles.length} files`;
-  }
-  return `\u{1F310} [translation-sync] ${titleFileList}`;
-}
-function buildLabelSet(inputLabels, sourcePrLabels) {
-  const labelsToAdd = /* @__PURE__ */ new Set();
-  for (const label of inputLabels) {
-    labelsToAdd.add(label);
-  }
-  if (sourcePrLabels) {
-    for (const label of sourcePrLabels) {
-      labelsToAdd.add(label);
-    }
-  }
-  return Array.from(labelsToAdd);
-}
-async function requestReviewers(octokit, targetOwner, targetRepo, prNumber, config, logger) {
-  if (config.prReviewers.length === 0 && config.prTeamReviewers.length === 0) {
-    return;
-  }
-  try {
-    const reviewRequest = {};
-    if (config.prReviewers.length > 0) {
-      reviewRequest.reviewers = config.prReviewers;
-    }
-    if (config.prTeamReviewers.length > 0) {
-      reviewRequest.team_reviewers = config.prTeamReviewers;
-    }
-    await octokit.rest.pulls.requestReviewers({
-      owner: targetOwner,
-      repo: targetRepo,
-      pull_number: prNumber,
-      ...reviewRequest
-    });
-    const reviewersList = [];
-    if (config.prReviewers.length > 0) {
-      reviewersList.push(`users: ${config.prReviewers.join(", ")}`);
-    }
-    if (config.prTeamReviewers.length > 0) {
-      reviewersList.push(`teams: ${config.prTeamReviewers.join(", ")}`);
-    }
-    logger.info(`Requested reviewers: ${reviewersList.join("; ")}`);
-  } catch (reviewerError) {
-    logger.warning(`Could not request reviewers: ${reviewerError instanceof Error ? reviewerError.message : String(reviewerError)}`);
-  }
-}
-function parseTranslationSyncMetadata(prBody) {
-  const match = prBody.match(/<!-- translation-sync-metadata\r?\n([\s\S]*?)\r?\n-->/);
-  if (!match)
-    return void 0;
-  try {
-    const parsed = JSON.parse(match[1]);
-    if (typeof parsed.sourceRepo !== "string" || typeof parsed.sourcePR !== "number" || typeof parsed.sourceCommitSha !== "string" || typeof parsed.sourceLanguage !== "string" || typeof parsed.targetLanguage !== "string" || typeof parsed.claudeModel !== "string" || !Array.isArray(parsed.files)) {
-      return void 0;
-    }
-    if (!parsed.targetBaseSha) {
-      parsed.targetBaseSha = "";
-    }
-    return parsed;
-  } catch {
-    return void 0;
-  }
-}
-var SYNC_METADATA_FILE_TYPES = /* @__PURE__ */ new Set([
-  "markdown",
-  "renamed",
-  "removed",
-  "toc"
-]);
-var STATE_FOLDER = ".translate/state/";
-var FULL_SHA = /^[0-9a-f]{40}$/i;
-var REPO_FULL_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
-var LANGUAGE_CODE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
-var CLAUDE_MODEL_ID = /^claude-[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
-var UNKNOWN_SOURCE_SHA = "unknown";
-function metadataPathProblems(field, path9, docsFolder) {
-  if (typeof path9 !== "string" || path9 === "")
-    return [`${field} is not a non-empty string`];
-  if (/[\u0000-\u001f\u007f\\]/.test(path9)) {
-    return [`${field} ${JSON.stringify(path9)} contains a control character or a backslash`];
-  }
-  if (path9.startsWith("/"))
-    return [`${field} ${JSON.stringify(path9)} is absolute`];
-  if (path9.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
-    return [`${field} ${JSON.stringify(path9)} is not in canonical form`];
-  }
-  if (path9.toLowerCase().startsWith(".github/")) {
-    return [`${field} ${JSON.stringify(path9)} is under .github/`];
-  }
-  if (docsFolder !== "" && !path9.startsWith(docsFolder) && !path9.startsWith(STATE_FOLDER)) {
-    return [
-      `${field} ${JSON.stringify(path9)} is outside the docs folder (${docsFolder}) and ${STATE_FOLDER}`
-    ];
-  }
-  return [];
-}
-function validateSyncMetadata(metadata, docsFolder) {
-  const problems = [];
-  const sourceRepoName = metadata.sourceRepo.split("/")[1];
-  if (!REPO_FULL_NAME.test(metadata.sourceRepo) || sourceRepoName === "." || sourceRepoName === "..") {
-    problems.push(`sourceRepo ${JSON.stringify(metadata.sourceRepo)} is not owner/repo`);
-  }
-  if (!Number.isInteger(metadata.sourcePR) || metadata.sourcePR < 0) {
-    problems.push(`sourcePR ${JSON.stringify(metadata.sourcePR)} is not a whole number`);
-  }
-  if (metadata.mode !== void 0 && metadata.mode !== "sync" && metadata.mode !== "resync") {
-    problems.push(`mode ${JSON.stringify(metadata.mode)} is not "sync" or "resync"`);
-  }
-  const unknownResyncSource = metadata.mode === "resync" && metadata.sourceCommitSha === UNKNOWN_SOURCE_SHA;
-  if (!FULL_SHA.test(metadata.sourceCommitSha) && !unknownResyncSource) {
-    problems.push(`sourceCommitSha ${JSON.stringify(metadata.sourceCommitSha)} is not a full commit SHA`);
-  }
-  if (metadata.targetBaseSha !== "" && !(typeof metadata.targetBaseSha === "string" && FULL_SHA.test(metadata.targetBaseSha))) {
-    problems.push(`targetBaseSha ${JSON.stringify(metadata.targetBaseSha)} is not a full commit SHA`);
-  }
-  if (!LANGUAGE_CODE.test(metadata.sourceLanguage)) {
-    problems.push(`sourceLanguage ${JSON.stringify(metadata.sourceLanguage)} is not a language code`);
-  }
-  if (!getSupportedLanguages().includes(metadata.targetLanguage.toLowerCase())) {
-    problems.push(`targetLanguage ${JSON.stringify(metadata.targetLanguage)} is not a supported language`);
-  }
-  if (!CLAUDE_MODEL_ID.test(metadata.claudeModel)) {
-    problems.push(`claudeModel ${JSON.stringify(metadata.claudeModel)} is not a Claude model ID`);
-  }
-  if (metadata.files.length === 0) {
-    problems.push("files is empty");
-  }
-  metadata.files.forEach((entry, index) => {
-    const at = `files[${index}]`;
-    if (entry === null || typeof entry !== "object") {
-      problems.push(`${at} is not an object`);
-      return;
-    }
-    problems.push(...metadataPathProblems(`${at}.path`, entry.path, docsFolder));
-    if (entry.type !== void 0 && !SYNC_METADATA_FILE_TYPES.has(entry.type)) {
-      problems.push(`${at}.type ${JSON.stringify(entry.type)} is not one of the contract's types`);
-    }
-    if (entry.type === "toc" && typeof entry.path === "string" && entry.path.split("/").pop() !== "_toc.yml") {
-      problems.push(`${at} is a toc entry for ${JSON.stringify(entry.path)}, not a _toc.yml`);
-    }
-    if (entry.previousPath !== void 0) {
-      problems.push(...metadataPathProblems(`${at}.previousPath`, entry.previousPath, docsFolder));
-    }
-  });
-  return problems;
-}
-
 // dist/rebase-siblings.js
 var BENIGN_422 = /no new commits|not behind|already up to date/i;
 async function refreshStaleBranch(octokit, owner, repo, prNumber) {
@@ -57103,7 +57118,7 @@ function rebaseFailureComment(input) {
 }
 var MAX_LISTED_PROBLEMS = 20;
 var MAX_PROBLEM_LENGTH = 300;
-function invalidMetadataComment(mergedPrNumber, problems) {
+function invalidMetadataComment(mergedPrNumber, problems, workflowSource) {
   const shown = problems.slice(0, MAX_LISTED_PROBLEMS).map((problem) => problem.length > MAX_PROBLEM_LENGTH ? `${problem.slice(0, MAX_PROBLEM_LENGTH)}\u2026` : problem);
   const more = problems.length > shown.length ? [`- \u2026and ${problems.length - shown.length} more`] : [];
   return [
@@ -57112,7 +57127,11 @@ function invalidMetadataComment(mergedPrNumber, problems) {
     ...shown.map((problem) => `- ${problem}`),
     ...more,
     "",
-    "If the block was edited by hand, restore it; otherwise regenerate the PR."
+    "If the block was edited by hand, restore it; otherwise regenerate the PR.",
+    ...workflowSource === void 0 ? [] : [
+      "",
+      `If the block's source repository is the edition's, the workflow is what is wrong: correct \`source-repo\` in this repository's rebase workflow, which names \`${workflowSource}\`.`
+    ]
   ].join("\n");
 }
 
@@ -59102,6 +59121,9 @@ async function runRebase() {
     return;
   }
   core9.info(`\u267B\uFE0F Translation PR #${mergedPrNumber} was merged. Checking for conflicted sibling PRs...`);
+  if (inputs.sourceRepo === "") {
+    core9.warning("The rebase workflow names no source-repo, so a PR whose metadata names another source repository is rebuilt from that repository's English. Add `source-repo: '<owner>/<repo>'`, the edition's source repository, under the workflow's `with:` (QuantEcon/action-translation#495).");
+  }
   const octokit = github3.getOctokit(inputs.githubToken);
   const { owner, repo } = github3.context.repo;
   const mergedPrFiles = await octokit.paginate(octokit.rest.pulls.listFiles, {
@@ -59153,11 +59175,13 @@ async function runRebase() {
         skippedCount++;
         continue;
       }
-      const problems = validateSyncMetadata(metadata, inputs.docsFolder);
+      const checkedSource = isResyncPull(metadata, pr.head.ref) ? "" : inputs.sourceRepo;
+      const problems = validateSyncMetadata(metadata, inputs.docsFolder, checkedSource);
       if (problems.length === 0 && !isRecognizedModel(metadata.claudeModel)) {
         core9.warning(`PR #${pr.number}: unrecognised Claude model '${metadata.claudeModel}' in its metadata; it is used, as the PR's writer used it, but check it is correct.`);
       }
       if (problems.length > 0) {
+        const workflowSource = namesAnotherSource(metadata.sourceRepo, checkedSource) ? checkedSource : void 0;
         metadata = void 0;
         core9.error(`PR #${pr.number}: its translation-sync metadata fails validation \u2014 ${problems.join("; ")}`);
         errorCount++;
@@ -59166,7 +59190,7 @@ async function runRebase() {
             owner,
             repo,
             issue_number: pr.number,
-            body: invalidMetadataComment(mergedPrNumber, problems)
+            body: invalidMetadataComment(mergedPrNumber, problems, workflowSource)
           });
         } catch {
           core9.warning(`Could not post invalid-metadata comment on PR #${pr.number}`);

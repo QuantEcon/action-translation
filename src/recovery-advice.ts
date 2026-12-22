@@ -664,8 +664,16 @@ const MAX_PROBLEM_LENGTH = 300;
  * fails `validateSyncMetadata`: the PR is not rebased, its branch is left as
  * it was, and each problem is listed. Nothing in it is built from the block's
  * values beyond the problems themselves, which quote them, shortened.
+ *
+ * @param workflowSource - The rebase workflow's `source-repo`, given when the
+ *   block names another source repository (#495): either the block or the
+ *   workflow is wrong, and the advice says how to correct each.
  */
-export function invalidMetadataComment(mergedPrNumber: number, problems: string[]): string {
+export function invalidMetadataComment(
+  mergedPrNumber: number,
+  problems: string[],
+  workflowSource?: string
+): string {
   const shown = problems
     .slice(0, MAX_LISTED_PROBLEMS)
     .map((problem) =>
@@ -682,5 +690,12 @@ export function invalidMetadataComment(mergedPrNumber: number, problems: string[
     ...more,
     '',
     'If the block was edited by hand, restore it; otherwise regenerate the PR.',
+    ...(workflowSource === undefined
+      ? []
+      : [
+          '',
+          "If the block's source repository is the edition's, the workflow is what is wrong: " +
+            `correct \`source-repo\` in this repository's rebase workflow, which names \`${workflowSource}\`.`,
+        ]),
   ].join('\n');
 }

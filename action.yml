@@ -30,9 +30,12 @@ inputs:
     required: false
     default: 'all'
 
-  # Review mode inputs
+  # Review mode inputs (rebase mode reads source-repo too)
   source-repo:
-    description: 'Source repository for English content (owner/repo). Required for review mode.'
+    description: >
+      Source repository for English content (owner/repo). Required for review mode.
+      In rebase mode, a PR whose translation-sync-metadata names another source repository
+      is not rebuilt; optional there for now, with a warning when absent (#495).
     required: false
   max-suggestions:
     description: 'Maximum number of improvement suggestions in review comment'

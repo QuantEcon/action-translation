@@ -221,6 +221,28 @@ describe('the E2E harness workflow rendering', () => {
     expect(script).toMatch(/docs-folder: %c\.%c/); // the insert that compensates
   });
 
+  it('names the test source repository in the rendered rebase workflow (#495)', () => {
+    // The rebase template names an example source repository, which the
+    // harness must replace with the test source, or rebase refuses every PR.
+    const rebaseTemplate = fs.readFileSync(
+      path.join(ROOT, 'examples', 'rebase-translations.yml'),
+      'utf8'
+    );
+    expect(rebaseTemplate).toMatch(/^\s*source-repo: 'QuantEcon\/lecture-python-intro'$/m);
+    const render = script.slice(
+      script.indexOf('render_target_workflows() {'),
+      script.indexOf('assert_rendered_target_workflows\n')
+    );
+    const rebaseSed = render.slice(
+      render.indexOf('    sed', render.indexOf('review-translations.yml"'))
+    );
+    expect(rebaseSed).toContain('rebase-translations.yml');
+    expect(rebaseSed).toContain('-e "s|QuantEcon/lecture-python-intro|$OWNER/$SOURCE_REPO|g"');
+    // ...and the post-condition checks it for both target workflows.
+    expect(script).not.toMatch(/if \[ "\$wf" = review \]; then\s+grep -q "source-repo/);
+    expect(script).toContain(`grep -q "source-repo: '$OWNER/$SOURCE_REPO'" "$f"`);
+  });
+
   it('refuses to run git if the source clone is missing', () => {
     // Without this, a failed clone would silently hand the scenario loop the
     // caller's working tree.

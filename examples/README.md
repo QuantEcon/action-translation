@@ -158,7 +158,10 @@ Rebase runs in the same repository, so the default `GITHUB_TOKEN` is sufficient 
 
 See [`rebase-translations.yml`](rebase-translations.yml) for the ready-to-use template.
 
-Place it at `.github/workflows/rebase-translations.yml` in the target repo.
+Place it at `.github/workflows/rebase-translations.yml` in the target repo, and set its
+`source-repo` to the edition's source repository: rebase mode then refuses a PR whose
+metadata names another ([#495](https://github.com/QuantEcon/action-translation/issues/495)).
+Without the line, each run warns and does not check the repository.
 
 ## Glossary File
 

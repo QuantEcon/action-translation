@@ -240,16 +240,35 @@ export function generateTargetWorkflowYaml(
   docsFolder: string,
   sourceLanguage: string = 'en'
 ): string {
-  const substitutions: Array<[string, string]> = [
+  return substituteWorkflowInputs(template, 'review', [
     ['source-repo', sourceRepo],
     ['source-language', sourceLanguage],
     ['docs-folder', docsFolder],
-  ];
+  ]);
+}
+
+/**
+ * Render the TARGET repository rebase workflow from the canonical template
+ * (examples/rebase-translations.yml), naming the edition's source repository:
+ * rebase mode refuses a PR whose metadata names another (#495).
+ */
+export function generateRebaseWorkflowYaml(template: string, sourceRepo: string): string {
+  return substituteWorkflowInputs(template, 'rebase', [['source-repo', sourceRepo]]);
+}
+
+/** Set each `key:` line of a canonical template to its value; a missing line throws. */
+function substituteWorkflowInputs(
+  template: string,
+  workflow: string,
+  substitutions: Array<[string, string]>
+): string {
   let rendered = template;
   for (const [key, value] of substitutions) {
     const pattern = new RegExp(`^(\\s*${key}:).*$`, 'm');
     if (!pattern.test(rendered)) {
-      throw new Error(`Canonical review workflow template has no \`${key}:\` line to substitute`);
+      throw new Error(
+        `Canonical ${workflow} workflow template has no \`${key}:\` line to substitute`
+      );
     }
     rendered = rendered.replace(pattern, `$1 '${value}'`);
   }
@@ -387,9 +406,12 @@ export async function runSetup(
   );
   filesCreated.push('.github/workflows/review-translations.yml');
 
-  // .github/workflows/rebase-translations.yml (TARGET repo) — verbatim from
-  // the canonical template; it has no per-repo values to substitute.
-  fs.writeFileSync(path.join(workflowDir, 'rebase-translations.yml'), rebaseTemplate, 'utf-8');
+  // .github/workflows/rebase-translations.yml (TARGET repo), naming the source.
+  fs.writeFileSync(
+    path.join(workflowDir, 'rebase-translations.yml'),
+    generateRebaseWorkflowYaml(rebaseTemplate, options.source),
+    'utf-8'
+  );
   filesCreated.push('.github/workflows/rebase-translations.yml');
 
   // .gitignore
