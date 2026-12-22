@@ -116,6 +116,12 @@ export interface SyncProcessingResult {
   filesToDelete: Array<{ path: string; sha: string }>;
   processedFiles: string[];
   errors: string[];
+  /**
+   * The error each file this run tried and failed ended on, by source path
+   * (#259): the error's message, without the "Error processing" prefix that
+   * `errors` gives it. The sync's delivery record reads a file's failure here.
+   */
+  fileErrors?: Map<string, string>;
   /** Sections skipped per file: unchanged in source diff but missing from target (pending earlier translation PR). */
   skippedSections: Map<string, string[]>;
   /** Target-only sections removed per file: present in the target but with no counterpart in the current source (#90 defect 2 — upstream drift or human-added content; the PR body surfaces them so a reviewer decides which). */
@@ -641,6 +647,7 @@ export class SyncOrchestrator {
       filesToDelete: [],
       processedFiles: [],
       errors: [],
+      fileErrors: new Map(),
       skippedSections: new Map(),
       droppedTargetSections: new Map(),
     };
@@ -665,6 +672,10 @@ export class SyncOrchestrator {
         const errorMessage = `Error processing ${file.filename}: ${error}`;
         this.logger.error(errorMessage);
         result.errors.push(errorMessage);
+        result.fileErrors?.set(
+          file.filename,
+          error instanceof Error ? error.message : String(error)
+        );
       }
     }
 

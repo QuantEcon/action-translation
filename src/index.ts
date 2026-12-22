@@ -62,6 +62,19 @@ import {
   takesUpdateMode,
 } from './sync-premise.js';
 import {
+  computeDelivery,
+  declaredFiles,
+  explainedFiles,
+  failedFiles,
+  filesDropped,
+  heldBackBy,
+  NOT_DELIVERED_REASONS,
+  NOTHING_TO_CHANGE_REASONS,
+  NotDelivered,
+  runFileOf,
+  runFilesOf,
+} from './sync-delivery.js';
+import {
   buildFailureIssueBody,
   failureIssueTitle,
   FailureIssueInput,
@@ -1378,11 +1391,34 @@ async function runSync(): Promise<void> {
     coreLogger
   );
 
+  // The delivery record (#259): every file the run sets out to sync ends
+  // delivered, failed with a reason, or with no change required. Those the
+  // lecture set or the scope check left out are listed under their own
+  // headings, so they are not among them. Each check below that holds a file
+  // back records why.
+  const listedElsewhere = new Set([
+    ...placement.outside.map((file) => file.path),
+    ...placement.tocRemoved,
+    ...(scope?.skipped ?? []).map((skip) => skip.path),
+  ]);
+  const runFiles = runFilesOf(classified).filter((file) => !listedElsewhere.has(file.path));
+  const notDelivered: NotDelivered[] = [
+    ...filesDropped(runFiles, runFilesOf(placement.classified), listedElsewhere).map((file) => ({
+      file,
+      reason: NOT_DELIVERED_REASONS.lectureSetUnread,
+    })),
+    ...filesDropped(runFilesOf(placement.classified), runFilesOf(remaining), listedElsewhere).map(
+      (file) => ({ file, reason: NOT_DELIVERED_REASONS.scopeUnread })
+    ),
+  ];
+  const nothingToChange: NotDelivered[] = [];
+
   // Fetch content and build FileToSync array
   const {
     files: fetchedFiles,
     errors: fetchErrors,
     fetchFailedNewFiles,
+    absent,
   } = await fetchAllFileContents(
     octokit,
     remaining,
@@ -1392,6 +1428,14 @@ async function runSync(): Promise<void> {
     effectiveSha,
     placement.toc
   );
+  const absentPaths = new Set(absent);
+  for (const file of filesDropped(runFilesOf(remaining), fetchedFiles.map(runFileOf))) {
+    if (absentPaths.has(file.path)) {
+      nothingToChange.push({ file, reason: NOTHING_TO_CHANGE_REASONS.absent });
+    } else {
+      notDelivered.push({ file, reason: NOT_DELIVERED_REASONS.contentUnread });
+    }
+  }
 
   // A changed file whose place in the lecture set could not be read fails the
   // run. Under scope, so does a lecture whose scope could not be read, and an
@@ -1402,6 +1446,9 @@ async function runSync(): Promise<void> {
   if (scope) {
     const held = refuseUnreadLectures(fetchedFiles);
     for (const error of held.errors) core.error(error);
+    notDelivered.push(
+      ...heldBackBy(fetchedFiles, held.files, NOT_DELIVERED_REASONS.editionCopyUnread)
+    );
     filesToSync = held.files;
     heldErrors.push(...held.errors);
   }
@@ -1427,6 +1474,9 @@ async function runSync(): Promise<void> {
     takesUpdateMode
   );
   for (const error of unreadStates.errors) core.error(error);
+  notDelivered.push(
+    ...heldBackBy(filesToSync, unreadStates.files, NOT_DELIVERED_REASONS.deletedStateUnread)
+  );
   filesToSync = unreadStates.files;
   fetchErrors.push(...unreadStates.errors);
 
@@ -1442,6 +1492,9 @@ async function runSync(): Promise<void> {
     (file) => file.type === 'markdown' && takesUpdateMode(file)
   );
   for (const error of unreadWritten.errors) core.error(error);
+  notDelivered.push(
+    ...heldBackBy(filesToSync, unreadWritten.files, NOT_DELIVERED_REASONS.writtenStateUnread)
+  );
   filesToSync = unreadWritten.files;
   fetchErrors.push(...unreadWritten.errors);
 
@@ -1469,6 +1522,19 @@ async function runSync(): Promise<void> {
       { owner: targetOwner, repo: targetRepo }
     ),
     coreLogger
+  );
+  notDelivered.push(
+    ...heldBackBy(filesToSync, premise.files, (file) => {
+      const held = premise.heldBack.find((lecture) => lecture.file === file.filename);
+      if (held) {
+        return held.case === 'ahead'
+          ? NOT_DELIVERED_REASONS.premiseAhead
+          : NOT_DELIVERED_REASONS.premiseBehind;
+      }
+      return (premise.unreadStates ?? []).some((unread) => unread.file === file.filename)
+        ? NOT_DELIVERED_REASONS.premiseStateUnread
+        : NOT_DELIVERED_REASONS.premiseUnread;
+    })
   );
   filesToSync = premise.files;
   fetchErrors.push(...premise.errors);
@@ -1522,6 +1588,7 @@ async function runSync(): Promise<void> {
         filesToDelete: [],
         processedFiles: [],
         errors: [bibliographyError],
+        fileErrors: new Map(),
         skippedSections: new Map(),
         droppedTargetSections: new Map(),
       }
@@ -1560,6 +1627,28 @@ async function runSync(): Promise<void> {
   );
   result.errors.push(...gaps.errors);
 
+  // The delivery record (#259) and its two checks: a file that ends in no
+  // state, and a path the run wrote or deleted that no delivered file
+  // accounts for, each fail the run. A bibliography hold sent nothing.
+  const delivery = computeDelivery({
+    files: runFiles,
+    heldBack: bibliographyError
+      ? [
+          ...notDelivered,
+          ...filesToSync.map((file) => ({
+            file: runFileOf(file),
+            reason: NOT_DELIVERED_REASONS.bibliographyUnread,
+          })),
+        ]
+      : notDelivered,
+    nothingToChange,
+    sent: bibliographyError ? [] : filesToSync,
+    result,
+    docsFolder: inputs.docsFolder,
+  });
+  for (const error of delivery.errors) core.error(error);
+  result.errors.push(...delivery.errors);
+
   // Report results
   const hasErrors = result.errors.length > 0;
   if (hasErrors) {
@@ -1577,9 +1666,12 @@ async function runSync(): Promise<void> {
   core.setOutput('api-calls', String(usage.apiCalls));
   core.info(`API usage: ${formatUsage(usage)}`);
 
-  // Create PR in target repo with translated content
+  // Create PR in target repo with translated content. It commits the paths
+  // the delivery record accounts for and nothing else (#259).
   let prUrl: string | undefined;
-  if (result.translatedFiles.length > 0 || result.filesToDelete.length > 0) {
+  const commitFiles = result.translatedFiles.filter((file) => delivery.accounted.has(file.path));
+  const commitDeletes = result.filesToDelete.filter((file) => delivery.accounted.has(file.path));
+  if (commitFiles.length > 0 || commitDeletes.length > 0) {
     try {
       core.info('Creating PR in target repository...');
 
@@ -1601,36 +1693,26 @@ async function runSync(): Promise<void> {
         prTeamReviewers: inputs.prTeamReviewers,
       };
 
-      // Build file metadata with type info for rebase mode. A removal that
-      // deleted nothing, a lecture already gone with no state file left, is
-      // not something the PR delivers.
-      const delivered = filesToSync.filter(
-        (f) => f.type !== 'removed' || result.processedFiles.includes(f.filename)
-      );
-      const fileMetadata = delivered.map((f) => {
-        const entry: { path: string; type: string; previousPath?: string } = {
-          path: f.filename,
-          type: f.type,
-        };
-        if (f.type === 'renamed' && f.previousFilename) {
-          entry.previousPath = f.previousFilename;
-        }
-        return entry;
-      });
-
+      // The metadata declares the files the PR delivers and nothing else
+      // (#259): rebase rebuilds them, and a later sync's premise check reads
+      // them as carried. A failed file goes in the body's Files Failed, with
+      // its reason; a removal of a file already gone, under No Change Required.
       const prResult = await createTranslationPR(
         octokit,
-        result.translatedFiles,
-        result.filesToDelete,
+        commitFiles,
+        commitDeletes,
         prConfig,
         coreLogger,
         sourcePrInfo,
         result.skippedSections,
-        fileMetadata,
+        declaredFiles(delivery),
         result.droppedTargetSections,
-        result.failedNewFiles
-          ? { files: result.failedNewFiles, filteredTocPaths: result.filteredTocPaths ?? [] }
-          : undefined,
+        {
+          failed: failedFiles(delivery, result.failedNewFiles ?? []),
+          explained: explainedFiles(delivery),
+          filteredTocPaths: result.filteredTocPaths ?? [],
+          failureIssue: isTestMode ? undefined : failureIssueTitle(prNumber, inputs.targetLanguage),
+        },
         scope?.skipped,
         // Only the lectures this PR delivers: one that failed is in the
         // failure issue instead.
@@ -1641,7 +1723,7 @@ async function runSync(): Promise<void> {
 
       prUrl = prResult.prUrl;
       core.setOutput('pr-url', prResult.prUrl);
-      core.setOutput('files-synced', result.processedFiles.length.toString());
+      core.setOutput('files-synced', declaredFiles(delivery).length.toString());
     } catch (prError) {
       core.setFailed(
         `Failed to create PR: ${prError instanceof Error ? prError.message : String(prError)}`
@@ -1797,8 +1879,16 @@ async function fetchAllFileContents(
   targetRepo: string,
   commitSha?: string,
   sourceToc?: { path: string; content: string }
-): Promise<{ files: FileToSync[]; errors: string[]; fetchFailedNewFiles: string[] }> {
+): Promise<{
+  files: FileToSync[];
+  errors: string[];
+  fetchFailedNewFiles: string[];
+  absent: string[];
+}> {
   const filesToSync: FileToSync[] = [];
+  // Removed files the target does not have, and with nothing left to delete
+  // under their name: nothing to change, for the delivery record (#259).
+  const absent: string[] = [];
   // Fetch failures are returned, not swallowed: a transient 5xx on one file
   // used to yield a PR missing that file plus a success comment and a green
   // check (#165/F121 — #90 defect 3).
@@ -2041,6 +2131,8 @@ async function fetchAllFileContents(
           existingFileSha,
           isNewFile: false,
         });
+      } else {
+        absent.push(file.filename);
       }
     } catch (error) {
       core.error(`Error checking removal of ${file.filename}: ${error}`);
@@ -2048,7 +2140,7 @@ async function fetchAllFileContents(
     }
   }
 
-  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles };
+  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles, absent };
 }
 
 /**

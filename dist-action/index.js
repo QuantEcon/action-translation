@@ -52550,6 +52550,47 @@ function formatLectureSetSummary(report, errors) {
 // dist/pr-creator.js
 var SYNC_METADATA_SCHEMA_VERSION = 1;
 var PENDING_SECTIONS_RECOVERY = "If that PR is abandoned, recover the lecture with `translate forward -f <file>`, run from a checkout of the source's default branch, where `<file>` is the lecture's path inside the docs folder. That regenerates the whole lecture, so on a lecture that has been natively reviewed, add the missing sections by hand instead.";
+var FILES_FAILED_HEADING = "### \u26A0\uFE0F Files Failed";
+var NO_CHANGE_HEADING = "### Files With No Change Required";
+function fileLabel(file) {
+  return file.previousPath ? `\`${file.path}\` (renamed from \`${file.previousPath}\`)` : `\`${file.path}\``;
+}
+function formatFailedFilesNotice(notice2) {
+  const failed = notice2?.failed ?? [];
+  if (!notice2 || failed.length === 0)
+    return "";
+  const lines = failed.map((f) => {
+    const detail = f.detail ? `: \`${f.detail.replace(/`/g, "'")}\`` : "";
+    return `- \u274C ${fileLabel(f)}${f.isNew ? " (new to the edition)" : ""}: ${f.reason}${detail}`;
+  });
+  const newOnes = failed.filter((f) => f.isNew).length;
+  const single = newOnes === 1;
+  let tocSentence = "";
+  if (newOnes > 0) {
+    const tocs = notice2.filteredTocPaths.map((p) => `\`${p}\``).join(", ");
+    tocSentence = notice2.filteredTocPaths.length > 0 ? `${single ? "The new file's entry has" : "The new files' entries have"} been removed from ${tocs} so the target build stays green; ${single ? "it returns with the file once it is" : "the entries return with the files once they are"} delivered. ` : `No \`_toc.yml\` was part of this sync, so nothing was removed from it \u2014 if the target's TOC already lists ${single ? "the new file" : "the new files"}, its build will fail until ${single ? "it is" : "they are"} delivered. `;
+  }
+  const issue = notice2.failureIssue ? `The error details and recovery steps are in the failure issue this run opens on the source PR, \`${notice2.failureIssue}\`: read it before merging.` : "This run is in test mode, so it opens no failure issue: its log has the error details.";
+  const one = failed.length === 1;
+  return `
+
+${FILES_FAILED_HEADING}
+
+This PR is partial: ${one ? "the file below was" : "the files below were"} **not delivered**. It leaves ${one ? "that file" : "each"} as the edition has it, and does not advance ${one ? "its state file" : "their state files"}. ${tocSentence}${issue}
+
+${lines.join("\n")}`;
+}
+function formatNoChangeNotice(notice2) {
+  const explained = notice2?.explained ?? [];
+  if (explained.length === 0)
+    return "";
+  const lines = explained.map((f) => `- ${fileLabel(f)}: ${f.reason}`);
+  return `
+
+${NO_CHANGE_HEADING}
+
+${lines.join("\n")}`;
+}
 function formatStillOpenNotice(lectures) {
   if (lectures.length === 0)
     return "";
@@ -52574,7 +52615,7 @@ Each state file below could not be read as a YAML mapping, so this PR writes it 
 
 ${lines.join("\n")}`;
 }
-async function createTranslationPR(octokit, translatedFiles, filesToDelete, config, logger, sourcePrInfo, skippedSections, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
+async function createTranslationPR(octokit, translatedFiles, filesToDelete, config, logger, sourcePrInfo, skippedSections, fileMetadata, droppedTargetSections, delivery, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
   const { targetOwner, targetRepo } = config;
   const { data: targetRepoData } = await octokit.rest.repos.get({
     owner: targetOwner,
@@ -52620,7 +52661,7 @@ async function createTranslationPR(octokit, translatedFiles, filesToDelete, conf
     });
     logger.info(`Deleted: ${file.path}`);
   }
-  const prBody = buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, baseSha, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates);
+  const prBody = buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, baseSha, fileMetadata, droppedTargetSections, delivery, scopeSkipped, stillOpen, lectureSet, overwrittenStates);
   const prTitle = buildPrTitle(translatedFiles, filesToDelete, config, sourcePrInfo);
   let pr;
   try {
@@ -52699,7 +52740,7 @@ async function findPullForBranch(octokit, targetOwner, targetRepo, branchName, l
   }
   return void 0;
 }
-function buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, targetBaseSha, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
+function buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, targetBaseSha, fileMetadata, droppedTargetSections, delivery, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
   const newFiles = translatedFiles.filter((f) => !f.sha);
   const updatedFiles = translatedFiles.filter((f) => f.sha);
   let filesChangedSection = "";
@@ -52746,18 +52787,8 @@ The following sections exist in the current translation but have **no counterpar
 
 ${lines.join("\n")}`;
   }
-  let failedFilesNotice = "";
-  if (failedNewFiles && failedNewFiles.files.length > 0) {
-    const lines = failedNewFiles.files.map((f) => `- \u274C \`${f}\``);
-    const tocSentence = failedNewFiles.filteredTocPaths.length > 0 ? `Their entries have been removed from ${failedNewFiles.filteredTocPaths.map((p) => `\`${p}\``).join(", ")} so the target build stays green; the entries return with the files once they are delivered.` : `No \`_toc.yml\` was part of this sync, so nothing was removed from it \u2014 if the target's TOC already lists these files, its build will fail until they are delivered.`;
-    failedFilesNotice = `
-
-### \u26A0\uFE0F Files Failed to Translate
-
-The following new file(s) could not be translated and are **absent from this PR**. ${tocSentence} The error details and recovery steps are in the failure issue this run opens on the source repository.
-
-${lines.join("\n")}`;
-  }
+  const failedFilesNotice = formatFailedFilesNotice(delivery);
+  const noChangeNotice = formatNoChangeNotice(delivery);
   const scopeNotice = formatScopeNotice(scopeSkipped ?? []);
   const stillOpenNotice = formatStillOpenNotice(stillOpen ?? []);
   const lectureSetNotice = lectureSet ? formatLectureSetNotice(lectureSet) : "";
@@ -52786,6 +52817,14 @@ ${lines.join("\n")}`;
     claudeModel: config.claudeModel,
     files: metadataFiles
   };
+  if (delivery && delivery.failed.length > 0) {
+    metadata.failed = delivery.failed.map((f) => ({
+      path: f.path,
+      type: f.type,
+      ...f.previousPath ? { previousPath: f.previousPath } : {},
+      reason: f.detail ? `${f.reason}: ${f.detail}` : f.reason
+    }));
+  }
   const metadataBlock = `<!-- translation-sync-metadata
 ${JSON.stringify(metadata, null, 2)}
 -->`;
@@ -52796,7 +52835,7 @@ This PR contains automated translations from [${sourceRepoOwner}/${sourceRepoNam
 ### Source PR
 **[#${prNumber}${sourcePrTitle ? ` - ${sourcePrTitle}` : ""}](https://github.com/${sourceRepoOwner}/${sourceRepoName}/pull/${prNumber})**
 
-${filesChangedSection}${failedFilesNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
+${filesChangedSection}${failedFilesNotice}${noChangeNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
 
 ### Details
 - **Source Language**: ${config.sourceLanguage}
@@ -56068,6 +56107,7 @@ var SyncOrchestrator = class {
       filesToDelete: [],
       processedFiles: [],
       errors: [],
+      fileErrors: /* @__PURE__ */ new Map(),
       skippedSections: /* @__PURE__ */ new Map(),
       droppedTargetSections: /* @__PURE__ */ new Map()
     };
@@ -56091,6 +56131,7 @@ var SyncOrchestrator = class {
         const errorMessage2 = `Error processing ${file.filename}: ${error4}`;
         this.logger.error(errorMessage2);
         result.errors.push(errorMessage2);
+        result.fileErrors?.set(file.filename, error4 instanceof Error ? error4.message : String(error4));
       }
     }
     this.backfillCitations(files, result, bibliography);
@@ -56911,6 +56952,168 @@ async function checkSyncPremise(input, reader, logger) {
     }
   }
   return result;
+}
+
+// dist/sync-delivery.js
+var NOT_DELIVERED_REASONS = {
+  lectureSetUnread: "its place in the lecture set could not be read",
+  scopeUnread: "whether this edition takes it (`sync-scope: existing`) could not be read",
+  contentUnread: "its content could not be read",
+  editionCopyUnread: "the edition has it (`sync-scope: existing`), but its content could not be read, so it was not translated from scratch",
+  deletedStateUnread: "its state file in the edition could not be read, so whether there is one to delete is unknown",
+  writtenStateUnread: "its state file in the edition could not be read, so the keys it holds besides the ones sync writes could not be kept",
+  premiseStateUnread: "its state file in the edition could not be read, so whether its translation starts from this PR's English is unknown",
+  premiseUnread: "a read the premise check needed failed, so whether its translation starts from this PR's English is unknown",
+  premiseBehind: "held back: its translation is behind this change, and no open translation PR carries the change in between",
+  premiseAhead: "held back: its translation is at a later source commit than this PR's, so this change would undo the source changes made since",
+  bibliographyUnread: "the bibliography could not be read, so nothing was synced"
+};
+var NOTHING_TO_CHANGE_REASONS = {
+  absent: "the edition does not have it, so there is nothing to delete",
+  absentWithState: "the edition has neither it nor its state file, so there is nothing to delete"
+};
+var DETAIL_LIMIT = 200;
+function firstLine(message) {
+  const line = message.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
+  return line.length > DETAIL_LIMIT ? `${line.slice(0, DETAIL_LIMIT - 1)}\u2026` : line;
+}
+function runFileOf(file) {
+  return file.type === "renamed" && file.previousFilename ? { path: file.filename, type: file.type, previousPath: file.previousFilename } : { path: file.filename, type: file.type };
+}
+function runFilesOf(classified) {
+  const path9 = (file) => file.filename;
+  return [
+    ...classified.changedMarkdownFiles.map((f) => ({ path: path9(f), type: "markdown" })),
+    ...classified.renamedMarkdownFiles.map((f) => f.previous_filename ? { path: path9(f), type: "renamed", previousPath: f.previous_filename } : { path: path9(f), type: "renamed" }),
+    ...classified.changedTocFiles.map((f) => ({ path: path9(f), type: "toc" })),
+    ...classified.removedMarkdownFiles.map((f) => ({ path: path9(f), type: "removed" })),
+    ...classified.removedTocFiles.map((f) => ({ path: path9(f), type: "removed" }))
+  ];
+}
+function filesDropped(before, after, excluded = /* @__PURE__ */ new Set()) {
+  const kept = new Set(after.map((f) => f.path));
+  return before.filter((f) => !kept.has(f.path) && !excluded.has(f.path));
+}
+function heldBackBy(before, after, reason) {
+  const kept = new Set(after.map((f) => f.filename));
+  return before.filter((f) => !kept.has(f.filename)).map((f) => ({ file: runFileOf(f), reason: typeof reason === "string" ? reason : reason(f) }));
+}
+function unexplainedError(file, why) {
+  return `Not accounted for: ${file.path}: ${why}. Every file a sync run sets out to sync must end delivered, failed with a reason, or with no change required; this one is recorded as not delivered (QuantEcon/action-translation#259).`;
+}
+function unaccountedError(path9, deleted) {
+  return `Not accounted for: ${path9}: the run ${deleted ? "deleted" : "wrote"} it, but no file this PR delivers accounts for it, so it was left out of the PR (QuantEcon/action-translation#259).`;
+}
+function computeDelivery(input) {
+  const { result, docsFolder } = input;
+  const written = new Set(result.translatedFiles.map((f) => f.path));
+  const deleted = new Set(result.filesToDelete.map((f) => f.path));
+  const processed = new Set(result.processedFiles);
+  const fileErrors = result.fileErrors ?? /* @__PURE__ */ new Map();
+  const heldBack = new Map(input.heldBack.map((n) => [n.file.path, n.reason]));
+  const nothingToChange = new Map(input.nothingToChange.map((n) => [n.file.path, n.reason]));
+  const sent = new Map(input.sent.map((f) => [f.filename, f]));
+  const backfill = result.citationBackfill;
+  const bibPath = backfill?.mergedBib !== void 0 && backfill.bibPath && written.has(backfill.bibPath) ? backfill.bibPath : void 0;
+  const citing = new Set(backfill?.backfilled.keys() ?? []);
+  const errors = [];
+  const unexplained = (file, why) => {
+    errors.push(unexplainedError(file, why));
+    return {
+      file,
+      state: "failed",
+      reason: "the run produced nothing for it and recorded no reason, an engine defect"
+    };
+  };
+  const pathsFor = (file) => {
+    const writes = [];
+    const deletes = [];
+    const write = (p) => written.has(p) && !writes.includes(p) && writes.push(p);
+    const remove = (p) => deleted.has(p) && !deletes.includes(p) && deletes.push(p);
+    if (file.type === "removed") {
+      remove(file.path);
+      remove(stateFileFor(file.path, docsFolder));
+      return { writes, deletes };
+    }
+    write(file.path);
+    if (file.type === "toc")
+      return { writes, deletes };
+    write(stateFileFor(file.path, docsFolder));
+    if (bibPath && citing.has(file.path))
+      write(bibPath);
+    if (file.type === "renamed" && file.previousPath) {
+      remove(file.previousPath);
+      remove(stateFileFor(file.previousPath, docsFolder));
+    }
+    return { writes, deletes };
+  };
+  const files = input.files.map((file) => {
+    const held = heldBack.get(file.path);
+    if (held !== void 0)
+      return { file, state: "failed", reason: held };
+    const none = nothingToChange.get(file.path);
+    if (none !== void 0)
+      return { file, state: "explained", reason: none };
+    const toSync = sent.get(file.path);
+    if (!toSync) {
+      return unexplained(file, "it was neither sent for translation nor held back with a reason");
+    }
+    const error4 = fileErrors.get(file.path);
+    if (error4 !== void 0) {
+      return { file, state: "failed", reason: "its translation failed", detail: firstLine(error4) };
+    }
+    if (processed.has(file.path)) {
+      const paths = pathsFor(file);
+      const own = file.type === "removed" ? paths.deletes.length > 0 : paths.writes[0] === file.path;
+      if (!own) {
+        return unexplained(file, "the run counted it as processed, but wrote nothing for it");
+      }
+      return { file, state: "delivered", ...paths };
+    }
+    if (file.type === "removed" && !toSync.existingFileSha) {
+      return { file, state: "explained", reason: NOTHING_TO_CHANGE_REASONS.absentWithState };
+    }
+    return unexplained(file, "the run produced nothing for it and recorded no error");
+  });
+  const accounted = /* @__PURE__ */ new Set();
+  for (const entry of files) {
+    if (entry.state !== "delivered")
+      continue;
+    for (const p of [...entry.writes, ...entry.deletes])
+      accounted.add(p);
+  }
+  const unaccounted = [];
+  for (const [paths, isDeletion] of [
+    [result.translatedFiles.map((f) => f.path), false],
+    [result.filesToDelete.map((f) => f.path), true]
+  ]) {
+    for (const p of paths) {
+      if (accounted.has(p) || unaccounted.includes(p))
+        continue;
+      unaccounted.push(p);
+      errors.push(unaccountedError(p, isDeletion));
+    }
+  }
+  return { files, accounted, unaccounted, errors };
+}
+function declaredFiles(record) {
+  return record.files.filter((entry) => entry.state === "delivered").map(({ file }) => file.type === "renamed" && file.previousPath ? { path: file.path, type: file.type, previousPath: file.previousPath } : { path: file.path, type: file.type });
+}
+function failedFiles(record, newFiles = []) {
+  const isNew = new Set(newFiles);
+  return record.files.flatMap((entry) => entry.state === "failed" ? [
+    {
+      path: entry.file.path,
+      type: entry.file.type,
+      ...entry.file.previousPath ? { previousPath: entry.file.previousPath } : {},
+      isNew: isNew.has(entry.file.path),
+      reason: entry.reason,
+      ...entry.detail !== void 0 ? { detail: entry.detail } : {}
+    }
+  ] : []);
+}
+function explainedFiles(record) {
+  return record.files.flatMap((entry) => entry.state === "explained" ? [{ path: entry.file.path, reason: entry.reason }] : []);
 }
 
 // dist/recovery-advice.js
@@ -59803,13 +60006,36 @@ async function runSync() {
   }
   const builtInGlossaryDir = getBuiltInGlossaryDir();
   const glossary = await loadGlossary(inputs.targetLanguage, builtInGlossaryDir, inputs.glossaryPath || void 0, coreLogger);
-  const { files: fetchedFiles, errors: fetchErrors, fetchFailedNewFiles } = await fetchAllFileContents(octokit, remaining, inputs, targetOwner, targetRepo, effectiveSha, placement.toc);
+  const listedElsewhere = /* @__PURE__ */ new Set([
+    ...placement.outside.map((file) => file.path),
+    ...placement.tocRemoved,
+    ...(scope?.skipped ?? []).map((skip) => skip.path)
+  ]);
+  const runFiles = runFilesOf(classified).filter((file) => !listedElsewhere.has(file.path));
+  const notDelivered = [
+    ...filesDropped(runFiles, runFilesOf(placement.classified), listedElsewhere).map((file) => ({
+      file,
+      reason: NOT_DELIVERED_REASONS.lectureSetUnread
+    })),
+    ...filesDropped(runFilesOf(placement.classified), runFilesOf(remaining), listedElsewhere).map((file) => ({ file, reason: NOT_DELIVERED_REASONS.scopeUnread }))
+  ];
+  const nothingToChange = [];
+  const { files: fetchedFiles, errors: fetchErrors, fetchFailedNewFiles, absent } = await fetchAllFileContents(octokit, remaining, inputs, targetOwner, targetRepo, effectiveSha, placement.toc);
+  const absentPaths = new Set(absent);
+  for (const file of filesDropped(runFilesOf(remaining), fetchedFiles.map(runFileOf))) {
+    if (absentPaths.has(file.path)) {
+      nothingToChange.push({ file, reason: NOTHING_TO_CHANGE_REASONS.absent });
+    } else {
+      notDelivered.push({ file, reason: NOT_DELIVERED_REASONS.contentUnread });
+    }
+  }
   let filesToSync = fetchedFiles;
   const heldErrors = [];
   if (scope) {
     const held = refuseUnreadLectures(fetchedFiles);
     for (const error4 of held.errors)
       core9.error(error4);
+    notDelivered.push(...heldBackBy(fetchedFiles, held.files, NOT_DELIVERED_REASONS.editionCopyUnread));
     filesToSync = held.files;
     heldErrors.push(...held.errors);
   }
@@ -59818,11 +60044,13 @@ async function runSync() {
   const unreadStates = holdUnreadDeletionStates(filesToSync, stateReads, inputs.docsFolder, `${targetOwner}/${targetRepo}`, takesUpdateMode);
   for (const error4 of unreadStates.errors)
     core9.error(error4);
+  notDelivered.push(...heldBackBy(filesToSync, unreadStates.files, NOT_DELIVERED_REASONS.deletedStateUnread));
   filesToSync = unreadStates.files;
   fetchErrors.push(...unreadStates.errors);
   const unreadWritten = holdUnreadWrittenStates(filesToSync, stateReads, inputs.docsFolder, `${targetOwner}/${targetRepo}`, "It was not synced.", (file) => file.type === "markdown" && takesUpdateMode(file));
   for (const error4 of unreadWritten.errors)
     core9.error(error4);
+  notDelivered.push(...heldBackBy(filesToSync, unreadWritten.files, NOT_DELIVERED_REASONS.writtenStateUnread));
   filesToSync = unreadWritten.files;
   fetchErrors.push(...unreadWritten.errors);
   const premise = await checkSyncPremise({
@@ -59835,6 +60063,13 @@ async function runSync() {
     edition: { owner: targetOwner, repo: targetRepo },
     targetLanguage: inputs.targetLanguage
   }, githubPremiseReader(octokit, { owner: github3.context.repo.owner, repo: github3.context.repo.repo }, { owner: targetOwner, repo: targetRepo }), coreLogger);
+  notDelivered.push(...heldBackBy(filesToSync, premise.files, (file) => {
+    const held = premise.heldBack.find((lecture) => lecture.file === file.filename);
+    if (held) {
+      return held.case === "ahead" ? NOT_DELIVERED_REASONS.premiseAhead : NOT_DELIVERED_REASONS.premiseBehind;
+    }
+    return (premise.unreadStates ?? []).some((unread) => unread.file === file.filename) ? NOT_DELIVERED_REASONS.premiseStateUnread : NOT_DELIVERED_REASONS.premiseUnread;
+  }));
   filesToSync = premise.files;
   fetchErrors.push(...premise.errors);
   const stateConfig = {
@@ -59866,6 +60101,7 @@ async function runSync() {
     filesToDelete: [],
     processedFiles: [],
     errors: [bibliographyError],
+    fileErrors: /* @__PURE__ */ new Map(),
     skippedSections: /* @__PURE__ */ new Map(),
     droppedTargetSections: /* @__PURE__ */ new Map()
   } : await orchestrator.processFiles(filesToSync, glossary, void 0, bibliography, fetchFailedNewFiles);
@@ -59876,6 +60112,23 @@ async function runSync() {
     sourceFiles: placement.sourceFiles
   }, coreLogger);
   result.errors.push(...gaps.errors);
+  const delivery = computeDelivery({
+    files: runFiles,
+    heldBack: bibliographyError ? [
+      ...notDelivered,
+      ...filesToSync.map((file) => ({
+        file: runFileOf(file),
+        reason: NOT_DELIVERED_REASONS.bibliographyUnread
+      }))
+    ] : notDelivered,
+    nothingToChange,
+    sent: bibliographyError ? [] : filesToSync,
+    result,
+    docsFolder: inputs.docsFolder
+  });
+  for (const error4 of delivery.errors)
+    core9.error(error4);
+  result.errors.push(...delivery.errors);
   const hasErrors = result.errors.length > 0;
   if (hasErrors) {
     core9.setFailed(`Translation completed with ${result.errors.length} errors`);
@@ -59890,7 +60143,9 @@ async function runSync() {
   core9.setOutput("api-calls", String(usage.apiCalls));
   core9.info(`API usage: ${formatUsage(usage)}`);
   let prUrl;
-  if (result.translatedFiles.length > 0 || result.filesToDelete.length > 0) {
+  const commitFiles = result.translatedFiles.filter((file) => delivery.accounted.has(file.path));
+  const commitDeletes = result.filesToDelete.filter((file) => delivery.accounted.has(file.path));
+  if (commitFiles.length > 0 || commitDeletes.length > 0) {
     try {
       core9.info("Creating PR in target repository...");
       const sourcePrInfo = await fetchSourcePrInfo(octokit, prNumber);
@@ -59908,28 +60163,22 @@ async function runSync() {
         prReviewers: inputs.prReviewers,
         prTeamReviewers: inputs.prTeamReviewers
       };
-      const delivered = filesToSync.filter((f) => f.type !== "removed" || result.processedFiles.includes(f.filename));
-      const fileMetadata = delivered.map((f) => {
-        const entry = {
-          path: f.filename,
-          type: f.type
-        };
-        if (f.type === "renamed" && f.previousFilename) {
-          entry.previousPath = f.previousFilename;
-        }
-        return entry;
-      });
       const prResult = await createTranslationPR(
         octokit,
-        result.translatedFiles,
-        result.filesToDelete,
+        commitFiles,
+        commitDeletes,
         prConfig,
         coreLogger,
         sourcePrInfo,
         result.skippedSections,
-        fileMetadata,
+        declaredFiles(delivery),
         result.droppedTargetSections,
-        result.failedNewFiles ? { files: result.failedNewFiles, filteredTocPaths: result.filteredTocPaths ?? [] } : void 0,
+        {
+          failed: failedFiles(delivery, result.failedNewFiles ?? []),
+          explained: explainedFiles(delivery),
+          filteredTocPaths: result.filteredTocPaths ?? [],
+          failureIssue: isTestMode ? void 0 : failureIssueTitle(prNumber, inputs.targetLanguage)
+        },
         scope?.skipped,
         // Only the lectures this PR delivers: one that failed is in the
         // failure issue instead.
@@ -59939,7 +60188,7 @@ async function runSync() {
       );
       prUrl = prResult.prUrl;
       core9.setOutput("pr-url", prResult.prUrl);
-      core9.setOutput("files-synced", result.processedFiles.length.toString());
+      core9.setOutput("files-synced", declaredFiles(delivery).length.toString());
     } catch (prError) {
       core9.setFailed(`Failed to create PR: ${prError instanceof Error ? prError.message : String(prError)}`);
       result.errors.push(`PR creation failed: ${prError instanceof Error ? prError.message : String(prError)}`);
@@ -60001,6 +60250,7 @@ async function readEditionFile(octokit, owner, repo, filepath, ref) {
 }
 async function fetchAllFileContents(octokit, classified, inputs, targetOwner, targetRepo, commitSha, sourceToc) {
   const filesToSync = [];
+  const absent = [];
   const fetchErrors = [];
   const fetchFailedNewFiles = [];
   const sourceOwner = github3.context.repo.owner;
@@ -60155,13 +60405,15 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
           existingFileSha,
           isNewFile: false
         });
+      } else {
+        absent.push(file.filename);
       }
     } catch (error4) {
       core9.error(`Error checking removal of ${file.filename}: ${error4}`);
       fetchErrors.push(`Fetch failed (removed): ${file.filename}: ${error4}`);
     }
   }
-  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles };
+  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles, absent };
 }
 async function targetFileIsMissing(octokit, owner, repo, filePath) {
   try {

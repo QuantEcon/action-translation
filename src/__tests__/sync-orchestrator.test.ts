@@ -1219,6 +1219,41 @@ parts:
       expect(stateFile!.sha).toBe('existing-state-blob-sha');
     });
 
+    it('writes no state file for an existing lecture that fails, and records its error by path (#259)', async () => {
+      // The translation drops the source's note, so the parity check fails the
+      // lecture after the model call, just before its state would be written.
+      const processor = (
+        stateOrchestrator as unknown as {
+          processor: { processSectionBased: jest.Mock; processWholeFile: jest.Mock };
+        }
+      ).processor;
+      const dropped = async () => '# 介绍\n\n## 第一节\n\n没有注释\n';
+      processor.processSectionBased.mockImplementation(dropped);
+      processor.processWholeFile.mockImplementation(dropped);
+      const files: FileToSync[] = [
+        {
+          filename: 'lectures/intro.md',
+          type: 'markdown',
+          newContent: '# Introduction\n\n## Section One\n\n```{note}\nA note\n```\n',
+          oldContent: '# Introduction\n\n## Section One\n\nOld\n',
+          targetContent: '# 介绍\n\n## 第一节\n\n旧的\n',
+          existingFileSha: 'target-sha',
+          isNewFile: false,
+        },
+      ];
+
+      const result = await stateOrchestrator.processFiles(files);
+
+      expect(result.processedFiles).toEqual([]);
+      expect(result.translatedFiles).toEqual([]);
+      expect(result.fileErrors?.get('lectures/intro.md')).toEqual(expect.any(String));
+      expect(result.errors).toEqual([
+        expect.stringContaining('Error processing lectures/intro.md:'),
+      ]);
+      // The path-keyed error is the message alone, without that prefix.
+      expect(result.fileErrors?.get('lectures/intro.md')).not.toContain('Error processing');
+    });
+
     it('should not generate state files when stateConfig is absent', async () => {
       // Use the default orchestrator (no stateConfig)
       const files: FileToSync[] = [
