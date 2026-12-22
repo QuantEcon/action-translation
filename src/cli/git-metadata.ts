@@ -228,12 +228,13 @@ export function parseTimelineEntry(line: string, label: 'SOURCE' | 'TARGET'): Ti
   const sha = parts[1].trim();
   const message = parts.slice(2).join('|').trim(); // rejoin if commit message had pipes
 
-  // Extract YYYY-MM-DD from the date string (keep full string for precise sorting)
-  const dateMatch = dateStr.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (!dateMatch) return null;
+  // The day in UTC, as formatDate gives every other date in the prompt, so that
+  // the days printed run in the order of the instants sorted on (#175)
+  const instant = new Date(dateStr);
+  if (!/^\d{4}-\d{2}-\d{2}/.test(dateStr) || Number.isNaN(instant.getTime())) return null;
 
   return {
-    date: dateMatch[1],
+    date: formatDate(instant),
     fullDate: dateStr,
     repo: label,
     sha,

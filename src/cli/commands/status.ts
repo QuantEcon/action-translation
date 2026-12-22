@@ -143,12 +143,12 @@ export function writeStateFailed(result: WriteStateResult): boolean {
 
 /**
  * Why a run that printed its table still failed, or undefined (#175): the `-f`
- * file is in neither repository, or `--check-sync` could check no file. When
+ * file is in neither docs folder, or `--check-sync` could check no file. When
  * it could check some, the others show as ERROR and the run passes.
  */
 export function statusFailure(result: StatusResult): string | undefined {
   const missing = result.entries.find((entry) => entry.status === 'NOT_FOUND');
-  if (missing) return `${missing.file} is in neither repository`;
+  if (missing) return `${missing.file} is in neither repository's docs folder`;
   const checked = result.entries.filter((entry) => entry.contentSync);
   if (checked.length > 0 && checked.every((entry) => entry.contentSync === 'ERROR')) {
     return `--check-sync failed for every file it checked (${checked.length})`;

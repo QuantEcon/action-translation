@@ -38,7 +38,7 @@ export function resolveTargetLanguage(
   throw new Error(
     `No target language. Pass -l <code> (such as -l fr), or set target-language in ${configPath}` +
       (fs.existsSync(configPath)
-        ? ', which exists but does not load as a config with source-language, target-language and docs-folder.'
+        ? ', which exists but cannot be read, or does not set source-language, target-language and docs-folder.'
         : ', which does not exist.')
   );
 }

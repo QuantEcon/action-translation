@@ -1848,7 +1848,7 @@ describe('statusFailure (#175)', () => {
 
   it('fails a run whose -f file is in neither repository, and passes the others', async () => {
     expect(statusFailure(await check({ file: 'a_typo.md' }))).toBe(
-      'a_typo.md is in neither repository'
+      "a_typo.md is in neither repository's docs folder"
     );
     expect(statusFailure(await check({ file: 'one.md' }))).toBeUndefined();
     expect(statusFailure(await check({}))).toBeUndefined();

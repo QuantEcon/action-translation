@@ -128,7 +128,9 @@ export function checkConfig(targetPath: string): CheckResult {
         name: '.translate/config.yml',
         status: 'fail',
         message: 'Config file not found',
-        details: ['Run `translate status --write-state` or `translate setup` to create it'],
+        details: [
+          'Run `translate status --write-state -l <code>` or `translate setup` to create it',
+        ],
       };
     }
     // A file that does not load is named as such, a repeated key among them,

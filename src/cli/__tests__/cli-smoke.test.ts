@@ -100,17 +100,48 @@ describe('CLI smoke tests', () => {
       expect(stdout).toContain('--target');
     });
 
-    // A folder with no ToC has no lecture set, so a bulk run stops there and
-    // says why (#449); before, it reported 0 files and exited 0.
     // The rules are unit-tested (statusFailure); this pins the exit code (#175).
     it('status -f exits 1 for a file neither repository has, after the table', async () => {
       const args = ['-s', '/tmp', '-t', '/tmp', '-l', 'zh-cn', '-f', 'a_typo.md'];
       const { code, stdout, stderr } = await run(['status', ...args, '--json']);
       expect(code).toBe(1);
       expect(JSON.parse(stdout).entries[0].status).toBe('NOT_FOUND');
-      expect(stderr).toContain('❌ a_typo.md is in neither repository.');
+      expect(stderr).toContain("❌ a_typo.md is in neither repository's docs folder.");
     });
 
+    // process.exit() drops what a pipe has not taken yet: on macOS, all past
+    // the first 64 KB, so a failed run's JSON did not parse. Linux writes pipes
+    // at once, so this passes there either way.
+    it('status --json arrives whole from a run that exits 1', async () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'status-json-'));
+      try {
+        const [source, target] = ['source', 'target'].map((repo) => path.join(root, repo));
+        const names = Array.from({ length: 500 }, (_, i) => `lecture_${i}_${'x'.repeat(100)}`);
+        const toc = (files: string[]) =>
+          `format: jb-book\nroot: intro\nchapters:\n${files.map((f) => `- file: ${f}\n`).join('')}`;
+        for (const [repo, files] of [
+          [source, names],
+          [target, ['other']],
+        ] as const) {
+          fs.mkdirSync(repo);
+          fs.writeFileSync(path.join(repo, '_toc.yml'), toc([...files]));
+          for (const file of ['intro', ...files]) {
+            fs.writeFileSync(path.join(repo, `${file}.md`), `# ${file}\n`);
+          }
+        }
+        fs.rmSync(path.join(target, 'intro.md'));
+        const args = ['-s', source, '-t', target, '-d', '.', '-l', 'fr', '--write-state', '--json'];
+        const { code, stdout } = await run(['status', ...args]);
+        expect(code).toBe(1);
+        expect(stdout.length).toBeGreaterThan(64 * 1024);
+        expect(JSON.parse(stdout).entries.length).toBeGreaterThan(500);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    // A folder with no ToC has no lecture set, so a bulk run stops there and
+    // says why (#449); before, it reported 0 files and exited 0.
     it('status exits 1 with the reader’s message when the source has no docs folder', async () => {
       const { code, stderr } = await run([
         'status',

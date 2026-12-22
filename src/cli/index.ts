@@ -314,15 +314,16 @@ program
 
       // With --json the record is in the JSON. Either way, a run that wrote
       // no state file, or failed to write one, exits 1 (#401).
+      // Set, not process.exit(): that cuts off JSON still on its way down a pipe.
       if (result.writeState) {
         if (!opts.json) console.log(formatWriteStateSummary(result.writeState, opts.target));
-        if (writeStateFailed(result.writeState)) process.exit(1);
+        if (writeStateFailed(result.writeState)) process.exitCode = 1;
       }
 
       const failure = statusFailure(result);
       if (failure) {
         console.error(`\n❌ ${failure}.`);
-        process.exit(1);
+        process.exitCode = 1;
       }
     } catch (error) {
       fail(error);
@@ -613,7 +614,7 @@ program
       // names is the whole run (#175).
       if (opts.file && result.summary.skipped > 0) {
         console.error(`\n❌ ${opts.file}: ${result.results[0].warnings.join('; ')}.`);
-        process.exit(1);
+        process.exitCode = 1;
       }
     } catch (error) {
       fail(error);

@@ -945,11 +945,11 @@ function findResumableRun(
     if (progress.source === sourceName && progress.language === language) return undefined;
     return `it is a run of ${progress.source} in ${progress.language}`;
   };
-  const refusal = (what: string, runs: Array<{ dir: string; reason?: string }>) =>
+  const refusal = (what: string, runs: Array<{ dir: string; reason?: string }>, elsewhere = '') =>
     new Error(
       `${what}:\n` +
         runs.map((run) => `  ${run.dir}: ${run.reason}`).join('\n') +
-        '\nRun without --resume to start a new run in a folder of its own.' +
+        `\nRun without --resume${elsewhere} to start a new run in a folder of its own.` +
         (runs.some((run) => run.reason === unnamed)
           ? ` Or, if the older run is one of ${wanted}, add "source": "${sourceName}" and ` +
             `"language": "${language}" to its .resync/_progress.json, and resume it.`
@@ -961,7 +961,11 @@ function findResumableRun(
     const progress = readProgress(outputPath, logger);
     const reason = mismatch(progress);
     if (progress && !reason) return { outputDir: outputPath, progress };
-    throw refusal(`Cannot resume this run as ${wanted}`, [{ dir: outputPath, reason }]);
+    throw refusal(
+      `Cannot resume this run as ${wanted}`,
+      [{ dir: outputPath, reason }],
+      ', and with --output outside this folder,'
+    );
   }
 
   // Case 2: Repo-scoped subfolder (e.g., ./reports/lecture-python-intro) — find most recent run

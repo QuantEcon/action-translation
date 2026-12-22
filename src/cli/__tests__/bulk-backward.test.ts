@@ -844,7 +844,9 @@ describe('runBackwardBulk --resume takes only a run of this edition (#175)', () 
       const error = (await resume(output).catch((e: Error) => e)) as Error;
       expect(error.message).toContain(`${dir}: `);
       expect(error.message).toContain(reason);
-      expect(error.message).toContain('Run without --resume to start a new run');
+      // Without --resume, a run folder named with --output would hold the new run
+      const elsewhere = output === dir ? ', and with --output outside this folder,' : '';
+      expect(error.message).toContain(`Run without --resume${elsewhere} to start a new run`);
       expect(error.message.includes('add "source": "source" and "language": "fr"')).toBe(!corrupt);
     }
     expect(fs.readFileSync(path.join(dir, 'cobweb.md'), 'utf-8')).toBe('an earlier report');

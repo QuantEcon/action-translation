@@ -18,7 +18,7 @@ and the 2026-12-15 review's, each checked against the code first. Decision recor
 - **Commit times** (`git-metadata.ts`) are sorted and counted by instant. No other command in
   `src/cli/` compares them as text.
 - **Exit codes.** `status --check-sync` exits 1 when every file failed, `status -f` when
-  neither repository has the file, `headingmap -f` when either lacks it. Bulk `backward`,
+  neither repository's docs folder has the file, `headingmap -f` when either lacks it. Bulk `backward`,
   `forward` and `init` already exit 1 when any file failed, and bulk `status` throws.
 - **Uncommitted English.** `init`, `forward` and `status --write-state` name a lecture whose
   source file has uncommitted changes, and go on.
@@ -60,4 +60,20 @@ The bundle does not change: only CLI modules did.
 
 ## Review
 
-Pending.
+One independent review (class D, Opus, at `2ae9704`): ready with nits, nothing to fix first. It
+ran 41 mutations of its own, all caught, and tried concurrent runs, a killed run and its resume,
+and unusual paths and configs. Fixed after it, each with a test:
+
+- **The timeline's dates are in UTC.** The order was right, but each line showed its author's
+  local day, so the model could still read the English as newer than a later translation.
+- **`status` and `headingmap` set the exit code and let the process end.** `process.exit()` cut
+  `--json` output off at 64 KB on a macOS pipe. `status --write-state` had this before.
+- **Three messages:** `doctor`'s command to create a config has the `-l` it now needs; a missing
+  `-f` file is in neither repository's docs folder, not in neither repository; and a refused
+  resume of a run named with `--output` says to point it elsewhere for a new run.
+
+Left: a refused `--resume` or `-f` prints its message twice, the second time with a stack, as
+most errors from these commands do; and a bulk `backward` with nothing to analyse still makes
+a folder, now a new one each time.
+
+3,384 tests across 93 suites after the fixes.

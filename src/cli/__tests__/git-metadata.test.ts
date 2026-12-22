@@ -356,7 +356,10 @@ describe('git-metadata', () => {
           'Translate it',
           'Add lecture',
         ]);
-        expect(timeline!.estimatedSyncDate).toBe('2026-03-10');
+        // The model sees the days alone, so they are all in UTC: 10 March for the
+        // first two would put the later revision before the sync point
+        expect(timeline!.entries.map((e) => e.date)).toEqual(Array(3).fill('2026-03-09'));
+        expect(timeline!.estimatedSyncDate).toBe('2026-03-09');
         expect(timeline!.sourceCommitsAfterSync).toBe(1);
       } finally {
         fs.rmSync(root, { recursive: true, force: true });

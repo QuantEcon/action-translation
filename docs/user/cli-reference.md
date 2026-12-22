@@ -81,7 +81,7 @@ npx translate status -s <source-path> -t <target-path> [options]
 
 An `UNLISTED` lecture is listed so that it cannot go stale unnoticed ([#449](https://github.com/QuantEcon/action-translation/issues/449), ruling 4). It is only reported: `--write-state` leaves its state file as it is, `--check-sync` does not triage it, and `forward` does not resync it. Put it back in the ToC, or remove it with its state file; `-f` still works on it. A `.md` file outside the lecture sets with no state file, such as a `README.md`, is not listed. With `--json`, `summary.unlisted` counts them.
 
-**Exit codes.** `status` reports, so it exits 0 whatever states it finds. It exits 1, after printing the table, when the `-f` file is in neither repository, when `--check-sync` failed for every file it checked, or when `--write-state` wrote no state file or failed to write one. When `--check-sync` fails for some files only, they show as `ERROR` and the run exits 0.
+**Exit codes.** `status` reports, so it exits 0 whatever states it finds. It exits 1, after printing the table, when the `-f` file is in neither repository's docs folder, when `--check-sync` failed for every file it checked, or when `--write-state` wrote no state file or failed to write one. When `--check-sync` fails for some files only, they show as `ERROR` and the run exits 0.
 
 **Example:**
 
