@@ -1043,7 +1043,40 @@ async function rebaseSinglePR(
           inputs.docsFolder
         );
 
-  const result = await orchestrator.processFiles(filesToSync, glossary, rebaseCache, bibliography);
+  // A new lecture the PR did not deliver (#259) is not in its `files`, so the
+  // rebuild does not retry it: the failure issue on the source PR has its
+  // recovery. Sync left its entry out of the PR's ToC (#156), and a rebuilt
+  // ToC, mirrored from the source again, leaves it out too while `main` still
+  // lacks the lecture. Only a 404 means `main` lacks it; a failed read stops
+  // the rebuild, with the re-run advice.
+  const undeliveredNew: string[] = [];
+  if (filesToSync.some((file) => file.type === 'toc')) {
+    for (const entry of metadata.failed ?? []) {
+      if (entry.isNew !== true || !isDocsMarkdownPath(entry.path, inputs.docsFolder)) continue;
+      const read = await readEditionFile(octokit, owner, repo, entry.path, baseSha);
+      if (read.status === 'error') {
+        const what = `${entry.path} from ${owner}/${repo} at ${baseSha.slice(0, 7)}`;
+        throw new RebaseReadError(
+          `Could not read ${what}, which says whether the rebuilt ToC lists it ` +
+            `(${read.message}); branch left untouched`,
+          [],
+          [],
+          [],
+          false,
+          [{ file: entry.path, read: what, status: read.message }]
+        );
+      }
+      if (read.status === 'missing') undeliveredNew.push(entry.path);
+    }
+  }
+
+  const result = await orchestrator.processFiles(
+    filesToSync,
+    glossary,
+    rebaseCache,
+    bibliography,
+    undeliveredNew
+  );
 
   // Throw before the branch is touched: a commit of only the successful files
   // drops the errored files' previous translations from the PR, then the

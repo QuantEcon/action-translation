@@ -92,12 +92,19 @@ export interface TranslationSyncMetadata {
   /**
    * The files the run set out to sync and did not deliver, each with its
    * reason (#259). Absent when every file was delivered, and on PRs created
-   * before this field existed. Nothing in the engine reads it back.
+   * before this field existed. Rebase reads only its new files' paths, to keep
+   * their entries out of a rebuilt ToC.
    */
   failed?: Array<{
     path: string;
     type?: 'markdown' | 'renamed' | 'removed' | 'toc';
     previousPath?: string;
+    /**
+     * The edition did not have the file, so the PR's ToC left its entry out
+     * (#156). Rebase keeps it out of a rebuilt ToC while the edition still
+     * lacks the file. Absent for a file the edition has.
+     */
+    isNew?: boolean;
     reason: string;
   }>;
 }
@@ -606,6 +613,7 @@ export function buildPrBody(
       path: f.path,
       type: f.type,
       ...(f.previousPath ? { previousPath: f.previousPath } : {}),
+      ...(f.isNew ? { isNew: true } : {}),
       reason: f.detail ? `${f.reason}: ${f.detail}` : f.reason,
     }));
   }
@@ -937,5 +945,24 @@ export function validateSyncMetadata(
       problems.push(...metadataPathProblems(`${at}.previousPath`, entry.previousPath, docsFolder));
     }
   });
+  // Rebase reads a failed new lecture's path, to keep it out of a rebuilt ToC
+  // (#259), so the same checks apply to it.
+  if (metadata.failed !== undefined) {
+    if (!Array.isArray(metadata.failed)) {
+      problems.push('failed is not an array');
+    } else {
+      metadata.failed.forEach((entry, index) => {
+        const at = `failed[${index}]`;
+        if (entry === null || typeof entry !== 'object') {
+          problems.push(`${at} is not an object`);
+          return;
+        }
+        problems.push(...metadataPathProblems(`${at}.path`, entry.path, docsFolder));
+        if (entry.isNew !== undefined && typeof entry.isNew !== 'boolean') {
+          problems.push(`${at}.isNew ${JSON.stringify(entry.isNew)} is not true or false`);
+        }
+      });
+    }
+  }
   return problems;
 }

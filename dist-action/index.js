@@ -52822,6 +52822,7 @@ ${lines.join("\n")}`;
       path: f.path,
       type: f.type,
       ...f.previousPath ? { previousPath: f.previousPath } : {},
+      ...f.isNew ? { isNew: true } : {},
       reason: f.detail ? `${f.reason}: ${f.detail}` : f.reason
     }));
   }
@@ -53011,6 +53012,23 @@ function validateSyncMetadata(metadata, docsFolder, sourceRepo = "") {
       problems.push(...metadataPathProblems(`${at}.previousPath`, entry.previousPath, docsFolder));
     }
   });
+  if (metadata.failed !== void 0) {
+    if (!Array.isArray(metadata.failed)) {
+      problems.push("failed is not an array");
+    } else {
+      metadata.failed.forEach((entry, index) => {
+        const at = `failed[${index}]`;
+        if (entry === null || typeof entry !== "object") {
+          problems.push(`${at} is not an object`);
+          return;
+        }
+        problems.push(...metadataPathProblems(`${at}.path`, entry.path, docsFolder));
+        if (entry.isNew !== void 0 && typeof entry.isNew !== "boolean") {
+          problems.push(`${at}.isNew ${JSON.stringify(entry.isNew)} is not true or false`);
+        }
+      });
+    }
+  }
   return problems;
 }
 
@@ -59836,7 +59854,21 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
     { owner, repo, ref: baseSha },
     inputs.docsFolder
   );
-  const result = await orchestrator.processFiles(filesToSync, glossary, rebaseCache, bibliography);
+  const undeliveredNew = [];
+  if (filesToSync.some((file) => file.type === "toc")) {
+    for (const entry of metadata.failed ?? []) {
+      if (entry.isNew !== true || !isDocsMarkdownPath(entry.path, inputs.docsFolder))
+        continue;
+      const read = await readEditionFile(octokit, owner, repo, entry.path, baseSha);
+      if (read.status === "error") {
+        const what = `${entry.path} from ${owner}/${repo} at ${baseSha.slice(0, 7)}`;
+        throw new RebaseReadError(`Could not read ${what}, which says whether the rebuilt ToC lists it (${read.message}); branch left untouched`, [], [], [], false, [{ file: entry.path, read: what, status: read.message }]);
+      }
+      if (read.status === "missing")
+        undeliveredNew.push(entry.path);
+    }
+  }
+  const result = await orchestrator.processFiles(filesToSync, glossary, rebaseCache, bibliography, undeliveredNew);
   if (result.errors.length > 0) {
     throw new Error(`translation produced ${result.errors.length} error(s); branch left untouched: ${result.errors.join("; ")}`);
   }

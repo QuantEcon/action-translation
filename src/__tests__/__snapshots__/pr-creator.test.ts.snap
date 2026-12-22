@@ -104,6 +104,7 @@ The following sections exist in the current translation but have **no counterpar
     {
       "path": "lectures/new_lecture.md",
       "type": "markdown",
+      "isNew": true,
       "reason": "its translation failed"
     }
   ]
