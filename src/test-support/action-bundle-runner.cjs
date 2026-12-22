@@ -48,6 +48,14 @@
  *   pullStates     optional { "<number>": state } a PR reads back as; "open"
  *   treeUnchanged  optional: a new tree comes back as its base tree
  *   gitFailures    optional { trees | commits | refs: status } that call answers
+ *   pullFiles      optional { "<number>": [paths] | { status } }: the files an
+ *                  open PR changes, as `pulls.listFiles` lists them; a PR not
+ *                  listed changes none
+ *   commits        optional { "<sha>": { "<path>": content } | { status } |
+ *                  { truncated: true } }: the edition's whole tree at a commit,
+ *                  whose blobs are then served too (#368)
+ *   mergeBase      optional: the SHA where the edition's `main` and a PR's
+ *                  branch parted, as a comparison of the two reports it
  *
  * A path the scenario does not list answers 404. In an array of answers, the
  * last one answers every later read. An update to an issue the source
@@ -72,6 +80,7 @@
 /* eslint-disable @typescript-eslint/no-var-requires */
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 
 const [scenarioPath, logPath] = process.argv.slice(2);
@@ -206,12 +215,29 @@ function readSourceTree(ref) {
   return json(200, { sha: ref, tree, truncated: Boolean(answer && answer.truncated) });
 }
 
+/** The edition's blobs, by SHA, for the files of `scenario.commits`. */
+const blobs = new Map();
+function readEditionTree(sha) {
+  const answer = (scenario.commits ?? {})[sha];
+  if (answer === undefined) return notFound();
+  if (typeof answer.status === 'number') return json(answer.status, { message: 'tree unread' });
+  if (answer.truncated === true) return json(200, { sha, tree: [], truncated: true });
+  const tree = Object.entries(answer).map(([path, content]) => {
+    const blob = crypto.createHash('sha1').update(content).digest('hex');
+    blobs.set(blob, content);
+    return { path, mode: '100644', type: 'blob', sha: blob };
+  });
+  return json(200, { sha, tree, truncated: false });
+}
+
 const CONTENTS = /^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/;
 const GIT_TREE = /^\/repos\/([^/]+\/[^/]+)\/git\/trees\/(.+)$/;
 const ISSUE = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
 const ISSUE_LABELS = /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/labels$/;
 const ISSUE_COMMENTS = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/;
 const PULL = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/;
+const PULL_FILES = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/files$/;
+const GIT_BLOB = /^\/repos\/([^/]+\/[^/]+)\/git\/blobs\/(.+)$/;
 const GIT_COMMIT = /^\/repos\/([^/]+\/[^/]+)\/git\/commits\/([^/]+)$/;
 const GIT_REF = /^\/repos\/([^/]+\/[^/]+)\/git\/refs\/(.+)$/;
 const COMPARE = /^\/repos\/([^/]+\/[^/]+)\/compare\/(.+)$/;
@@ -268,6 +294,31 @@ function answerGitHub(request) {
   const mergedPrFilesPath = `/repos/${TARGET}/pulls/${PR_NUMBER}/files`;
   if (method === 'GET' && scenario.mergedPrFiles && path === mergedPrFilesPath) {
     return json(200, scenario.mergedPrFiles);
+  }
+  const pullFiles = path.match(PULL_FILES);
+  if (method === 'GET' && pullFiles && pullFiles[1] === TARGET) {
+    const answer = scenario.pullFiles?.[pullFiles[2]] ?? [];
+    return Array.isArray(answer)
+      ? json(
+          200,
+          answer.map((filename) => ({ filename, status: 'modified' }))
+        )
+      : json(answer.status, { message: 'files unread' });
+  }
+  const headOf = (scenario.openPulls ?? []).find(
+    (open) => path === `/repos/${TARGET}/git/ref/heads/${open.head.ref}`
+  );
+  if (method === 'GET' && headOf) {
+    return json(200, { ref: `refs/heads/${headOf.head.ref}`, object: { sha: headOf.head.sha } });
+  }
+  if (method === 'GET' && compare && compare[1] === TARGET && scenario.mergeBase) {
+    return json(200, { merge_base_commit: { sha: scenario.mergeBase }, files: [], commits: [] });
+  }
+  if (method === 'GET' && gitTree && gitTree[1] === TARGET) return readEditionTree(gitTree[2]);
+  const blob = path.match(GIT_BLOB);
+  if (method === 'GET' && blob && blob[1] === TARGET && blobs.has(blob[2])) {
+    const content = Buffer.from(blobs.get(blob[2])).toString('base64');
+    return json(200, { sha: blob[2], encoding: 'base64', content });
   }
   if (method === 'GET' && path === `/repos/${TARGET}/pulls`) {
     // GitHub names every PR's head repository; a fixture that leaves it out is

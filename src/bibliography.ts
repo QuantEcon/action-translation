@@ -344,6 +344,9 @@ export function bibKeySet(parsed: ParsedBib): Set<string> {
   return new Set(parsed.byKey.keys());
 }
 
+/** The line `appendBibEntries` puts above the first entry it adds to a bibliography. */
+const BACKFILL_HEADER = '% --- Entries below added automatically by action-translation (#117) ---';
+
 /**
  * Append entries to a bibliography, preserving everything already there.
  *
@@ -355,9 +358,63 @@ export function appendBibEntries(targetBib: string, entries: BibEntry[]): string
   if (entries.length === 0) return targetBib;
   const base = targetBib.replace(/\s*$/, '');
   const block = entries.map((e) => e.raw.trim()).join('\n\n');
-  const header = '% --- Entries below added automatically by action-translation (#117) ---';
-  const needsHeader = !targetBib.includes(header);
-  return `${base}\n\n${needsHeader ? `${header}\n\n` : ''}${block}\n`;
+  const needsHeader = !targetBib.includes(BACKFILL_HEADER);
+  return `${base}\n\n${needsHeader ? `${BACKFILL_HEADER}\n\n` : ''}${block}\n`;
+}
+
+/**
+ * Merge a branch's bibliography with `main`'s, entry by entry (#368). Two
+ * branches that each append an entry conflict as text and not as bibliographies.
+ *
+ * `fork` is the file where the two parted. An entry one side added, edited or
+ * removed is taken from that side. What both changed, each in its own way, is in
+ * `conflicts` for a person to settle, by key: nothing is dropped quietly. The
+ * text outside the entries (comments, `@string`s) counts as one more of them.
+ *
+ * The result is `main`'s file with the branch's changes made to it, so the PR's
+ * diff shows those alone; or the reverse, when the branch is the side that
+ * changed the text outside the entries.
+ */
+export function mergeBibliographies(
+  fork: string,
+  main: string,
+  branch: string
+): { merged: string; conflicts: string[] } {
+  const outside = (content: string) =>
+    parseBib(content)
+      .entries.reduce(
+        (text, entry) => text.replace(entry.raw, ''),
+        content.replace(BACKFILL_HEADER, '')
+      )
+      .replace(/\s+/g, ' ')
+      .trim();
+  const onMain = outside(branch) === outside(fork) || outside(branch) === outside(main);
+  const [start, other] = onMain ? [main, branch] : [branch, main];
+  const conflicts: string[] = [];
+  if (!onMain && outside(main) !== outside(fork)) conflicts.push('the text outside its entries');
+
+  const [forkBib, startBib, otherBib] = [fork, start, other].map(parseBib);
+  const textOf = (bib: ParsedBib, key: string) =>
+    bib.byKey
+      .get(key)
+      ?.map((entry) => entry.raw)
+      .join('\n');
+  const startKeys = new Set([...startBib.byKey.keys()].map((key) => key.toLowerCase()));
+
+  let merged = start;
+  const added: BibEntry[] = [];
+  for (const key of new Set([...forkBib.byKey.keys(), ...otherBib.byKey.keys()])) {
+    const [before, mine, theirs] = [forkBib, startBib, otherBib].map((bib) => textOf(bib, key));
+    if (theirs === before || theirs === mine) continue;
+    if (mine === before && mine !== undefined && merged.includes(mine)) {
+      merged = merged.replace(mine, () => theirs ?? '');
+    } else if (mine === before && !startKeys.has(key.toLowerCase())) {
+      added.push(...(otherBib.byKey.get(key) ?? []));
+    } else {
+      conflicts.push(key);
+    }
+  }
+  return { merged: appendBibEntries(merged, added), conflicts };
 }
 
 /**

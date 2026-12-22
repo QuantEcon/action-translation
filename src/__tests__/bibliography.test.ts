@@ -16,6 +16,7 @@ import {
   bibKeySet,
   buildCitationNotice,
   extractCitationKeys,
+  mergeBibliographies,
   parseBib,
   parseBibliographyMode,
   parseBibtexBibfiles,
@@ -175,6 +176,59 @@ describe('appendBibEntries', () => {
 
   it('is a no-op for an empty entry list', () => {
     expect(appendBibEntries('@article{A,\n}\n', [])).toBe('@article{A,\n}\n');
+  });
+});
+
+describe('mergeBibliographies', () => {
+  const entry = (key: string, title = key) => `@book{${key},\n  title = {${title}}\n}\n`;
+  const FORK = `${entry('A')}\n${entry('B')}`;
+  const added = (key: string, title?: string) => appendBibEntries(FORK, entriesOf(key, title));
+  const entriesOf = (key: string, title?: string) => parseBib(entry(key, title)).entries;
+
+  it("appends the branch's new entries to main's, once each", () => {
+    const { merged, conflicts } = mergeBibliographies(
+      FORK,
+      added('Main'),
+      appendBibEntries(added('Main'), entriesOf('Branch'))
+    );
+    expect(conflicts).toEqual([]);
+    expect(merged).toBe(appendBibEntries(added('Main'), entriesOf('Branch')));
+  });
+
+  it.each([
+    ['edited', `${entry('A')}\n${entry('B', 'Corrected $& here')}`, 'Corrected $& here'],
+    ['removed', entry('A'), undefined],
+  ])('keeps an entry the branch %s, where main left it alone', (_what, branch, title) => {
+    const { merged, conflicts } = mergeBibliographies(FORK, added('Main'), branch);
+    expect(conflicts).toEqual([]);
+    expect([...parseBib(merged).byKey.keys()].sort()).toEqual(
+      title ? ['A', 'B', 'Main'] : ['A', 'Main']
+    );
+    if (title) expect(merged).toContain(title);
+  });
+
+  it("keeps main's edit to an entry the branch left alone", () => {
+    const main = `${entry('A', 'Localised')}\n${entry('B')}`;
+    const { merged, conflicts } = mergeBibliographies(FORK, main, added('Branch'));
+    expect(conflicts).toEqual([]);
+    expect(merged).toBe(appendBibEntries(main, entriesOf('Branch')));
+  });
+
+  it.each([
+    ['an entry both edited', entry('A', 'One') + entry('B'), entry('A', 'Two') + entry('B'), 'A'],
+    ['an entry main edited and the branch removed', FORK.replace('{A}', '{X}'), entry('B'), 'A'],
+    ['an entry both added, with different text', added('C', 'One'), added('C', 'Two'), 'C'],
+    ['an entry both added, in different case', added('key'), added('Key'), 'Key'],
+    ['comments both changed', `% one\n${FORK}`, `% two\n${FORK}`, 'the text outside its entries'],
+  ])('reports %s', (_what, main, branch, conflict) => {
+    expect(mergeBibliographies(FORK, main, branch).conflicts).toEqual([conflict]);
+  });
+
+  it('keeps what the branch changed outside the entries, with the entries of both', () => {
+    const branch = `@string{jpe = {JPE}}\n${added('Branch')}`;
+    const { merged, conflicts } = mergeBibliographies(FORK, added('Main'), branch);
+    expect(conflicts).toEqual([]);
+    expect(merged).toBe(appendBibEntries(branch, entriesOf('Main')));
   });
 });
 

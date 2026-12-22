@@ -47922,19 +47922,45 @@ function parseBib(content) {
   }
   return { entries, byKey, unterminated };
 }
+var BACKFILL_HEADER = "% --- Entries below added automatically by action-translation (#117) ---";
 function appendBibEntries(targetBib, entries) {
   if (entries.length === 0)
     return targetBib;
   const base = targetBib.replace(/\s*$/, "");
   const block = entries.map((e) => e.raw.trim()).join("\n\n");
-  const header = "% --- Entries below added automatically by action-translation (#117) ---";
-  const needsHeader = !targetBib.includes(header);
+  const needsHeader = !targetBib.includes(BACKFILL_HEADER);
   return `${base}
 
-${needsHeader ? `${header}
+${needsHeader ? `${BACKFILL_HEADER}
 
 ` : ""}${block}
 `;
+}
+function mergeBibliographies(fork, main, branch) {
+  const outside = (content) => parseBib(content).entries.reduce((text, entry) => text.replace(entry.raw, ""), content.replace(BACKFILL_HEADER, "")).replace(/\s+/g, " ").trim();
+  const onMain = outside(branch) === outside(fork) || outside(branch) === outside(main);
+  const [start, other] = onMain ? [main, branch] : [branch, main];
+  const conflicts = [];
+  if (!onMain && outside(main) !== outside(fork))
+    conflicts.push("the text outside its entries");
+  const [forkBib, startBib, otherBib] = [fork, start, other].map(parseBib);
+  const textOf = (bib, key) => bib.byKey.get(key)?.map((entry) => entry.raw).join("\n");
+  const startKeys = new Set([...startBib.byKey.keys()].map((key) => key.toLowerCase()));
+  let merged = start;
+  const added = [];
+  for (const key of /* @__PURE__ */ new Set([...forkBib.byKey.keys(), ...otherBib.byKey.keys()])) {
+    const [before, mine, theirs] = [forkBib, startBib, otherBib].map((bib) => textOf(bib, key));
+    if (theirs === before || theirs === mine)
+      continue;
+    if (mine === before && mine !== void 0 && merged.includes(mine)) {
+      merged = merged.replace(mine, () => theirs ?? "");
+    } else if (mine === before && !startKeys.has(key.toLowerCase())) {
+      added.push(...otherBib.byKey.get(key) ?? []);
+    } else {
+      conflicts.push(key);
+    }
+  }
+  return { merged: appendBibEntries(merged, added), conflicts };
 }
 function parseBibtexBibfiles(configYaml) {
   const lines = configYaml.split("\n");
@@ -51822,6 +51848,7 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
       type: "blob",
       content: file.content
     })),
+    ...params.entries ?? [],
     ...deletions.map((path9) => ({ path: path9, mode: "100644", type: "blob", sha: null }))
   ];
   if (tree.length === 0)
@@ -51835,7 +51862,7 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
     repo,
     message: params.message,
     tree: created.data.sha,
-    parents: [baseSha]
+    parents: [...params.parents ?? [baseSha]]
   }), logger, policy);
   return { unchanged: false, sha: commit.data.sha, treeSha: created.data.sha };
 }
@@ -56494,60 +56521,6 @@ async function refreshStaleBranch(octokit, owner, repo, prNumber) {
   }
 }
 
-// dist/rebase-plan.js
-function planRebaseRead(reads) {
-  if (reads.onMain === "found") {
-    if (reads.atBaseline === void 0 || reads.atBaseline === "found")
-      return { action: "update" };
-    if (reads.sourceParent === "found")
-      return { action: "update" };
-    if (reads.atBaseline === "error")
-      return { action: "error", reason: "baseline-read" };
-    if (reads.sourceParent === void 0 || reads.sourceParent === "error") {
-      return { action: "error", reason: "source-parent-read" };
-    }
-    if (reads.onBranch === void 0 || reads.onBranch === "error") {
-      return { action: "error", reason: "branch-read" };
-    }
-    return reads.onBranch === "found" ? { action: "added-on-main-since-opened" } : { action: "update" };
-  }
-  if (reads.onMain === "error")
-    return { action: "error", reason: "main-read" };
-  if (reads.newPathOnMain === "found")
-    return { action: "update-at-new-path" };
-  if (reads.newPathOnMain === "error")
-    return { action: "error", reason: "main-read" };
-  if (reads.atBaseline === void 0)
-    return { action: "error", reason: "no-baseline" };
-  if (reads.atBaseline === "error")
-    return { action: "error", reason: "baseline-read" };
-  if (reads.onBranch === void 0 || reads.onBranch === "error") {
-    return { action: "error", reason: "branch-read" };
-  }
-  if (reads.atBaseline === "found") {
-    return reads.onBranch === "found" ? { action: "deleted-since-opened" } : { action: "drop" };
-  }
-  return reads.onBranch === "found" ? { action: "carry" } : { action: "translate-new" };
-}
-var RebaseReadError = class extends Error {
-  deletedSinceOpened;
-  addedOnMainSinceOpened;
-  unreadStates;
-  otherErrors;
-  failedReads;
-  heldBack;
-  constructor(message, deletedSinceOpened, addedOnMainSinceOpened = [], unreadStates = [], otherErrors = false, failedReads = [], heldBack = []) {
-    super(message);
-    this.deletedSinceOpened = deletedSinceOpened;
-    this.addedOnMainSinceOpened = addedOnMainSinceOpened;
-    this.unreadStates = unreadStates;
-    this.otherErrors = otherErrors;
-    this.failedReads = failedReads;
-    this.heldBack = heldBack;
-    this.name = "RebaseReadError";
-  }
-};
-
 // dist/sync-premise.js
 function recordedSourceSha(stateYaml) {
   let parsed;
@@ -57129,6 +57102,15 @@ function rebaseFailureComment(input) {
   }
   return lines.join("\n");
 }
+function mergeFailureComment(input) {
+  return [
+    `\u26A0\uFE0F **Not brought up to date** after #${input.mergedPrNumber} was merged.`,
+    "",
+    `Error: ${input.error}`,
+    "",
+    `This PR's branch was left as it was, and nothing was translated. If the error is a failed request, re-run the failed rebase workflow run. Otherwise merge \`${input.baseBranch}\` into this branch by hand, and in the bibliography keep both sides' entries. No lecture needs to be regenerated for this.`
+  ].join("\n");
+}
 var MAX_LISTED_PROBLEMS = 20;
 var MAX_PROBLEM_LENGTH = 300;
 function invalidMetadataComment(mergedPrNumber, problems, workflowSource) {
@@ -57147,6 +57129,184 @@ function invalidMetadataComment(mergedPrNumber, problems, workflowSource) {
     ]
   ].join("\n");
 }
+
+// dist/rebase-merge.js
+var isBibliography = (path9) => path9.endsWith(".bib");
+var short2 = (sha) => sha.slice(0, 7);
+var named = (paths) => paths.map((path9) => `\`${path9}\``).join(", ");
+function planBranchMerge(fork, main, branch) {
+  const same = (a, b) => a?.sha === b?.sha && a?.mode === b?.mode;
+  const entries = [];
+  const bibliographies = [];
+  const conflicts = [];
+  for (const path9 of /* @__PURE__ */ new Set([...fork.keys(), ...branch.keys()])) {
+    const [before, theirs, ours] = [fork.get(path9), main.get(path9), branch.get(path9)];
+    if (same(ours, before) || same(ours, theirs))
+      continue;
+    if (same(theirs, before)) {
+      entries.push(ours ? { path: path9, mode: ours.mode, type: ours.type, sha: ours.sha } : { path: path9, mode: "100644", type: "blob", sha: null });
+    } else if (isBibliography(path9) && theirs && ours) {
+      bibliographies.push(path9);
+    } else {
+      conflicts.push(path9);
+    }
+  }
+  return { entries, bibliographies, conflicts };
+}
+async function mergeMain(octokit, params, logger, policy) {
+  const { owner, repo, branch, baseBranch } = params;
+  const { git, repos } = octokit.rest;
+  const read = (what, call) => withRetry(`reading ${what}`, call, logger, policy).then(({ data }) => data);
+  const headOf = async (name) => (await read(name, () => git.getRef({ owner, repo, ref: `heads/${name}` }))).object.sha;
+  const treeOf = async (sha) => {
+    const { tree, truncated } = await read(`the files at ${short2(sha)}`, () => git.getTree({ owner, repo, tree_sha: sha, recursive: "1" }));
+    if (truncated)
+      throw new Error(`GitHub did not list every file at ${short2(sha)}`);
+    return new Map(tree.filter((file) => file.type !== "tree").map((file) => [file.path, file]));
+  };
+  const textOf = async (file) => {
+    if (!file)
+      return "";
+    const blob = await read(file.path, () => git.getBlob({ owner, repo, file_sha: file.sha }));
+    return Buffer.from(blob.content, "base64").toString("utf8");
+  };
+  const mainSha = await headOf(baseBranch);
+  const headSha = await headOf(branch);
+  const { merge_base_commit: forked } = await read(`where ${branch} left ${baseBranch}`, () => repos.compareCommitsWithBasehead({
+    owner,
+    repo,
+    basehead: `${mainSha}...${headSha}`,
+    per_page: 1
+  }));
+  const fork = await treeOf(forked.sha);
+  const main = await treeOf(mainSha);
+  const head = await treeOf(headSha);
+  const { entries, bibliographies, conflicts } = planBranchMerge(fork, main, head);
+  if (bibliographies.length === 0)
+    return [];
+  if (conflicts.length > 0) {
+    throw new Error(`${baseBranch} and this PR have both changed ${named(conflicts)}`);
+  }
+  const files = [];
+  for (const path9 of bibliographies) {
+    const merge3 = mergeBibliographies(await textOf(fork.get(path9)), await textOf(main.get(path9)), await textOf(head.get(path9)));
+    if (merge3.conflicts.length > 0) {
+      throw new Error(`${baseBranch} and this PR have each changed the same part of \`${path9}\`: ` + merge3.conflicts.join(", "));
+    }
+    files.push({ path: path9, content: merge3.merged });
+  }
+  const built = await buildCommit(octokit, {
+    owner,
+    repo,
+    baseSha: mainSha,
+    parents: [headSha, mainSha],
+    files,
+    entries,
+    deletions: [],
+    message: `Merge ${baseBranch} (${short2(mainSha)}) into ${branch} after #${params.mergedPrNumber}
+
+Both sides' bibliography entries are kept: ${bibliographies.join(", ")}`
+  }, logger, policy);
+  if (built.unchanged)
+    throw new Error(`${baseBranch} already holds everything this PR changes`);
+  await git.updateRef({ owner, repo, ref: `heads/${branch}`, sha: built.sha, force: false });
+  return bibliographies;
+}
+async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT_RETRY) {
+  const { owner, repo, pullNumber, baseBranch, mergedPrNumber } = params;
+  const comment = async (body) => {
+    try {
+      await octokit.rest.issues.createComment({ owner, repo, issue_number: pullNumber, body });
+    } catch {
+      logger.warning(`Could not post a comment on PR #${pullNumber}`);
+    }
+  };
+  let merged;
+  try {
+    const changed = await withRetry(`listing the files of PR #${pullNumber}`, () => octokit.paginate(octokit.rest.pulls.listFiles, {
+      owner,
+      repo,
+      pull_number: pullNumber,
+      per_page: 100
+    }), logger, policy);
+    const shared = changed.map((f) => f.filename).filter((path9) => params.mergedFiles.has(path9));
+    if (!shared.some(isBibliography)) {
+      if (shared.length > 0) {
+        logger.warning(`PR #${pullNumber}: also changes ${shared.join(", ")}, which its metadata does not declare, so the rebase leaves it alone. If GitHub shows a conflict there, merge ${baseBranch} into the branch by hand.`);
+      }
+      return "none";
+    }
+    merged = await mergeMain(octokit, params, logger, policy);
+  } catch (error4) {
+    const message = error4 instanceof Error ? error4.message : String(error4);
+    logger.error(`PR #${pullNumber}: could not merge ${baseBranch} into it \u2014 ${message}`);
+    await comment(mergeFailureComment({ mergedPrNumber, baseBranch, error: message }));
+    return "failed";
+  }
+  if (merged.length === 0) {
+    logger.info(`PR #${pullNumber}: its bibliography does not conflict with ${baseBranch}.`);
+    return "none";
+  }
+  logger.info(`PR #${pullNumber}: merged ${baseBranch} into it, keeping both sides' entries in ${merged.join(", ")}. No lecture was rebuilt.`);
+  await comment(`\u267B\uFE0F **Merged \`${baseBranch}\` into this branch** after #${mergedPrNumber} was merged.
+
+Both PRs change ${named(merged)}. Both sides' entries are kept, and nothing else on this branch was changed: no lecture was rebuilt or translated.`);
+  return "merged";
+}
+
+// dist/rebase-plan.js
+function planRebaseRead(reads) {
+  if (reads.onMain === "found") {
+    if (reads.atBaseline === void 0 || reads.atBaseline === "found")
+      return { action: "update" };
+    if (reads.sourceParent === "found")
+      return { action: "update" };
+    if (reads.atBaseline === "error")
+      return { action: "error", reason: "baseline-read" };
+    if (reads.sourceParent === void 0 || reads.sourceParent === "error") {
+      return { action: "error", reason: "source-parent-read" };
+    }
+    if (reads.onBranch === void 0 || reads.onBranch === "error") {
+      return { action: "error", reason: "branch-read" };
+    }
+    return reads.onBranch === "found" ? { action: "added-on-main-since-opened" } : { action: "update" };
+  }
+  if (reads.onMain === "error")
+    return { action: "error", reason: "main-read" };
+  if (reads.newPathOnMain === "found")
+    return { action: "update-at-new-path" };
+  if (reads.newPathOnMain === "error")
+    return { action: "error", reason: "main-read" };
+  if (reads.atBaseline === void 0)
+    return { action: "error", reason: "no-baseline" };
+  if (reads.atBaseline === "error")
+    return { action: "error", reason: "baseline-read" };
+  if (reads.onBranch === void 0 || reads.onBranch === "error") {
+    return { action: "error", reason: "branch-read" };
+  }
+  if (reads.atBaseline === "found") {
+    return reads.onBranch === "found" ? { action: "deleted-since-opened" } : { action: "drop" };
+  }
+  return reads.onBranch === "found" ? { action: "carry" } : { action: "translate-new" };
+}
+var RebaseReadError = class extends Error {
+  deletedSinceOpened;
+  addedOnMainSinceOpened;
+  unreadStates;
+  otherErrors;
+  failedReads;
+  heldBack;
+  constructor(message, deletedSinceOpened, addedOnMainSinceOpened = [], unreadStates = [], otherErrors = false, failedReads = [], heldBack = []) {
+    super(message);
+    this.deletedSinceOpened = deletedSinceOpened;
+    this.addedOnMainSinceOpened = addedOnMainSinceOpened;
+    this.unreadStates = unreadStates;
+    this.otherErrors = otherErrors;
+    this.failedReads = failedReads;
+    this.heldBack = heldBack;
+    this.name = "RebaseReadError";
+  }
+};
 
 // dist/action/review.js
 var core8 = __toESM(require_core(), 1);
@@ -57477,15 +57637,15 @@ function reattributeFindings(findings, files) {
   const namedHolds = (filename, span) => holds(filename, span) || (texts.get(filename)?.unspaced ?? []).some((text) => text.includes(withoutSpaces(span)));
   const reattributed = [];
   const result = findings.map((finding, index) => {
-    const named = finding.file;
-    if (named === null || !texts.get(named)?.bothSides)
+    const named2 = finding.file;
+    if (named2 === null || !texts.get(named2)?.bothSides)
       return finding;
     const spans = quotedSpans(finding.description);
     if (spans.length === 0)
       return finding;
-    if (spans.some((span) => namedHolds(named, span)))
+    if (spans.some((span) => namedHolds(named2, span)))
       return finding;
-    const others = [...texts.keys()].filter((filename) => filename !== named);
+    const others = [...texts.keys()].filter((filename) => filename !== named2);
     const found = [];
     let nowhere = 0;
     let destination;
@@ -57509,7 +57669,7 @@ function reattributeFindings(findings, files) {
       return finding;
     if (nowhere > 1 || nowhere === 1 && found.length < 2)
       return finding;
-    reattributed.push({ index, from: named, to: destination });
+    reattributed.push({ index, from: named2, to: destination });
     return { ...finding, file: destination, location: null };
   });
   return { findings: result, reattributed };
@@ -59175,6 +59335,7 @@ async function runRebase() {
   core9.info(`Found ${siblingPRs.length} open translation PR(s). Checking for file overlaps...`);
   let rebasedCount = 0;
   let refreshedCount = 0;
+  let mergedCount = 0;
   let closedCount = 0;
   let skippedCount = 0;
   let errorCount = 0;
@@ -59213,6 +59374,23 @@ async function runRebase() {
       const prFilePaths = metadata.files.map((f) => f.path);
       overlapping = prFilePaths.filter((p) => mergedFilePaths.has(p));
       if (overlapping.length === 0) {
+        if (!isResyncPull(metadata, pr.head.ref)) {
+          const outcome2 = await mergeSharedBibliography(octokit, {
+            owner,
+            repo,
+            pullNumber: pr.number,
+            branch: pr.head.ref,
+            baseBranch: defaultBranch,
+            mergedPrNumber,
+            mergedFiles: mergedFilePaths
+          }, coreLogger);
+          if (outcome2 === "merged")
+            mergedCount++;
+          if (outcome2 === "failed")
+            errorCount++;
+          if (outcome2 !== "none")
+            continue;
+        }
         if (!inputs.rebaseStaleSiblings) {
           core9.info(`PR #${pr.number}: No file overlap with merged PR \u2014 skipping.`);
           skippedCount++;
@@ -59319,8 +59497,9 @@ The translation content is preserved; only unchanged sections were updated to ma
     }
   }
   const refreshedNote = inputs.rebaseStaleSiblings ? `, ${refreshedCount} refreshed` : "";
+  const mergedNote = mergedCount > 0 ? `, ${mergedCount} merged with ${defaultBranch}` : "";
   const closedNote = closedCount > 0 ? `, ${closedCount} closed (nothing left to carry)` : "";
-  const summary2 = `\u267B\uFE0F Rebase complete: ${rebasedCount} rebased${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
+  const summary2 = `\u267B\uFE0F Rebase complete: ${rebasedCount} rebased${mergedNote}${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
   if (errorCount > 0) {
     core9.setFailed(summary2);
   } else {

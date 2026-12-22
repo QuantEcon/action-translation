@@ -32,6 +32,7 @@ import { isOwnTranslationPull, isTranslationBranch, PullHeadRef } from './branch
 import { FAILURE_ISSUE_LABEL } from './contracts.js';
 import { refreshStaleBranch } from './rebase-siblings.js';
 import { writeRebasedBranch } from './git-commit.js';
+import { mergeSharedBibliography } from './rebase-merge.js';
 import {
   AddedLecture,
   DeletedLecture,
@@ -121,6 +122,9 @@ async function run(): Promise<void> {
  * 3. For each conflicted PR, parse metadata and re-run the sync pipeline
  * 4. Force-push the result to the existing PR branch
  * 5. Post a comment explaining the rebase
+ *
+ * A PR that conflicts on the bibliography alone gets `main` merged into its
+ * branch instead of steps 3 and 4 (#368, rebase-merge.ts).
  */
 async function runRebase(): Promise<void> {
   core.info('Getting rebase mode inputs...');
@@ -174,7 +178,9 @@ async function runRebase(): Promise<void> {
     pull_number: mergedPrNumber,
     per_page: 100,
   });
-  const mergedFilePaths = new Set(mergedPrFiles.map((f: { filename: string }) => f.filename));
+  const mergedFilePaths = new Set<string>(
+    mergedPrFiles.map((f: { filename: string }) => f.filename)
+  );
 
   // List all open PRs in this repo (paginate — sibling PRs beyond 100 must still rebase)
   const openPRs = await octokit.paginate(octokit.rest.pulls.list, {
@@ -230,6 +236,7 @@ async function runRebase(): Promise<void> {
 
   let rebasedCount = 0;
   let refreshedCount = 0;
+  let mergedCount = 0;
   let closedCount = 0;
   let skippedCount = 0;
   let errorCount = 0;
@@ -294,6 +301,29 @@ async function runRebase(): Promise<void> {
       const prFilePaths = metadata.files.map((f) => f.path);
       overlapping = prFilePaths.filter((p) => mergedFilePaths.has(p));
       if (overlapping.length === 0) {
+        // The bibliography is never declared, so two PRs that conflict on it alone
+        // do not overlap here (#368). `main` is merged into the sibling instead of
+        // the sibling being rebuilt, which would undo reviewers' edits to its
+        // lectures. A `translate forward` PR is left to its usual treatment.
+        if (!isResyncPull(metadata, pr.head.ref)) {
+          const outcome = await mergeSharedBibliography(
+            octokit,
+            {
+              owner,
+              repo,
+              pullNumber: pr.number,
+              branch: pr.head.ref,
+              baseBranch: defaultBranch,
+              mergedPrNumber,
+              mergedFiles: mergedFilePaths,
+            },
+            coreLogger
+          );
+          if (outcome === 'merged') mergedCount++;
+          if (outcome === 'failed') errorCount++;
+          if (outcome !== 'none') continue;
+        }
+
         // No overlap means no merge conflict, so there is nothing to re-translate. The
         // branch is still behind the new base though, and its checks are now stale —
         // which is the whole complaint in #115 for a `forward` wave, where every PR
@@ -422,8 +452,9 @@ async function runRebase(): Promise<void> {
   }
 
   const refreshedNote = inputs.rebaseStaleSiblings ? `, ${refreshedCount} refreshed` : '';
+  const mergedNote = mergedCount > 0 ? `, ${mergedCount} merged with ${defaultBranch}` : '';
   const closedNote = closedCount > 0 ? `, ${closedCount} closed (nothing left to carry)` : '';
-  const summary = `♻️ Rebase complete: ${rebasedCount} rebased${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
+  const summary = `♻️ Rebase complete: ${rebasedCount} rebased${mergedNote}${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
   if (errorCount > 0) {
     // A rebase run that failed PRs must fail the workflow — every error above
     // was caught per-PR, so without this the run reports green (#160/F37).

@@ -655,6 +655,28 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
   return lines.join('\n');
 }
 
+/**
+ * The comment posted on a sync PR that shares only the bibliography with the
+ * merged one, when `main` could not be merged into it (#368). Nothing in its
+ * lectures is in question, so neither regenerating one nor a resync is offered.
+ */
+export function mergeFailureComment(input: {
+  mergedPrNumber: number;
+  baseBranch: string;
+  error: string;
+}): string {
+  return [
+    `⚠️ **Not brought up to date** after #${input.mergedPrNumber} was merged.`,
+    '',
+    `Error: ${input.error}`,
+    '',
+    "This PR's branch was left as it was, and nothing was translated. If the error is a failed " +
+      'request, re-run the failed rebase workflow run. Otherwise merge ' +
+      `\`${input.baseBranch}\` into this branch by hand, and in the bibliography keep both ` +
+      "sides' entries. No lecture needs to be regenerated for this.",
+  ].join('\n');
+}
+
 /** The most problems an invalid-metadata comment lists, and the longest each may be. */
 const MAX_LISTED_PROBLEMS = 20;
 const MAX_PROBLEM_LENGTH = 300;
