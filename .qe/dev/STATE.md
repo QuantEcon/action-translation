@@ -587,7 +587,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- On `fix/259-declared-equals-delivered`: **3,403 tests across 93 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- On `fix/259-declared-equals-delivered`: **3,405 tests across 93 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the

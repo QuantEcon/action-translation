@@ -2124,6 +2124,12 @@ async function fetchAllFileContents(
       fetchErrors.push(`Fetch failed (renamed): ${file.filename}: ${error}`);
       if ((await editionRead(octokit, targetOwner, targetRepo, file.filename)) !== 'absent') {
         newPathNotAbsent.push(file.filename);
+      } else if (
+        !file.previous_filename ||
+        (await editionRead(octokit, targetOwner, targetRepo, file.previous_filename)) === 'absent'
+      ) {
+        // Under neither name: new to the edition, as a new file that failed is.
+        fetchFailedNewFiles.push(file.filename);
       }
     }
   }

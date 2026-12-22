@@ -52550,6 +52550,7 @@ function formatLectureSetSummary(report, errors) {
 // dist/pr-creator.js
 var SYNC_METADATA_SCHEMA_VERSION = 1;
 var PENDING_SECTIONS_RECOVERY = "If that PR is abandoned, recover the lecture with `translate forward -f <file>`, run from a checkout of the source's default branch, where `<file>` is the lecture's path inside the docs folder. That regenerates the whole lecture, so on a lecture that has been natively reviewed, add the missing sections by hand instead.";
+var MAX_PR_BODY_LENGTH = 65536;
 var FILES_FAILED_HEADING = "### \u26A0\uFE0F Files Failed";
 var NO_CHANGE_HEADING = "### Files With No Change Required";
 function fileLabel(file) {
@@ -52594,7 +52595,7 @@ function formatRenamedTocWarning(entries) {
     const back = at.map((e) => `\`${e.listed}\` to \`${e.edition}\``).join(", ");
     return `
 
-\u26A0\uFE0F **Change this PR's ToC before merging.** \`${toc}\` comes from the source, so it lists ${listed}, the new ${one ? "name of a rename" : "names of renames"} this PR did not deliver, and not ${edition}, the ${one ? "name" : "names"} the edition has ${one ? "the lecture" : "the lectures"} under. The target build fails until ${one ? "the entry is" : "the entries are"} changed back: ${back}. Once ${one ? "the rename is" : "a rename is"} delivered, change ${one ? "it" : "its entry"} to the new name again.`;
+\u26A0\uFE0F **Change this PR's ToC before merging.** \`${toc}\` comes from the source, so it lists ${listed}, the new ${one ? "name of a rename" : "names of renames"} this PR did not deliver, and not ${edition}, the ${one ? "name" : "names"} the edition has ${one ? "the lecture" : "the lectures"} under. The target build fails until ${one ? "the entry is" : "the entries are"} changed back: ${back}. Do it just before merging: a rebase of this PR takes the source's ToC again and undoes the change. Once ${one ? "the rename is" : "a rename is"} delivered, change ${one ? "it" : "its entry"} to the new name again.`;
   }).join("");
 }
 function formatNoChangeNotice(notice2) {
@@ -52805,6 +52806,10 @@ The following sections exist in the current translation but have **no counterpar
 ${lines.join("\n")}`;
   }
   const failedFilesNotice = formatFailedFilesNotice(delivery);
+  const briefFailedFilesNotice = formatFailedFilesNotice(delivery && {
+    ...delivery,
+    failed: delivery.failed.map((file) => ({ ...file, detail: void 0 }))
+  });
   const noChangeNotice = formatNoChangeNotice(delivery);
   const scopeNotice = formatScopeNotice(scopeSkipped ?? []);
   const stillOpenNotice = formatStillOpenNotice(stillOpen ?? []);
@@ -52847,14 +52852,14 @@ ${lines.join("\n")}`;
   const metadataBlock = `<!-- translation-sync-metadata
 ${metadataJson}
 -->`;
-  return `## Automated Translation Sync
+  const withFailedFiles = (notice2) => `## Automated Translation Sync
 
 This PR contains automated translations from [${sourceRepoOwner}/${sourceRepoName}](https://github.com/${sourceRepoOwner}/${sourceRepoName}).
 
 ### Source PR
 **[#${prNumber}${sourcePrTitle ? ` - ${sourcePrTitle}` : ""}](https://github.com/${sourceRepoOwner}/${sourceRepoName}/pull/${prNumber})**
 
-${filesChangedSection}${failedFilesNotice}${noChangeNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
+${filesChangedSection}${notice2}${noChangeNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
 
 ### Details
 - **Source Language**: ${config.sourceLanguage}
@@ -52865,6 +52870,8 @@ ${filesChangedSection}${failedFilesNotice}${noChangeNotice}${stillOpenNotice}${s
 *This PR was created automatically by the [translation action](https://github.com/quantecon/action-translation).*
 
 ${metadataBlock}`;
+  const body = withFailedFiles(failedFilesNotice);
+  return body.length <= MAX_PR_BODY_LENGTH ? body : withFailedFiles(briefFailedFilesNotice);
 }
 function buildPrTitle(translatedFiles, filesToDelete, config, sourcePrInfo) {
   if (sourcePrInfo?.title) {
@@ -57335,7 +57342,7 @@ function tocLines(entries) {
     "**The ToC.** The translation PR's `_toc.yml` needs a change by hand for the lectures this run did not deliver: `translate init -f` and `translate forward -f` do not change a `_toc.yml` the edition has, and a later sync mirrors the source's ToC only when the source PR it syncs changes the ToC.",
     "",
     ...removed.map(({ file, toc }) => `- \`${stem(file, toc)}\` in \`${toc}\`: this sync left it out, as the edition does not have \`${file}\`. Add it back where the source's ToC lists it once the lecture is in the edition.`),
-    ...renamed.map((entry) => `- \`${entry.listed}\` in \`${entry.toc}\`: the translation PR lists the new name, which the edition does not have. Change it back to \`${entry.edition}\` before merging that PR, and to \`${entry.listed}\` again once the rename is delivered.`)
+    ...renamed.map((entry) => `- \`${entry.listed}\` in \`${entry.toc}\`: the translation PR lists the new name, which the edition does not have. Change it back to \`${entry.edition}\` just before merging that PR, as a rebase of it undoes the change, and to \`${entry.listed}\` again once the rename is delivered.`)
   ];
 }
 function isResyncPull(metadata, headRef) {
@@ -60471,6 +60478,8 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
       fetchErrors.push(`Fetch failed (renamed): ${file.filename}: ${error4}`);
       if (await editionRead(octokit, targetOwner, targetRepo, file.filename) !== "absent") {
         newPathNotAbsent.push(file.filename);
+      } else if (!file.previous_filename || await editionRead(octokit, targetOwner, targetRepo, file.previous_filename) === "absent") {
+        fetchFailedNewFiles.push(file.filename);
       }
     }
   }

@@ -181,8 +181,9 @@ describe('computeDelivery', () => {
     expect(record.errors).toEqual([]);
   });
 
-  it('attaches the bibliography append to the lecture whose citations it is for', () => {
+  it('attaches the bibliography append only to the lecture whose citations it is for', () => {
     const a = markdown('lectures/a.md');
+    const b = markdown('lectures/b.md');
     const backfill: CitationPlan = {
       bibPath: 'lectures/_static/quant-econ.bib',
       mergedBib: '@book{x}',
@@ -193,13 +194,14 @@ describe('computeDelivery', () => {
       errors: [],
     } as unknown as CitationPlan;
     const record = computeDelivery(
-      input([a], {
+      input([a, b], {
         translatedFiles: [
           write('lectures/a.md', 'sha-a'),
           write(STATE_A),
+          write('lectures/b.md', 'sha-b'),
           write('lectures/_static/quant-econ.bib', 'sha-bib'),
         ],
-        processedFiles: ['lectures/a.md'],
+        processedFiles: ['lectures/a.md', 'lectures/b.md'],
         citationBackfill: backfill,
       })
     );
@@ -207,6 +209,7 @@ describe('computeDelivery', () => {
     expect(record.files[0]).toMatchObject({
       writes: ['lectures/a.md', STATE_A, 'lectures/_static/quant-econ.bib'],
     });
+    expect(record.files[1]).toMatchObject({ writes: ['lectures/b.md'] });
     expect(record.unaccounted).toEqual([]);
   });
 

@@ -435,8 +435,9 @@ function tocLines(entries: FailureIssueInput['tocEntries']): string[] {
     ...renamed.map(
       (entry) =>
         `- \`${entry.listed}\` in \`${entry.toc}\`: the translation PR lists the new name, which ` +
-        `the edition does not have. Change it back to \`${entry.edition}\` before merging that ` +
-        `PR, and to \`${entry.listed}\` again once the rename is delivered.`
+        `the edition does not have. Change it back to \`${entry.edition}\` just before merging ` +
+        `that PR, as a rebase of it undoes the change, and to \`${entry.listed}\` again once ` +
+        'the rename is delivered.'
     ),
   ];
 }

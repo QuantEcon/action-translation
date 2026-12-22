@@ -82,7 +82,7 @@ ToC is worse than none. Translation is unchanged.
 **The metadata's `reason` is the clause alone.** The first line of a translation error is in
 the body and the failure issue. Carrying it in the metadata too cost about 615 characters a
 file, so about 105 failures passed GitHub's 65,536-character body limit and the PR could not
-be opened.
+be opened. The body leaves the errors out too when they would take it past that limit.
 
 **Not decided**:
 - **Rebase does not compute the record.** It rebuilds exactly `files`, stops on any error, and

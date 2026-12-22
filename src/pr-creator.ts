@@ -147,6 +147,9 @@ export interface DeliveryNotice {
   failureIssue?: string;
 }
 
+/** GitHub refuses a longer PR body, and with it the PR. */
+export const MAX_PR_BODY_LENGTH = 65_536;
+
 /** The PR-body heading for the files a sync run did not deliver (#259). */
 export const FILES_FAILED_HEADING = '### ⚠️ Files Failed';
 
@@ -219,7 +222,8 @@ function formatRenamedTocWarning(entries: RenamedTocEntry[]): string {
         `lists ${listed}, the new ${one ? 'name of a rename' : 'names of renames'} this PR did ` +
         `not deliver, and not ${edition}, the ${one ? 'name' : 'names'} the edition has ` +
         `${one ? 'the lecture' : 'the lectures'} under. The target build fails until ` +
-        `${one ? 'the entry is' : 'the entries are'} changed back: ${back}. Once ` +
+        `${one ? 'the entry is' : 'the entries are'} changed back: ${back}. Do it just before ` +
+        "merging: a rebase of this PR takes the source's ToC again and undoes the change. Once " +
         `${one ? 'the rename is' : 'a rename is'} delivered, change ${one ? 'it' : 'its entry'} ` +
         'to the new name again.'
       );
@@ -602,6 +606,14 @@ export function buildPrBody(
   // each with its reason, from the delivery record (#259, #156), and the files
   // it had nothing to change for. Absent when there are none.
   const failedFilesNotice = formatFailedFilesNotice(delivery);
+  // The same without the error details, which the failure issue and the run
+  // log have, for a body that would be longer than GitHub takes.
+  const briefFailedFilesNotice = formatFailedFilesNotice(
+    delivery && {
+      ...delivery,
+      failed: delivery.failed.map((file) => ({ ...file, detail: undefined })),
+    }
+  );
   const noChangeNotice = formatNoChangeNotice(delivery);
 
   // Lectures `sync-scope: existing` left out (#344). Absent under `all`, so
@@ -670,14 +682,14 @@ export function buildPrBody(
     .replace(/>/g, '\\u003e');
   const metadataBlock = `<!-- translation-sync-metadata\n${metadataJson}\n-->`;
 
-  return `## Automated Translation Sync
+  const withFailedFiles = (notice: string) => `## Automated Translation Sync
 
 This PR contains automated translations from [${sourceRepoOwner}/${sourceRepoName}](https://github.com/${sourceRepoOwner}/${sourceRepoName}).
 
 ### Source PR
 **[#${prNumber}${sourcePrTitle ? ` - ${sourcePrTitle}` : ''}](https://github.com/${sourceRepoOwner}/${sourceRepoName}/pull/${prNumber})**
 
-${filesChangedSection}${failedFilesNotice}${noChangeNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
+${filesChangedSection}${notice}${noChangeNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
 
 ### Details
 - **Source Language**: ${config.sourceLanguage}
@@ -688,6 +700,9 @@ ${filesChangedSection}${failedFilesNotice}${noChangeNotice}${stillOpenNotice}${s
 *This PR was created automatically by the [translation action](https://github.com/quantecon/action-translation).*
 
 ${metadataBlock}`;
+
+  const body = withFailedFiles(failedFilesNotice);
+  return body.length <= MAX_PR_BODY_LENGTH ? body : withFailedFiles(briefFailedFilesNotice);
 }
 
 /**

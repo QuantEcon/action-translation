@@ -155,3 +155,32 @@ On Matt's yes, over the range `4fb55b2..6d11188`. Should-fix first: one should-f
 - A rename whose source fetch failed, with neither name in the edition, still gets the warning.
 
 **Tests**: 3,402 → 3,403 across 93 suites.
+
+## Fable review and Copilot's (#502, at `edae222`, 2026-12-23)
+
+The PR changes `docs/`, so its merge publishes the docs site and it gets a class E review.
+Fable: ready with nits, three should-fix that don't block. Copilot's automatic review left two
+threads.
+
+- **The ToC edit does not survive a rebase.** The body, the failure issue and the FAQ told an
+  editor to change a failed rename's entry back by hand, and a rebase of the PR takes the
+  source's ToC again. All three now say to do it just before merging, and why.
+- **A rename whose source fetch failed, with neither name in the edition**, was not marked new
+  and got the warning. It is new now, and its entry is left out, so the last of the known
+  limits above is gone. One more read, of the old path, on that path only.
+- **The changelog said rebase no longer retries a failed _new_ lecture.** It retries no failed
+  lecture, new or not.
+- **A body past GitHub's 65,536 characters** lost the whole PR, delivered translations
+  included: 150 failed renames with long errors were enough. The body now leaves the errors out
+  when it would be too long; the failure issue and the run log have them. That fits about 230
+  failed renames, or 335 other failed lectures; beyond that the list alone is too long.
+- **Declined: failing a lecture whose translation comes back unchanged** (Copilot). A typo fixed
+  in the English rightly changes nothing in the translation, and the state file must still move
+  on. Saying so in the body would be right, and #259's first box asks for it; not done here.
+
+**Breaks**: Fable ran 21, and five survived. Two were known. The bibliography attributed to
+every lecture is now caught. The other two change nothing a run can reach: `files-synced` taken
+from `processedFiles`, and a processed removal with a SHA and no deletion. Four breaks of this
+round's code, all caught.
+
+**Tests**: 3,403 → 3,405 across 93 suites.

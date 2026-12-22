@@ -140,8 +140,8 @@ describe('failure issue (#281)', () => {
         "`lectures/sub/n.md`. Add it back where the source's ToC lists it once the lecture is " +
         'in the edition.',
       '- `a-new` in `lectures/_toc.yml`: the translation PR lists the new name, which the ' +
-        'edition does not have. Change it back to `a` before merging that PR, and to `a-new` ' +
-        'again once the rename is delivered.',
+        'edition does not have. Change it back to `a` just before merging that PR, as a rebase ' +
+        'of it undoes the change, and to `a-new` again once the rename is delivered.',
     ]);
   });
 

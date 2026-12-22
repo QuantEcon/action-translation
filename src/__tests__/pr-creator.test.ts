@@ -13,6 +13,7 @@
 
 import {
   buildPrBody,
+  MAX_PR_BODY_LENGTH,
   buildPrTitle,
   buildLabelSet,
   createTranslationPR,
@@ -368,8 +369,9 @@ describe('the failed and no-change notices (#259)', () => {
       "⚠️ **Change this PR's ToC before merging.** `lectures/_toc.yml` comes from the source, " +
         'so it lists `c-new` and `d-new`, the new names of renames this PR did not deliver, and ' +
         'not `c` and `d`, the names the edition has the lectures under. The target build fails ' +
-        'until the entries are changed back: `c-new` to `c`, `d-new` to `d`. Once a rename is ' +
-        'delivered, change its entry to the new name again.'
+        'until the entries are changed back: `c-new` to `c`, `d-new` to `d`. Do it just before ' +
+        "merging: a rebase of this PR takes the source's ToC again and undoes the change. Once a " +
+        'rename is delivered, change its entry to the new name again.'
     );
     expect(lines.filter((line) => line.includes('`lectures/sub/_toc.yml` comes from'))).toEqual([
       expect.stringContaining('lists `e-new`, the new name of a rename this PR did not deliver'),
@@ -483,6 +485,39 @@ describe('the failed and no-change notices (#259)', () => {
 
     expect(body.split(detail)).toHaveLength(151);
     expect(body.length).toBeLessThan(65_536);
+  });
+
+  it('leaves the errors out, and nothing else, of a body GitHub would refuse as too long', () => {
+    const buildWith = (count: number) => {
+      const failed = Array.from({ length: count }, (_, i) => ({
+        ...renamed,
+        path: `lectures/renamed-lecture-${i}.md`,
+        previousPath: `lectures/lecture-${i}.md`,
+        detail: 'x'.repeat(199),
+      }));
+      const files = [{ path: 'lectures/b.md', content: 'b', sha: 'sha-b' }];
+      const declared = [{ path: 'lectures/b.md', type: 'markdown' }];
+      const notice = { failed, filteredTocPaths: [] };
+      return buildPrBody(
+        files,
+        [],
+        baseConfig,
+        undefined,
+        undefined,
+        undefined,
+        declared,
+        undefined,
+        notice
+      );
+    };
+
+    // 100 failed renames fit with their errors; 150 do not.
+    expect(buildWith(100).split('x'.repeat(199))).toHaveLength(101);
+    const body = buildWith(150);
+    expect(body.length).toBeLessThanOrEqual(MAX_PR_BODY_LENGTH);
+    expect(body).not.toContain('xxx');
+    expect(body.split('\n').filter((line) => line.startsWith('- ❌ '))).toHaveLength(150);
+    expect(parseTranslationSyncMetadata(body)?.failed).toHaveLength(150);
   });
 
   it('adds no failed field to the metadata when every file was delivered', () => {
