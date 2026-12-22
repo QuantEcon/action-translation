@@ -55,11 +55,30 @@ no issue.
 It is now in `failed` only, so rebase does not retry it, and its recovery is the failure
 issue's. Rebase rebuilds a declared `_toc.yml` by mirroring the source's ToC, which lists the
 lecture, so a rebase keeps each `isNew` path that `main` still lacks out of the rebuilt ToC, as
-sync did (#156). A failed read of that path stops the rebase.
+sync did (#156). A failed read of that path stops the rebase. Nothing puts the entry back once
+the lecture is delivered: rebase rebuilds only open PRs that overlap a merged one, `translate
+init -f` keeps a `_toc.yml` the edition has, and a later sync mirrors the ToC only when its
+source PR changes it. So the body says to add the entry back by hand, and the failure issue
+names it. A new lecture a check held back before translation, such as one whose state file
+could not be read, goes the same way as one whose fetch or translation failed, so the ToC, the
+body and the metadata agree that it is new. One the scope check refused is not new: that
+check saw it in the edition.
+
+**A failed rename beside a ToC change** ships the source's ToC, which lists the new name the
+edition lacks and not the old name it has, so the target build fails. `main` did the same. The
+PR body now warns under the failed files, per ToC, naming each entry to change back before
+merging, and the failure issue repeats it. Repairing the entry in the PR itself is left to
+#259's third box, with the rest of the ToC rule.
+
+**The metadata's `reason` is the clause alone.** The first line of a translation error is in
+the body and the failure issue. Carrying it in the metadata too cost about 615 characters a
+file, so about 105 failures passed GitHub's 65,536-character body limit and the PR could not
+be opened.
 
 **Not decided**:
 - **Rebase does not compute the record.** It rebuilds exactly `files`, stops on any error, and
   never rewrites the body.
 - **The `_toc.yml` structured merge** (#259's third box) stays open. Until it lands, a mirrored
-  ToC can still list a lecture the edition lacks when no file in the run failed.
+  ToC can still list a lecture the edition lacks: when no file in the run failed, and when a
+  rename failed, whose entry the body warns about and does not repair.
 - **Review mode reading the run's error set** (#157 gap 2).

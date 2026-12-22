@@ -51,3 +51,49 @@ Rebase does not compute the record. A failed state-file generation leaves a deli
 state unadvanced and still counts it as delivered, since the state companion is optional.
 Run-level errors (citations, gap reads) are not listed in the body. D2's explained case
 "target missing, seeding required" (#222) is not built.
+
+## Review follow-up (#502)
+
+The PR's independent review found four should-fix items and a nit. Each was run before it was
+changed.
+
+- **Nothing put a failed new lecture's ToC entry back.** The rebase retry had done it, and it
+  is gone; `translate init -f` keeps a `_toc.yml` the edition has, and rebase rebuilds only open
+  PRs that overlap a merged one. The body no longer says the entry returns with the file: it
+  says to add it back by hand once the lecture is in the edition. The failure issue's Recovery
+  gains a ToC section naming each such entry, and the FAQ says so.
+- **A failed rename beside a ToC change shipped a ToC naming a lecture the edition lacks**, as
+  `main` did: the source's ToC lists the new name and not the old one. Confirmed in the bundle
+  on the old code. The body now warns under the failed files, per ToC, naming each entry to
+  change back (`renamedTocEntries` in `sync-delivery.ts`), and the failure issue repeats it.
+  Repairing the ToC in the PR stays with #259's third box; the record and the FAQ say so.
+- **A new lecture a check held back was not treated as new.** Confirmed in the bundle: with its
+  state file answering 500, the PR's ToC listed it. Every new lecture held back after the scope
+  check now goes to the orchestrator's ToC filter beside the fetch failures, so the ToC, the body
+  and the metadata agree. One the scope check refused is left out: that check saw it in the
+  edition, and dropping its entry would orphan a lecture the edition has.
+- **The guards that keep a passing run green had no test.** New bundle scenarios: a passing run
+  with a file outside the set, a lecture taken out of the ToC and the removal of a `_toc.yml` the
+  edition lacks; a new lecture failing beside a ToC change; a new lecture held back in test mode;
+  a failed rename beside a ToC change with a lecture the fetch could not read. Two scoped
+  scenarios now check Files Failed, and a rebase test covers a failed entry that is not new.
+- **The nit:** the metadata's `failed[].reason` is the clause alone. The error was in both the
+  body and the metadata, about 615 characters a failed file, so about 105 failures passed
+  GitHub's 65,536-character body limit. A unit test of 150 failures pins the body under it.
+
+**Mutations**: 29 run: the reviewer's 11 survivors as 12 (the two lecture-set lines of
+`listedElsewhere` dropped one at a time), the other direction of the test-mode title, the
+earlier nine, and seven against the new code. 26 are killed. Three survive: the write
+filter alone, the delete filter alone, and dropping `result.errors.push(...delivery.errors)`.
+Each matters only when the orchestrator writes a path no delivered file accounts for, which no
+reachable input does (a failed file's state, translation and rename deletions are all written
+after its parity check), and each is killed when combined with a mutation that makes the
+orchestrator write one. The first pass of the driver read a mutation with one failing test as
+surviving (it stripped the indent from the first sorted line); the rerun reads jest's summary.
+
+**Tests**: 3,372 → 3,394 across 93 suites.
+
+**Known limit**: a failed rename whose content fetch failed has an unknown `isNew`, and is
+treated as a lecture the edition has, so the ToC warning names the old name to change back to
+even if the edition lacks it.
+
