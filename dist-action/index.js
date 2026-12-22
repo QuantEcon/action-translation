@@ -55583,7 +55583,7 @@ ${translatedContent}`;
 };
 
 // dist/verbatim-directives.js
-var FENCE_OPEN2 = /^(\s{0,3})(`{3,}|~{3,}|:{3,})\s*(?:\{([\w:+.-]+)\}.*)?$/;
+var FENCE_LINE3 = /^\s{0,3}(`{3,}|~{3,}|:{3,})\s*(?:\{([\w:+.-]+)\})?(.*)$/;
 var SIMPLE_DIRECTIVES = /* @__PURE__ */ new Set(["exercise", "hint", "solution"]);
 var START_DIRECTIVES = /* @__PURE__ */ new Map([
   ["exercise-start", "exercise-end"],
@@ -55610,12 +55610,13 @@ function extractVerbatimBlocks(content) {
         inFrontmatter = false;
       continue;
     }
-    const open = FENCE_OPEN2.exec(line);
-    if (!open)
+    const fence = FENCE_LINE3.exec(line);
+    if (!fence)
       continue;
-    const [, , marker, rawDirective] = open;
+    const [, marker, rawDirective, rest] = fence;
     const top = stack[stack.length - 1];
-    if (top && !rawDirective && marker[0] === top.marker[0] && marker.length >= top.marker.length) {
+    const bare = !rawDirective && rest.trim() === "";
+    if (top && bare && marker[0] === top.marker[0] && marker.length >= top.marker.length) {
       const popped = stack.pop();
       if (region && stack.length === region.depth) {
         const closes = region.endName ? popped.directive === region.endName : true;
@@ -55627,6 +55628,8 @@ function extractVerbatimBlocks(content) {
       continue;
     }
     if (top && top.literal)
+      continue;
+    if (!rawDirective && marker[0] === "`" && rest.includes("`"))
       continue;
     const directive = rawDirective ? rawDirective.toLowerCase() : null;
     const literal = !directive || !PROSE_DIRECTIVES.has(directive);

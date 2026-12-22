@@ -80,6 +80,67 @@ describe('extractVerbatimBlocks', () => {
   });
 });
 
+// A fence that names a language rather than a directive (#170). Its opener was
+// not seen, so its closer was read as an opener and hid the directive after it.
+// One plain fence each: two would put the old walk back in step.
+describe('plain fences around the exercise family (#170)', () => {
+  const EXERCISE = '```{exercise}\n:label: ex1\n\nShow that X.\n```\n';
+  const kinds = (doc: string) => extractVerbatimBlocks(doc).map((block) => block.kind);
+
+  it.each(['```python', '```bash', '~~~python', '``` python title="a"'])(
+    'finds an exercise below a %s block',
+    (opener) => {
+      const doc = `${opener}\nx = 1\n${opener.slice(0, 3)}\n\n${EXERCISE}`;
+      expect(extractVerbatimBlocks(doc)).toEqual([{ kind: 'exercise', start: 4, end: 8 }]);
+    }
+  );
+
+  it('finds an exercise that holds a python3 block, and the two blocks after it', () => {
+    const doc = [
+      '````{exercise}',
+      ':label: ex1',
+      '',
+      '```python3',
+      'x = 1',
+      '```',
+      '',
+      'Plot it.',
+      '````',
+      '',
+      '```{solution} ex1',
+      'Done.',
+      '```',
+      '',
+      EXERCISE,
+    ].join('\n');
+    expect(extractVerbatimBlocks(doc).map(({ kind, start, end }) => [kind, start, end])).toEqual([
+      ['exercise', 0, 8],
+      ['solution', 10, 12],
+      ['exercise', 14, 18],
+    ]);
+  });
+
+  it.each(['python', 'bash'])('restores and reports an exercise below a %s block', (name) => {
+    const source = `\`\`\`${name}\nx = 1\n\`\`\`\n\n${EXERCISE}`;
+    const output = source.replace('Show that X.', 'X എന്ന് കാണിക്കുക.');
+    expect(findVerbatimViolations(source, output)).toHaveLength(1);
+
+    const applied = applyVerbatimDirectives(source, output, 'ml');
+    expect(applied).toEqual({ content: source, replaced: 1, mismatch: null });
+  });
+
+  it('does not take a marker with text after it as the closer', () => {
+    const doc = ['```text', '```python', '```{exercise}', '```', '', EXERCISE].join('\n');
+    expect(extractVerbatimBlocks(doc).map((block) => block.start)).toEqual([5]);
+  });
+
+  // CommonMark: a backtick fence has no backtick in its info string, so this
+  // line is inline code in a paragraph.
+  it('does not take a line of inline code for an opener', () => {
+    expect(kinds(`\`\`\`x = 1\`\`\` sets x.\n\n${EXERCISE}`)).toEqual(['exercise']);
+  });
+});
+
 describe('applyVerbatimDirectives', () => {
   const drifted = translated({
     'Write a function `factorial`': '`factorial` എന്ന് പേരുള്ള ഒരു function എഴുതുക',
