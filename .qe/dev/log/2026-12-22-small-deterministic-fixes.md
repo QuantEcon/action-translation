@@ -1,25 +1,25 @@
 # 2026-12-22: small deterministic fixes
 
-**Ask.** PR 5 of #257's plan: eleven small defects, each confirmed with a failing test before any
+**Ask.** PR 5 of #257's plan: nine small defects, each confirmed with a failing test before any
 change, one commit per item, and nothing sent to the model changed for a current model and
 language. Built in a worktree from `9ec6a5c`; no push and no billed call. This entry was written
-at 20:51 AEDT.
+at 20:51 AEDT, and brought up to date after the review of #504.
 
-**Built**, in commit order. All eleven were confirmed on the old code.
+**Built**, in commit order. All nine were confirmed on the old code.
 
 | Item | What was wrong | Now |
 |---|---|---|
-| `syntaxErrors` not an array | read as no errors, so the review could record `auto-merge` | fails closed to `editor`, with its own reason |
-| more than 20 findings | cut at 20 by severity before the gate counted them | the gate counts all; the limit applies to what is published |
 | `summary` not a string | threw after both review calls were paid for | shown as its JSON |
 | #90 defect 5 | the whole frontmatter was re-serialised, and its values re-typed | only the translation block is rewritten |
 | #90 defect 7 | `$1` or `$&` in a mapped heading read as a pattern | written as it is; `translate setup` had the same mistake |
 | #171 | the parent path of a mapped subsection kept its role, so the lookup missed | `cleanHeadingText` at both call sites |
 | #170 | a fence that names a language was not seen as an opener | seen; the shared walker stays with #170 |
 | `\translate-resync` with a mistyped language | resynced, and billed, every language | refused, with a comment on the PR per language run |
+| a note below `\translate-resync` | its first word was read as the language | only the first line is read |
+| `\translate-resync fa zh-cn` | ran `fa` and dropped the rest | refused, like a mistyped language |
 | size estimate | zh-cn 0.325 output tokens per character; a resync counted source plus target | zh-cn 0.49; a resync counts its source |
 | `claude-fable-5-2` | not recognized or priced | adaptive at `medium`, like Fable 5.1 |
-| inherited names | `constructor` passed as a language and as a localization rule | refused |
+| inherited names | `constructor` passed as a language and as a localization rule | refused; the review prompt's language name and the CLI's categories use own properties too |
 
 **The size estimate.** The 0.49 to 0.63 of #418 comes from section updates. 13 zh-cn sync run
 logs of lecture-python.myst (2026-10-24 to 2026-12-15, `claude-sonnet-5`) hold 29 whole-document
@@ -36,12 +36,18 @@ and from this branch: every translator, reviewer and CLI call over 8 languages a
 and a policy changed on purpose shows as a difference. The same 290 pairs gave the same output,
 but for `lp_intro.md`, whose frontmatter keeps its own indentation.
 
-**Tests.** 3,419 across 92 suites (3,331 at `9ec6a5c`). Every new guard was mutated, and a test
+**After the review of #504** (written at 21:19 AEDT). The two rows on a note and on a second
+language, the last four lookups by an inherited name, and the FAQ's examples, which had a `# ...`
+note on the command's line and so would be refused when pasted. The first-line parse meets PLAN.md's
+item on unsupported codes, so its box is ticked. Two changes to what the review gate counts were
+reverted (`34430a2`, `a612481`): they had been taken for items of PR 5, they change verdicts
+during the shadow window, and @mmcky has not ruled on them. They are kept on
+`fix/review-gate-counts-every-finding`.
+
+**Tests.** 3,436 across 92 suites (3,331 at `9ec6a5c`). Every new guard was mutated, and a test
 caught each mutation.
 
 **Not done.**
-- Which 20 findings are published is still decided by severity alone, so a gating minor can be
-  counted without being listed; the comment then gives the number left out.
 - A supported language with no edition for that source (`\translate-resync ja`) still leaves
   every run quiet: no run can tell that no other one will answer.
 - Nothing here has run on GitHub.

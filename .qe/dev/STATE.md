@@ -8,14 +8,14 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## In flight
 
-- **Small deterministic fixes (branch `fix/90-small-deterministic-fixes`, 2026-12-22).** Eleven
-  items of #257's PR 5, one commit each. Two bear on the review verdict: a `syntaxErrors` reply
-  that is not an array now fails closed, and the gate counts every finding, with the 20 limit
-  kept for what is published (record `D-2026-12-22-the-review-gate-counts-every-finding`).
-  Nothing sent to the model changes for a current model and language: 5,012 captured requests
-  are byte for byte the same as at `9ec6a5c`. Two whole-document admissions change before the
-  call (zh-cn's limit falls to 126,528 characters, and a resync counts its source alone). Log
-  `2026-12-22-small-deterministic-fixes`.
+- **Small deterministic fixes: #504 (branch `fix/90-small-deterministic-fixes`, 2026-12-22).**
+  The nine items of #257's PR 5, one commit each, and the points of its review. Two more, on what
+  the review gate counts, were built here and reverted: they are not items of #257 and need
+  @mmcky's ruling, so they wait on `fix/review-gate-counts-every-finding`. What the gate counts is
+  unchanged here. Nothing sent to the model changes for a current model and language: 5,012
+  captured requests are byte for byte the same as at `9ec6a5c`. Two whole-document admissions
+  change before the call (zh-cn's limit falls to 126,528 characters, and a resync counts its
+  source alone). Log `2026-12-22-small-deterministic-fixes`.
 - **zh-cn parentheses and role spacing: #499, merged 2026-12-22 (`9ec6a5c`), unreleased.** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changes, so its release needs the full gate and §4b's rate-check where the key is.
 - **#344 `sync-scope: existing` — #376 (2026-10-19), released in v0.30.0 (2026-10-22)**; #344
   is closed. A partial edition syncs only the lectures that have a state file on its default
@@ -594,7 +594,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- On `fix/90-small-deterministic-fixes`, from `9ec6a5c`: **3,419 tests across 92 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- On `fix/90-small-deterministic-fixes`, from `9ec6a5c`: **3,436 tests across 92 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the
