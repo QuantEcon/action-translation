@@ -405,7 +405,7 @@ Source:   /Users/you/repos/lecture-python-intro
 Target:   /Users/you/repos/lecture-python-intro.zh-cn
 Language: en → zh-cn
 Model:    claude-sonnet-5
-✓ Loaded built-in glossary for zh-cn — 357 terms (/path/to/action-translation/glossary/zh-cn.json)
+✓ Loaded built-in glossary for zh-cn — 367 terms (/path/to/action-translation/glossary/zh-cn.json)
 
 Found 51 lectures in _toc.yml
 

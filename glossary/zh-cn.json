@@ -18,6 +18,16 @@
       "context": "graph theory"
     },
     {
+      "en": "Agent",
+      "zh-cn": "主体",
+      "context": "economics: an economic actor (经济主体); 代理人 only in principal–agent problems"
+    },
+    {
+      "en": "Agent (principal–agent)",
+      "zh-cn": "代理人",
+      "context": "contract theory: principal–agent problems (委托–代理)"
+    },
+    {
       "en": "Aggregate consumption",
       "zh-cn": "总消费",
       "context": "macroeconomics"
@@ -246,6 +256,11 @@
       "en": "Continuation value",
       "zh-cn": "延续值",
       "context": "dynamic programming"
+    },
+    {
+      "en": "Continuum",
+      "zh-cn": "连续统",
+      "context": "mathematics: a continuum of agents"
     },
     {
       "en": "Contractions",
@@ -723,6 +738,11 @@
       "context": "economics"
     },
     {
+      "en": "Interaction",
+      "zh-cn": "相互作用",
+      "context": "interaction among agents"
+    },
+    {
       "en": "Invariant subspace",
       "zh-cn": "不变子空间",
       "context": "linear algebra"
@@ -923,6 +943,16 @@
       "context": "statistics"
     },
     {
+      "en": "Mean field",
+      "zh-cn": "平均场",
+      "context": "game theory"
+    },
+    {
+      "en": "Mean field game",
+      "zh-cn": "平均场博弈",
+      "context": "game theory"
+    },
+    {
       "en": "Method of successive approximations",
       "zh-cn": "连续近似法",
       "context": "numerical methods"
@@ -1118,6 +1148,16 @@
       "context": "calculus"
     },
     {
+      "en": "Pass-through (cost, tax)",
+      "zh-cn": "转嫁",
+      "context": "public finance: cost and tax pass-through (成本转嫁, 税负转嫁)"
+    },
+    {
+      "en": "Pass-through (exchange rate, monetary)",
+      "zh-cn": "传导",
+      "context": "international economics: exchange-rate and monetary pass-through (汇率传导)"
+    },
+    {
       "en": "Path simulation",
       "zh-cn": "路径模拟",
       "context": "simulation"
@@ -1246,6 +1286,11 @@
       "en": "Residuals",
       "zh-cn": "残差",
       "context": "econometrics"
+    },
+    {
+      "en": "Riccati equation",
+      "zh-cn": "黎卡提方程",
+      "context": "control theory, dynamic programming"
     },
     {
       "en": "Risk-neutral pricing",
@@ -1396,6 +1441,11 @@
       "en": "Stochastic volatility",
       "zh-cn": "随机波动率",
       "context": "finance"
+    },
+    {
+      "en": "Strategic complementarity",
+      "zh-cn": "策略互补",
+      "context": "game theory"
     },
     {
       "en": "Strike price",

@@ -146,7 +146,7 @@ The `init` command runs a 7-phase pipeline:
 
 | Phase | What happens |
 |---|---|
-| 1. Load glossary | Loads `glossary/zh-cn.json` (357 technical terms) |
+| 1. Load glossary | Loads `glossary/zh-cn.json` (367 technical terms) |
 | 2. Read the lecture set | The lectures the source's `_toc.yml` lists, then the `.md` files they include, such as `_admonition/gpu.md`, which is translated like any lecture |
 | 3. Setup target | Creates the docs folder structure, and writes `.translate/config.yml` if the target has none |
 | 4. Copy non-markdown files | Images, `_config.yml`, `_toc.yml`, CSS, data files the target does not already have |
