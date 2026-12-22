@@ -212,7 +212,7 @@ See ARCHITECTURE.md R4 for the design rationale.
 - [ ] **[M]** Triage keyword fallback classifies "not in sync" as IN_SYNC
       (`src/cli/document-comparator.ts:151-154`) — guard the negation like
       `src/cli/forward-triage.ts:139` does
-- [ ] **[M]** Cross-repo commit timeline sorted lexically on local-time `%ai` strings
+- [x] **[M]** Cross-repo commit timeline sorted lexically on local-time `%ai` strings
       (`src/cli/git-metadata.ts:174-177`) — wrong by up to a day across timezones, and this
       ordering exists to prevent LLM directional errors. Sort on epoch
 - [ ] **[M]** `init -f cobweb.md` can select `extended_cobweb.md` (`src/cli/commands/init.ts:433-445`) —
@@ -233,11 +233,12 @@ See ARCHITECTURE.md R4 for the design rationale.
       The safety check compares day strings (`src/cli/commands/status.ts:341-343`) while
       OUTDATED compares full dates (`:239-240`), so a same-day source edit is recorded as synced.
       The commander defaults (`src/cli/index.ts:144`, `:234`, `:327`) overwrite an existing
-      `target-language` and `docs-folder` when the flags are omitted.* *2026-10-19: #376
+      `target-language` and `docs-folder` when the flags are omitted.* *2026-12-22: an omitted
+      `-l` now takes the config's language; `docs-folder` is still overwritten.* *2026-10-19: #376
       (#380) closes the same-day hole for a lecture with a readable state file: `--write-state`
       now asks git whether the English changed since the recorded `source-sha`, whatever the
       dates. A lecture without one is still checked by day-granular date alone.*
-- [ ] **[L]** `-f ../../x.md` path traversal writes state outside the repo
+- [x] **[L]** `-f ../../x.md` path traversal writes state outside the repo
       (`translate-state.ts:136-138`) — apply init's guards (`init.ts:269-272`) everywhere
 - [ ] **[L]** Validate `--write-state`/`--check-sync` incompatibility before the repo scan
       (`status.ts:312-318`), not after
