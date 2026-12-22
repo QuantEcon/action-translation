@@ -5,6 +5,7 @@ import {
   getInputs,
   getRebaseInputs,
   validatePREvent,
+  RESYNC_COMMAND,
   mergedIntoDefaultBranch,
 } from './inputs.js';
 import {
@@ -1100,10 +1101,18 @@ async function runSync(): Promise<void> {
 
   // Validate this is a merged PR event, test mode, or resync comment
   core.info('Validating PR event...');
-  const { merged, prNumber, isTestMode, isResync, resyncLanguage } = validatePREvent(
-    github.context,
-    inputs.testMode
-  );
+  const { merged, prNumber, isTestMode, isResync, resyncLanguage, refusedCommand } =
+    validatePREvent(github.context, inputs.testMode);
+
+  if (refusedCommand) {
+    await refuseResync(
+      github.getOctokit(inputs.githubToken),
+      prNumber,
+      inputs.targetLanguage,
+      refusedCommand
+    );
+    return;
+  }
 
   if (!merged) {
     core.info('PR was not merged. Exiting.');
@@ -2302,6 +2311,39 @@ async function postSuccessComment(
     core.info(`Posted success comment on PR #${prNumber}`);
   } catch (error) {
     core.warning(`Could not post success comment on PR #${prNumber}: ${error}`);
+  }
+}
+
+/**
+ * Tell the author of a `\translate-resync` comment that its command was refused
+ * (`validatePREvent`). Each language's run sees the comment and answers for
+ * itself, as `postSuccessComment` does. The run passes, since nothing went
+ * wrong in it, unless the reply cannot be posted: then its failure is all the
+ * commenter can see.
+ */
+async function refuseResync(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  octokit: any,
+  prNumber: number,
+  targetLanguage: string,
+  refusedCommand: string
+): Promise<void> {
+  // The comment's own text: cut to a length, and kept inside its code span.
+  const command = refusedCommand.slice(0, 60).replace(/`/g, "'");
+  const reason =
+    `\`${command}\` is not a command this action knows, so nothing was translated. ` +
+    `Comment \`${RESYNC_COMMAND} ${targetLanguage}\` to resync this language, ` +
+    `or \`${RESYNC_COMMAND}\` alone to resync every language.`;
+  try {
+    await octokit.rest.issues.createComment({
+      owner: github.context.repo.owner,
+      repo: github.context.repo.repo,
+      issue_number: prNumber,
+      body: `### Translation resync not run (${targetLanguage})\n\n${reason}`,
+    });
+    core.warning(`Resync not run: ${reason}`);
+  } catch (error) {
+    core.setFailed(`Resync not run: ${reason} Could not say so on PR #${prNumber}: ${error}`);
   }
 }
 

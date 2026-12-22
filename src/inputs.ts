@@ -246,6 +246,8 @@ export interface PREventResult {
   isTestMode: boolean;
   isResync: boolean;
   resyncLanguage?: string;
+  /** A resync command that is refused, as the comment wrote it. Nothing runs. */
+  refusedCommand?: string;
 }
 
 /** The magic comment that triggers a resync */
@@ -397,18 +399,10 @@ function validateResyncComment(payload: any): PREventResult {
   }
 
   // Parse optional language argument: \translate-resync fa
-  const parts = commentBody.split(/\s+/);
-  const requestedLang = parts.length > 1 ? parts[1].toLowerCase() : undefined;
-  const supportedLanguages = new Set(getSupportedLanguages());
+  const [command, argument] = commentBody.split(/\s+/);
+  const requestedLang = argument?.toLowerCase();
   const resyncLanguage =
-    requestedLang && supportedLanguages.has(requestedLang) ? requestedLang : undefined;
-
-  if (requestedLang && !resyncLanguage) {
-    core.warning(
-      `Ignoring unsupported language '${requestedLang}' in ${RESYNC_COMMAND}. ` +
-        'Proceeding with resync for all languages.'
-    );
-  }
+    requestedLang && getSupportedLanguages().includes(requestedLang) ? requestedLang : undefined;
 
   // Authorization: only trusted actors can trigger resync
   const association = payload.comment?.author_association || '';
@@ -423,6 +417,15 @@ function validateResyncComment(payload: any): PREventResult {
   const prNumber = payload.issue?.number;
   if (!prNumber) {
     throw new Error('Could not determine PR number from issue_comment payload');
+  }
+
+  // A word on the command's own line that is not a supported language is most
+  // likely a mistyped one, and a bare command resyncs, and bills, every
+  // language: refuse it. A note below a bare command is not an argument.
+  const isBare = commentBody.split('\n', 1)[0].trim() === RESYNC_COMMAND;
+  if (!isBare && !(command === RESYNC_COMMAND && resyncLanguage)) {
+    const refusedCommand = command === RESYNC_COMMAND ? `${command} ${argument}` : command;
+    return { merged: false, prNumber, isTestMode: false, isResync: true, refusedCommand };
   }
 
   // Note: issue_comment payload doesn't include merged status directly.

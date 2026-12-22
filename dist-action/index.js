@@ -53182,13 +53182,9 @@ function validateResyncComment(payload) {
     core2.info("Ignoring issue_comment without resync command.");
     return noOp;
   }
-  const parts = commentBody.split(/\s+/);
-  const requestedLang = parts.length > 1 ? parts[1].toLowerCase() : void 0;
-  const supportedLanguages = new Set(getSupportedLanguages());
-  const resyncLanguage = requestedLang && supportedLanguages.has(requestedLang) ? requestedLang : void 0;
-  if (requestedLang && !resyncLanguage) {
-    core2.warning(`Ignoring unsupported language '${requestedLang}' in ${RESYNC_COMMAND}. Proceeding with resync for all languages.`);
-  }
+  const [command, argument] = commentBody.split(/\s+/);
+  const requestedLang = argument?.toLowerCase();
+  const resyncLanguage = requestedLang && getSupportedLanguages().includes(requestedLang) ? requestedLang : void 0;
   const association = payload.comment?.author_association || "";
   if (!TRUSTED_ASSOCIATIONS.has(association)) {
     core2.warning(`Ignoring \\translate-resync from user with association '${association}'. Only OWNER, MEMBER, and COLLABORATOR can trigger resync.`);
@@ -53197,6 +53193,11 @@ function validateResyncComment(payload) {
   const prNumber = payload.issue?.number;
   if (!prNumber) {
     throw new Error("Could not determine PR number from issue_comment payload");
+  }
+  const isBare = commentBody.split("\n", 1)[0].trim() === RESYNC_COMMAND;
+  if (!isBare && !(command === RESYNC_COMMAND && resyncLanguage)) {
+    const refusedCommand = command === RESYNC_COMMAND ? `${command} ${argument}` : command;
+    return { merged: false, prNumber, isTestMode: false, isResync: true, refusedCommand };
   }
   if (resyncLanguage) {
     core2.info(`\u{1F504} RESYNC triggered by comment on PR #${prNumber} for language '${resyncLanguage}'`);
@@ -59712,7 +59713,11 @@ async function runSync() {
   core9.info("Getting action inputs...");
   const inputs = getInputs();
   core9.info("Validating PR event...");
-  const { merged, prNumber, isTestMode, isResync, resyncLanguage } = validatePREvent(github3.context, inputs.testMode);
+  const { merged, prNumber, isTestMode, isResync, resyncLanguage, refusedCommand } = validatePREvent(github3.context, inputs.testMode);
+  if (refusedCommand) {
+    await refuseResync(github3.getOctokit(inputs.githubToken), prNumber, inputs.targetLanguage, refusedCommand);
+    return;
+  }
   if (!merged) {
     core9.info("PR was not merged. Exiting.");
     return;
@@ -60325,6 +60330,23 @@ async function postSuccessComment(octokit, prNumber, targetLanguage, targetRepo,
     core9.info(`Posted success comment on PR #${prNumber}`);
   } catch (error4) {
     core9.warning(`Could not post success comment on PR #${prNumber}: ${error4}`);
+  }
+}
+async function refuseResync(octokit, prNumber, targetLanguage, refusedCommand) {
+  const command = refusedCommand.slice(0, 60).replace(/`/g, "'");
+  const reason = `\`${command}\` is not a command this action knows, so nothing was translated. Comment \`${RESYNC_COMMAND} ${targetLanguage}\` to resync this language, or \`${RESYNC_COMMAND}\` alone to resync every language.`;
+  try {
+    await octokit.rest.issues.createComment({
+      owner: github3.context.repo.owner,
+      repo: github3.context.repo.repo,
+      issue_number: prNumber,
+      body: `### Translation resync not run (${targetLanguage})
+
+${reason}`
+    });
+    core9.warning(`Resync not run: ${reason}`);
+  } catch (error4) {
+    core9.setFailed(`Resync not run: ${reason} Could not say so on PR #${prNumber}: ${error4}`);
   }
 }
 async function closeFailureIssues(octokit, prNumber, targetLanguage, resolution) {

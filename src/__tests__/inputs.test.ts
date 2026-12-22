@@ -556,26 +556,57 @@ describe('validatePREvent (sync mode)', () => {
       expect(result.resyncLanguage).toBeUndefined();
     });
 
-    it('should ignore unsupported language in trailing text (all-language resync)', () => {
-      const context = {
-        eventName: 'issue_comment',
-        payload: {
-          action: 'created',
-          issue: {
-            number: 42,
-            pull_request: { url: 'https://api.github.com/repos/owner/repo/pulls/42' },
-          },
-          comment: {
-            body: '\\translate-resync please retry this',
-            author_association: 'OWNER',
+    const resyncComment = (body: string, author_association = 'MEMBER') =>
+      validatePREvent(
+        {
+          eventName: 'issue_comment',
+          payload: {
+            action: 'created',
+            issue: {
+              number: 42,
+              pull_request: { url: 'https://api.github.com/repos/owner/repo/pulls/42' },
+            },
+            comment: { body, author_association },
           },
         },
-      };
+        false
+      );
 
-      const result = validatePREvent(context, false);
-      expect(result.isResync).toBe(true);
-      expect(result.prNumber).toBe(42);
-      expect(result.resyncLanguage).toBeUndefined();
+    // Every one of these used to resync, and bill, all languages.
+    it.each([
+      ['\\translate-resync frr', '\\translate-resync frr'],
+      ['\\translate-resync zh_CN and nothing else', '\\translate-resync zh_CN'],
+      ['\\translate-resync please retry this', '\\translate-resync please'],
+      ['\\translate-resync constructor', '\\translate-resync constructor'],
+      ['\\translate-resyncfa', '\\translate-resyncfa'],
+      ['\\translate-resync-fa', '\\translate-resync-fa'],
+      ['\\translate-resync-fa fr', '\\translate-resync-fa'],
+    ])('refuses a command it does not know: %s', (body, refusedCommand) => {
+      expect(resyncComment(body)).toEqual({
+        merged: false,
+        prNumber: 42,
+        isTestMode: false,
+        isResync: true,
+        refusedCommand,
+      });
+    });
+
+    it.each([
+      ['\\translate-resync', undefined],
+      ['\\translate-resync  \r\n\r\nThe last run hit a rate limit.', undefined],
+      ['\\translate-resync fa please', 'fa'],
+      ['\\translate-resync\nfa', 'fa'],
+    ])('runs a command it knows, whatever follows it: %j', (body, resyncLanguage) => {
+      const result = resyncComment(body);
+      expect(result).toMatchObject({ merged: true, isResync: true });
+      expect(result.resyncLanguage).toBe(resyncLanguage);
+      expect(result.refusedCommand).toBeUndefined();
+    });
+
+    it('gives an untrusted commenter no answer to a mistyped language', () => {
+      const result = resyncComment('\\translate-resync frr', 'CONTRIBUTOR');
+      expect(result).toMatchObject({ merged: false, isResync: false });
+      expect(result.refusedCommand).toBeUndefined();
     });
 
     it('should parse language target from \translate-resync fa', () => {

@@ -25,6 +25,7 @@
  *   editionStatus  optional status for the read of the target repository
  *   issues         optional: the source repository's open issues, as
  *                  `issues.listForRepo` lists them ([{ number, title }])
+ *   commentStatus  optional status that every new comment is refused with
  *   compare        optional { "<base>...<head>": status | { status: code } }:
  *                  the source's commit comparisons. A string is the
  *                  comparison's `status` (`ahead`, `behind`, ...); an object
@@ -99,7 +100,8 @@ if (
 }
 
 const scenario = JSON.parse(fs.readFileSync(scenarioPath, 'utf8'));
-const PR_NUMBER = JSON.parse(fs.readFileSync(GITHUB_EVENT_PATH, 'utf8')).pull_request.number;
+const event = JSON.parse(fs.readFileSync(GITHUB_EVENT_PATH, 'utf8'));
+const PR_NUMBER = (event.pull_request ?? event.issue).number;
 /** Each GitHub request, one line apiece, appended as it comes in. */
 const REQUEST_TRAIL_PATH = `${logPath}.requests`;
 
@@ -342,6 +344,7 @@ function answerGitHub(request) {
   }
   if (method === 'POST' && ISSUE_LABELS.test(path)) return json(200, []);
   if (method === 'POST' && comments) {
+    if (scenario.commentStatus) return json(scenario.commentStatus, { message: 'refused' });
     log.comments.push({ on: `${comments[1]}#${comments[2]}`, body: body.body });
     return json(201, { id: 1 });
   }
