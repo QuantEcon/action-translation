@@ -246,7 +246,7 @@ export interface PREventResult {
   isTestMode: boolean;
   isResync: boolean;
   resyncLanguage?: string;
-  /** A resync command that is refused, as the comment wrote it. Nothing runs. */
+  /** The line of a resync command that is refused, as the comment wrote it. Nothing runs. */
   refusedCommand?: string;
 }
 
@@ -403,8 +403,8 @@ function validateResyncComment(payload: any): PREventResult {
   // start with a language's code. (`trim` also takes the carriage return of a
   // comment with CRLF line breaks.)
   const commandLine = commentBody.split('\n', 1)[0].trim();
-  const [command, argument] = commandLine.split(/\s+/);
-  const requestedLang = argument?.toLowerCase();
+  const [command, argument, ...rest] = commandLine.split(/\s+/);
+  const requestedLang = rest.length === 0 ? argument?.toLowerCase() : undefined;
   const resyncLanguage =
     requestedLang && getSupportedLanguages().includes(requestedLang) ? requestedLang : undefined;
 
@@ -423,12 +423,17 @@ function validateResyncComment(payload: any): PREventResult {
     throw new Error('Could not determine PR number from issue_comment payload');
   }
 
-  // A word on the command's own line that is not a supported language is most
-  // likely a mistyped one, and a bare command resyncs, and bills, every
-  // language: refuse it.
+  // The command takes one supported language, or nothing. Anything else on its
+  // line asks for something other than what would run: a mistyped language would
+  // resync, and bill, every one, and of two languages only the first. Refuse it.
   if (commandLine !== RESYNC_COMMAND && !(command === RESYNC_COMMAND && resyncLanguage)) {
-    const refusedCommand = command === RESYNC_COMMAND ? `${command} ${argument}` : command;
-    return { merged: false, prNumber, isTestMode: false, isResync: true, refusedCommand };
+    return {
+      merged: false,
+      prNumber,
+      isTestMode: false,
+      isResync: true,
+      refusedCommand: commandLine,
+    };
   }
 
   // Note: issue_comment payload doesn't include merged status directly.

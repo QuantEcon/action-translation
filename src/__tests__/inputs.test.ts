@@ -573,15 +573,20 @@ describe('validatePREvent (sync mode)', () => {
         false
       );
 
-    // Every one of these used to resync, and bill, all languages.
+    // Most of these used to resync, and bill, all languages. The ones that name
+    // a language and something after it ran that language and dropped the rest.
     it.each([
       ['\\translate-resync frr', '\\translate-resync frr'],
-      ['\\translate-resync zh_CN and nothing else', '\\translate-resync zh_CN'],
-      ['\\translate-resync please retry this', '\\translate-resync please'],
+      ['\\translate-resync zh_CN and nothing else', '\\translate-resync zh_CN and nothing else'],
+      ['\\translate-resync please retry this', '\\translate-resync please retry this'],
+      ['\\translate-resync fa zh-cn', '\\translate-resync fa zh-cn'],
+      ['\\translate-resync fa, zh-cn', '\\translate-resync fa, zh-cn'],
+      ['\\translate-resync fa please\r\nThanks.', '\\translate-resync fa please'],
+      ['\\translate-resync fa # Farsi only', '\\translate-resync fa # Farsi only'],
       ['\\translate-resync constructor', '\\translate-resync constructor'],
       ['\\translate-resyncfa', '\\translate-resyncfa'],
       ['\\translate-resync-fa', '\\translate-resync-fa'],
-      ['\\translate-resync-fa fr', '\\translate-resync-fa'],
+      ['\\translate-resync-fa fr', '\\translate-resync-fa fr'],
       ['\\translate-resync frr\n\nfa and zh-cn both need this', '\\translate-resync frr'],
       ['\\translate-resync frr\r\nfa', '\\translate-resync frr'],
     ])('refuses a command it does not know: %s', (body, refusedCommand) => {
@@ -609,7 +614,6 @@ describe('validatePREvent (sync mode)', () => {
       ['\\translate-resync fa\n\nzh-cn is fine as it is.', 'fa'],
       ['\\translate-resync zh-cn\r\n\r\nfa is fine as it is.', 'zh-cn'],
       ['\\translate-resync\tfa \r\nplease', 'fa'],
-      ['\\translate-resync fa please', 'fa'],
     ])('reads the command from the first line only: %j', (body, resyncLanguage) => {
       const result = resyncComment(body);
       expect(result).toMatchObject({ merged: true, isResync: true });

@@ -3861,7 +3861,7 @@ describe("a \\translate-resync comment in the built bundle's runSync (#257)", ()
           body: [
             '### Translation resync not run (ml)',
             '',
-            "`\\translate-resync m'l'` is not a command this action knows, so nothing was translated. " +
+            "`\\translate-resync m'l' please` is not a command this action knows, so nothing was translated. " +
               'Comment `\\translate-resync ml` to resync this language, or `\\translate-resync` ' +
               'alone to resync every language.',
           ].join('\n'),
@@ -3898,4 +3898,51 @@ describe("a \\translate-resync comment in the built bundle's runSync (#257)", ()
       expect(run.stdout).not.toContain('::warning::');
     });
   }, 90_000);
+
+  // The PR changes a lecture the edition does not have yet, so a resync sends
+  // it to the model.
+  describe('on a PR with a lecture to translate', () => {
+    const CHANGES_B: Partial<Scenario> = {
+      prFiles: [{ filename: 'lectures/b.md', status: 'modified' }],
+      source: { ...changedInSource('lectures/b.md', 'Bravo'), ...listedAtMerge('b') },
+    };
+
+    it.each([
+      ['every language', 'all', '\\translate-resync'],
+      ['this language', 'ml', '\\translate-resync ml'],
+      ['every language, with a note', 'note', '\\translate-resync\r\n\r\nzh-cn needs it too.'],
+    ])(
+      'translates it for %s',
+      (_what, name, comment) => {
+        const run = resync(`resync-runs-${name}`, comment, CHANGES_B);
+        check(run, (log) => {
+          expect(log.requests).toContain(PR_FILES);
+          expect(log.modelRequests).toBeGreaterThan(0);
+          expect(log.comments).toEqual([]);
+        });
+      },
+      90_000
+    );
+
+    it.each([
+      ['an unknown language', 'unknown', '\\translate-resync m1'],
+      ['a second language', 'second', '\\translate-resync ml zh-cn'],
+    ])(
+      'translates nothing for %s, and only replies',
+      (_what, name, comment) => {
+        const run = resync(`resync-refused-${name}`, comment, CHANGES_B);
+        check(run, (log) => {
+          expect(log.requests).toEqual([COMMENT_ON_PR]);
+          expect(log.comments).toHaveLength(1);
+          expect(log.comments[0].body).toContain(`\`${comment}\` is not a command`);
+          expect(log.writes).toEqual([]);
+          expect(log.pulls).toEqual([]);
+          expect(log.issues).toEqual([]);
+          expect(run.status).toBe(0);
+          expectCleanRun(log);
+        });
+      },
+      90_000
+    );
+  });
 });
