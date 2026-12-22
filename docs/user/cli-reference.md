@@ -80,6 +80,8 @@ npx translate status -s <source-path> -t <target-path> [options]
 
 An `UNLISTED` lecture is listed so that it cannot go stale unnoticed ([#449](https://github.com/QuantEcon/action-translation/issues/449), ruling 4). It is only reported: `--write-state` leaves its state file as it is, `--check-sync` does not triage it, and `forward` does not resync it. Put it back in the ToC, or remove it with its state file; `-f` still works on it. A `.md` file outside the lecture sets with no state file, such as a `README.md`, is not listed. With `--json`, `summary.unlisted` counts them.
 
+**Exit codes.** `status` reports, so it exits 0 whatever states it finds. It exits 1, after printing the table, when the `-f` file is in neither repository, when `--check-sync` failed for every file it checked, or when `--write-state` wrote no state file or failed to write one. When `--check-sync` fails for some files only, they show as `ERROR` and the run exits 0.
+
 **Example:**
 
 ```bash
@@ -624,16 +626,18 @@ A file written by hand needs `source-sha`, `synced-at`, `model` and `mode` as te
 
 | Command | Reads | Writes |
 |---------|-------|--------|
-| `status` | Uses `source-sha` for exact staleness, and with `--write-state` to find English changes since it | `--write-state` bootstraps config + state |
-| `backward` | Skips files whose English is unchanged since `source-sha` | — |
-| `forward` | — | Updates state after successful resync; keeps a refused output in `refused/` |
+| `status` | Takes the language from the config unless `-l` names one; uses `source-sha` for exact staleness, and with `--write-state` to find English changes since it | `--write-state` bootstraps config + state |
+| `backward` | Takes the languages from the config unless flags name them; skips files whose English is unchanged since `source-sha` | — |
+| `forward` | Takes the languages from the config unless flags name them | Updates state after successful resync; keeps a refused output in `refused/` |
 | `init` | `--skip-existing` skips lectures the edition has, and warns when one has no readable state file | Writes config, and state for each lecture it translates; keeps a refused output in `refused/` |
 | `setup` | — | Creates config as part of scaffolding |
 | `doctor` | Reads config, checks state files; with `--require-state`, also `state-exceptions` | — |
 | `headingmap` | — | Injects heading-maps into target files |
 | Sync Action | Under `sync-scope: existing`, syncs a changed lecture only if its state file exists | Writes state for each lecture it syncs, keeping keys it does not own; deletes it with a removed lecture |
 
-Without its state file a lecture is out of scope under `sync-scope: existing`, so `init` fails a lecture whose state file it cannot write: the translation stays on disk, the lecture is reported failed (`state-write` in `--report-json`), and the run exits 1. A state folder it cannot write at all stops the run before any translation. For each lecture left without its state file, the run prints the `translate status --write-state` command that records it once the cause is fixed, with the edition's own `-s`, `-t`, `-l` and `-d`, since `status` reads no config. That run records the lecture's sync point with `model: unknown` and `mode: RESYNC`; if it refuses because the English has a commit dated after the lecture's last commit, commit the lecture first. `forward` reports the same failure for a file it writes locally. When the source clone has no commit for a lecture, both warn that its state file records `source-sha: unknown`, which `status` reports `OUTDATED` once the lecture is committed.
+Without its state file a lecture is out of scope under `sync-scope: existing`, so `init` fails a lecture whose state file it cannot write: the translation stays on disk, the lecture is reported failed (`state-write` in `--report-json`), and the run exits 1. A state folder it cannot write at all stops the run before any translation. For each lecture left without its state file, the run prints the `translate status --write-state` command that records it once the cause is fixed, with the edition's own `-s`, `-t`, `-l` and `-d`, since `status` takes the docs folder from its flags. That run records the lecture's sync point with `model: unknown` and `mode: RESYNC`; if it refuses because the English has a commit dated after the lecture's last commit, commit the lecture first. `forward` reports the same failure for a file it writes locally. When the source clone has no commit for a lecture, both warn that its state file records `source-sha: unknown`, which `status` reports `OUTDATED` once the lecture is committed.
+
+`init`, `forward` and `status --write-state` read the English from the source clone's working tree, and record the last commit that changed the lecture as its `source-sha`. When the lecture has uncommitted changes, that commit does not hold the text read, so the run names the lecture in a warning and goes on. Commit the changes in the source, then set `source-sha` in the state file to that commit. With `--json`, `status --write-state` lists these lectures in `writeState.uncommitted`.
 
 ### What the parity guard refused
 
@@ -875,7 +879,7 @@ npx translate headingmap -s <source-path> -t <target-path> [options]
 |--------|---------|-------------|
 | `-s, --source <path>` | *(required)* | Source repository path |
 | `-t, --target <path>` | *(required)* | Target repository path |
-| `-f, --file <filename>` | *(optional)* | Single file to process |
+| `-f, --file <filename>` | *(optional)* | Single file to process; exits 1 when either repository lacks it |
 | `-d, --docs-folder <folder>` | `lectures` | Documentation folder |
 | `--exclude <glob>` | *(optional)* | Exclude files by docs-relative path; `*` at either end matches any text (repeatable) |
 | `--json` | `false` | Output as JSON |

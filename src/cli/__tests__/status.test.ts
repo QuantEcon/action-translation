@@ -21,6 +21,7 @@ import {
   FileSyncStatus,
   StatusOptions,
   StatusResult,
+  statusFailure,
   writeStateFailed,
 } from '../commands/status.js';
 import {
@@ -30,6 +31,7 @@ import {
   writeFileState,
 } from '../translate-state.js';
 import { getFileGitMetadata } from '../git-metadata.js';
+import { installFakeAnthropicApi } from '../../test-support/fake-anthropic-api.js';
 import { writeToc } from '../../test-support/toc-fixture.js';
 
 // ============================================================================
@@ -1803,6 +1805,58 @@ describe('--check-sync', () => {
   });
 });
 
+describe('statusFailure (#175)', () => {
+  /** A run over `one.md` and `two.md`, which both repositories have. */
+  function check(overrides: Partial<StatusOptions>): Promise<StatusResult> {
+    for (const repo of ['source', 'target']) {
+      const docs = path.join(tmpDir, repo, 'lectures');
+      for (const file of ['one.md', 'two.md']) {
+        writeMd(path.join(docs, file), `${SOURCE_2_SECTIONS}\n${repo}\n`);
+      }
+      writeToc(docs, ['one', 'two']);
+    }
+    return runStatus({
+      source: path.join(tmpDir, 'source'),
+      target: path.join(tmpDir, 'target'),
+      docsFolder: 'lectures',
+      language: 'zh-cn',
+      exclude: [],
+      ...overrides,
+    });
+  }
+
+  it('fails a --check-sync run that could check no file, and passes one that checked some', async () => {
+    const api = installFakeAnthropicApi();
+    try {
+      // Nothing queued: the API answers every request with an error
+      const none = await check({ checkSync: true, apiKey: 'test-key' });
+      expect(api.requests).toHaveLength(2);
+      expect(none.entries.map((e) => e.contentSync)).toEqual(['ERROR', 'ERROR']);
+      expect(statusFailure(none)).toBe('--check-sync failed for every file it checked (2)');
+
+      api.reply({
+        content: [{ type: 'text', text: '{"verdict": "I18N_ONLY", "reason": "None"}' }],
+        stop_reason: 'end_turn',
+      });
+      const some = await check({ checkSync: true, apiKey: 'test-key' });
+      expect(some.entries.map((e) => e.contentSync)).toEqual(['I18N_ONLY', 'ERROR']);
+      expect(statusFailure(some)).toBeUndefined();
+    } finally {
+      api.restore();
+    }
+  });
+
+  it('fails a run whose -f file is in neither repository, and passes the others', async () => {
+    expect(statusFailure(await check({ file: 'a_typo.md' }))).toBe(
+      'a_typo.md is in neither repository'
+    );
+    expect(statusFailure(await check({ file: 'one.md' }))).toBeUndefined();
+    expect(statusFailure(await check({}))).toBeUndefined();
+    writeMd(path.join(tmpDir, 'source', 'lectures', 'new.md'), SOURCE_2_SECTIONS);
+    expect(statusFailure(await check({ file: 'new.md' }))).toBeUndefined();
+  });
+});
+
 describe('--write-state reports what it wrote (#401)', () => {
   const source = () => path.join(tmpDir, 'source');
   const target = () => path.join(tmpDir, 'target');
@@ -1895,6 +1949,27 @@ describe('--write-state reports what it wrote (#401)', () => {
       entries: [{ key: 'orphan.md', reason: 'English copy until its review round' }],
       problems: [],
     });
+  });
+
+  it('names a lecture whose English has uncommitted changes (#175)', async () => {
+    writeMd(path.join(source(), 'lectures', 'other.md'), SOURCE_2_SECTIONS);
+    writeMd(path.join(target(), 'lectures', 'other.md'), TARGET_2_SECTIONS_WITH_MAP);
+    writeToc(path.join(source(), 'lectures'), ['intro', 'other']);
+    git(source(), ['init', '-q']);
+    const recorded = commit(source(), {}, '2026-10-01', 'Add lectures');
+    const clean = await writeState();
+    expect(clean.writeState).not.toHaveProperty('uncommitted');
+
+    fs.appendFileSync(path.join(source(), 'lectures', 'intro.md'), '\nUncommitted.\n');
+    const result = await writeState();
+
+    expect(result.writeState?.written).toEqual(['intro.md', 'other.md']);
+    expect(readFileState(target(), 'intro.md')?.['source-sha']).toBe(recorded);
+    expect(result.writeState?.uncommitted).toEqual(['intro.md']);
+    expect(writeStateFailed(result.writeState!)).toBe(false);
+    expect(formatWriteStateSummary(result.writeState!, 'tgt')).toContain(
+      '  ⚠ intro.md: the source clone has uncommitted changes to it'
+    );
   });
 
   it('has no record without --write-state', async () => {

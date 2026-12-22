@@ -102,6 +102,15 @@ describe('CLI smoke tests', () => {
 
     // A folder with no ToC has no lecture set, so a bulk run stops there and
     // says why (#449); before, it reported 0 files and exited 0.
+    // The rules are unit-tested (statusFailure); this pins the exit code (#175).
+    it('status -f exits 1 for a file neither repository has, after the table', async () => {
+      const args = ['-s', '/tmp', '-t', '/tmp', '-l', 'zh-cn', '-f', 'a_typo.md'];
+      const { code, stdout, stderr } = await run(['status', ...args, '--json']);
+      expect(code).toBe(1);
+      expect(JSON.parse(stdout).entries[0].status).toBe('NOT_FOUND');
+      expect(stderr).toContain('❌ a_typo.md is in neither repository.');
+    });
+
     it('status exits 1 with the reader’s message when the source has no docs folder', async () => {
       const { code, stderr } = await run([
         'status',
@@ -292,6 +301,45 @@ describe('CLI smoke tests', () => {
       expect(stderr).toContain('❌ No target language. Pass -l <code>');
       expect(stderr).not.toContain('at resolveTargetLanguage');
       expect(fs.readFileSync(lecture, 'utf-8')).toBe(before);
+    });
+  });
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // headingmap command
+  // ──────────────────────────────────────────────────────────────────────────
+
+  describe('headingmap command', () => {
+    it('exits 1 when a repository lacks the -f file, and 0 for a skip in bulk (#175)', async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-smoke-headingmap-'));
+      try {
+        const [source, target] = ['source', 'target'].map((name) => {
+          const lectures = path.join(tmpDir, name, 'lectures');
+          fs.mkdirSync(lectures, { recursive: true });
+          fs.writeFileSync(
+            path.join(lectures, '_toc.yml'),
+            'format: jb-book\nroot: both\nchapters:\n  - file: untranslated\n'
+          );
+          fs.writeFileSync(path.join(lectures, 'both.md'), '# L\n\n## One\n\nText.\n');
+          return path.join(tmpDir, name);
+        });
+        fs.writeFileSync(path.join(source, 'lectures', 'untranslated.md'), '# U\n');
+        const base = ['headingmap', '-s', source, '-t', target, '--json'];
+
+        const typo = await run([...base, '-f', 'a_typo.md']);
+        expect(typo.code).toBe(1);
+        expect(JSON.parse(typo.stdout).summary.skipped).toBe(1);
+        expect(typo.stderr).toContain('❌ a_typo.md: Source file not found.');
+
+        const untranslated = await run([...base, '-f', 'untranslated.md']);
+        expect(untranslated.code).toBe(1);
+        expect(untranslated.stderr).toContain('❌ untranslated.md: Target file not found.');
+
+        const bulk = await run(base);
+        expect(bulk.code).toBe(0);
+        expect(JSON.parse(bulk.stdout).summary).toMatchObject({ generated: 1, skipped: 1 });
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
     });
   });
 

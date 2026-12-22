@@ -8,7 +8,8 @@
  * Uses file-level dates (not section-level) for simplicity and reliability.
  *
  * Also answers whether a file changed since a recorded sync point, and with
- * which commits, for `status --write-state` (#380).
+ * which commits, for `status --write-state` (#380), and whether it has changes
+ * no commit holds, for the commands that record a sync point (#175).
  */
 
 import { execFile } from 'child_process';
@@ -139,6 +140,31 @@ export async function commitsSince(
 }
 
 /**
+ * Does a file have changes that no commit holds, staged or not? The commands
+ * that record a sync point read the lecture from the working tree and the
+ * commit from git, so with such changes the two are not the same text (#175).
+ *
+ * @param repoPath - Path to the git repository root
+ * @param filePath - Relative path to the file within the repo
+ * @returns true when it has; false when it has none, or when git failed
+ */
+export async function hasUncommittedChanges(repoPath: string, filePath: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync('git', ['status', '--porcelain', '--', filePath], {
+      cwd: repoPath,
+    });
+    return stdout.trim() !== '';
+  } catch {
+    return false;
+  }
+}
+
+/** The warning for a sync point recorded with such changes, to follow the file's name. */
+export const UNCOMMITTED_SOURCE_WARNING =
+  'the source clone has uncommitted changes to it, so the `source-sha` in its state file names ' +
+  'a commit without them. Commit them in the source, then set `source-sha` to that commit.';
+
+/**
  * Format a date for display in reports and LLM prompts
  * Returns ISO date string (e.g., "2024-06-15")
  */
@@ -241,18 +267,18 @@ export async function getFileTimeline(
     return null;
   }
 
-  // Interleave and sort newest-first by full timestamp (not just date)
-  const allEntries = [...sourceEntries, ...targetEntries].sort((a, b) =>
-    b.fullDate.localeCompare(a.fullDate)
-  );
+  // Interleave and sort newest-first by instant: each timestamp carries its
+  // author's UTC offset, so the two repositories' do not compare as text (#175)
+  const instant = (entry: TimelineEntry) => new Date(entry.fullDate).getTime();
+  const allEntries = [...sourceEntries, ...targetEntries].sort((a, b) => instant(b) - instant(a));
 
   // Estimated sync date: earliest TARGET commit = when translation was first created
-  const estimatedSyncDate =
-    targetEntries.length > 0 ? targetEntries[targetEntries.length - 1].date : null;
+  const syncPoint = targetEntries.at(-1);
+  const estimatedSyncDate = syncPoint?.date ?? null;
 
   // Count SOURCE commits after the sync point
-  const sourceCommitsAfterSync = estimatedSyncDate
-    ? sourceEntries.filter((e) => e.date > estimatedSyncDate).length
+  const sourceCommitsAfterSync = syncPoint
+    ? sourceEntries.filter((e) => instant(e) > instant(syncPoint)).length
     : 0;
 
   return {

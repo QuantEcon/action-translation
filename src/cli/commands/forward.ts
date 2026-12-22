@@ -42,7 +42,11 @@ import {
   stateFileRelativePath,
   getToolVersion,
 } from '../translate-state.js';
-import { getFileGitMetadata } from '../git-metadata.js';
+import {
+  getFileGitMetadata,
+  hasUncommittedChanges,
+  UNCOMMITTED_SOURCE_WARNING,
+} from '../git-metadata.js';
 import { MystParser } from '../../parser.js';
 import { applyTypography } from '../../typography.js';
 import { formatParityViolations } from '../../structural-parity.js';
@@ -623,6 +627,8 @@ async function resyncFile(
           '`source-sha: unknown`, and `translate status` will report it OUTDATED once it is ' +
           'committed. Commit the file in the source first, or correct the state file.'
       );
+    } else if (await hasUncommittedChanges(sourceRepoPath, docsRelPath)) {
+      logger.warn(`  ${file}: ${UNCOMMITTED_SOURCE_WARNING}`);
     }
     if (options.github) {
       // Git: create branch, write content + state, commit, push. The branch

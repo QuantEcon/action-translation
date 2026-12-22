@@ -47,7 +47,11 @@ import {
   writeConfig,
   writeFileState,
 } from '../translate-state.js';
-import { getFileGitMetadata } from '../git-metadata.js';
+import {
+  getFileGitMetadata,
+  hasUncommittedChanges,
+  UNCOMMITTED_SOURCE_WARNING,
+} from '../git-metadata.js';
 import { loadGlossary } from '../glossary-loader.js';
 import { LectureSet } from '../../lecture-set.js';
 import { readRepoLectures } from '../lecture-discovery.js';
@@ -1024,6 +1028,8 @@ export async function runInit(options: InitOptions): Promise<TranslationStats> {
             '`source-sha: unknown`, and `translate status` will report it OUTDATED once it is ' +
             'committed. Commit the lecture in the source first, or correct the state file.'
         );
+      } else if (await hasUncommittedChanges(options.source, docsRelPath)) {
+        stateWarnings.push(`${lecture}: ${UNCOMMITTED_SOURCE_WARNING}`);
       }
 
       record = {

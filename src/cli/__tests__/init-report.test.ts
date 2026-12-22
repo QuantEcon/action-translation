@@ -10,6 +10,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execFileSync } from 'child_process';
 import { InitOptions, runInit } from '../commands/init.js';
 import {
   FakeAnthropicApi,
@@ -95,6 +96,18 @@ function writeSource(lectures: string[]): string {
     fs.writeFileSync(path.join(docs, lecture), SOURCE, 'utf-8');
   }
   return source;
+}
+
+/** Make a fixture's source folder a git repository with every file committed. */
+function commitAll(repo: string): void {
+  const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
+  for (const args of [
+    ['init', '-q'],
+    ['add', '--all'],
+    [...identity, 'commit', '-q', '--no-verify', '--no-gpg-sign', '-m', 'Add lectures'],
+  ]) {
+    execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
+  }
 }
 
 function options(overrides: Partial<InitOptions>): InitOptions {
@@ -488,6 +501,23 @@ describe('translate init: a state file it cannot write (#378)', () => {
     expect(warnings[0]).toContain(
       'good.md: the source clone has no commit for it, so .translate/state/good.md.yml records'
     );
+  });
+
+  it('warns, after the run, of a lecture whose English has uncommitted changes (#175)', async () => {
+    const source = writeSource(['good.md', 'edited.md']);
+    commitAll(source);
+    fs.appendFileSync(path.join(source, 'lectures', 'edited.md'), '\n% Uncommitted\n');
+    api.reply(GOOD, GOOD);
+
+    const stats = await runInit(options({}));
+
+    expect(stats.successCount).toBe(2);
+    const warnings = logSpy.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.includes('uncommitted'));
+    expect(warnings).toEqual([
+      expect.stringContaining('edited.md: the source clone has uncommitted changes to it'),
+    ]);
   });
 });
 

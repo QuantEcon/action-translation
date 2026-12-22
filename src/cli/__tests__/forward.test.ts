@@ -11,6 +11,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { execFileSync } from 'child_process';
 import { resyncSingleFile } from '../commands/forward.js';
 import { ForwardOptions } from '../types.js';
 
@@ -64,6 +65,18 @@ function createTempFixture(opts: {
     filename,
     cleanup: () => fs.rmSync(tmpDir, { recursive: true, force: true }),
   };
+}
+
+/** Make a fixture's source folder a git repository with every file committed. */
+function commitAll(repo: string): void {
+  const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
+  for (const args of [
+    ['init', '-q'],
+    ['add', '--all'],
+    [...identity, 'commit', '-q', '--no-verify', '--no-gpg-sign', '-m', 'Add lectures'],
+  ]) {
+    execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
+  }
 }
 
 // =============================================================================
@@ -496,6 +509,39 @@ describe('resyncSingleFile', () => {
         expect(warnings).toContainEqual(
           expect.stringContaining('no-commit.md: the source clone has no commit for it')
         );
+      } finally {
+        fixture.cleanup();
+      }
+    });
+
+    it('warns when the English it translated has uncommitted changes (#175)', async () => {
+      const fixture = createTempFixture({
+        sourceContent: '---\ntitle: Test\n---\n\n# Title\n\n## Section\n\nNew content.',
+        targetContent: '---\ntitle: Test\n---\n\n# 标题\n\n## 部分\n\n旧内容。',
+        filename: 'edited.md',
+      });
+      const resync = async () => {
+        const warnings: string[] = [];
+        const result = await resyncSingleFile(
+          fixture.filename,
+          fixture.sourceRepo,
+          fixture.targetRepo,
+          'lectures',
+          makeOptions({ source: fixture.sourceRepo, target: fixture.targetRepo }),
+          { ...silentLogger, warn: (msg: string) => warnings.push(msg) }
+        );
+        expect(result.summary.errors).toBe(0);
+        return warnings.filter((msg) => msg.includes('uncommitted'));
+      };
+
+      try {
+        commitAll(fixture.sourceRepo);
+        expect(await resync()).toEqual([]);
+
+        fs.appendFileSync(path.join(fixture.sourceRepo, 'lectures', 'edited.md'), '\n\nMore.\n');
+        expect(await resync()).toEqual([
+          expect.stringMatching(/^ {2}edited\.md: the source clone has uncommitted changes to it/),
+        ]);
       } finally {
         fixture.cleanup();
       }
