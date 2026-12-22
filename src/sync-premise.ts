@@ -58,7 +58,9 @@
  * never commits only part of a PR. Rebase also compares the commits when the
  * English is equal, to the old English or the new, and takes a state file at
  * a later commit for `ahead`: the rebuilt state file records the PR's source
- * commit, so rebase never moves a lecture's `source-sha` backwards. There a
+ * commit, so rebase never moves a lecture's `source-sha` backwards. For a
+ * rename it compares the new path's state file too, when `main` already holds
+ * one, since the rebuild would overwrite that copy. There a
  * read or comparison that would decide the case and fails stops the lecture
  * too, as every read that decides a rebase does
  * (`D-2026-11-15-only-a-404-means-absent`), where sync lets it through. A
@@ -182,6 +184,12 @@ interface MismatchDetails {
 /** A lecture the check kept out of the run: `behind` or `ahead`. */
 export interface HeldBackLecture extends MismatchDetails {
   case: 'behind' | 'ahead';
+  /**
+   * Rebase only, for a rename: `main` already holds the lecture under its new
+   * path, and that copy's state file (`statePath`) is at a later commit than
+   * the one this PR translates.
+   */
+  atDestination?: boolean;
 }
 
 /**
@@ -302,6 +310,16 @@ export function formatHeldBackError(
           `as synced past a change it never got (${UNAPPLIED_CHANGE_ISSUE}). ${tail}`
         );
       case 'ahead':
+        if (lecture.atDestination) {
+          return (
+            `Translation ahead: ${label}: the edition's default branch already has the lecture ` +
+            `under its new name, translated at source \`${shortSha(lecture.stateSha)}\`, which ` +
+            `is later than the source commit this PR translates, ` +
+            `\`${shortSha(lecture.sourceSha)}\`. Rebuilding this PR's rename would overwrite ` +
+            `that copy, and move its state file back to the older commit ` +
+            `(${STALE_SNAPSHOT_ISSUE}). ${tail}`
+          );
+        }
         return (
           `Translation ahead: ${label}: ${at}, which is later than the source commit this PR ` +
           `translates, \`${shortSha(lecture.sourceSha)}\`. Rebuilding this PR's change on it ` +
@@ -452,6 +470,17 @@ export function formatRebasePremiseRecovery(
       : '';
     switch (lecture.case) {
       case 'ahead':
+        if (lecture.atDestination && lecture.previousPath) {
+          return (
+            `- ${label}: \`main\` already has the lecture under its new name, translated at ` +
+            `source ${state}, later than \`${shortSha(lecture.sourceSha)}\`, the source commit ` +
+            `this PR translates, so that copy is newer than this PR's rebuild would be. Keep ` +
+            `it: make \`${lecture.file}\` and its state file on this PR's branch match ` +
+            `\`main\`'s, keeping this PR's removal of \`${lecture.previousPath}\` and its state ` +
+            `file. If nothing else is left in the PR, close it and remove ` +
+            `\`${lecture.previousPath}\` and its state file from \`main\` by PR instead.`
+          );
+        }
         return (
           `- ${label}: \`main\`'s translation is at source ${state}, later than ` +
           `\`${shortSha(lecture.sourceSha)}\`, the source commit this PR translates. If it ` +
@@ -669,6 +698,48 @@ export async function checkSyncPremise(
       logger.info(`${file.filename}: premise not checked — ${why}; ${asBefore}`);
       outcomes.push({ keep: file });
     };
+
+    // A rebuilt rename writes its new path. When `main` already holds that
+    // path, as when a later source PR's sync translated it there first, the
+    // rebuild would overwrite that copy and stamp it with this PR's older
+    // commit: in a rebase, the new path's state file is compared too (#276).
+    // Its read is the one the run makes for the state file it writes.
+    if (rebase && file.type === 'renamed' && file.previousFilename) {
+      const destinationPath = stateFileFor(file.filename, input.docsFolder);
+      const destination = input.stateReads.get(destinationPath);
+      const destinationSha =
+        destination?.status === 'found' ? recordedSourceSha(destination.content) : undefined;
+      if (destinationSha) {
+        let comparison: string;
+        try {
+          comparison = await reader.compareSource(destinationSha, input.sourceSha);
+        } catch (error) {
+          outcomes.push(
+            failedReadOutcome(
+              file.filename,
+              `the comparison of ${shortSha(destinationSha)} with ${shortSha(input.sourceSha)} in ${source}`,
+              error
+            )
+          );
+          continue;
+        }
+        if (comparison === 'behind') {
+          outcomes.push({
+            file,
+            mismatch: {
+              file: file.filename,
+              previousPath: file.previousFilename,
+              statePath: destinationPath,
+              stateSha: destinationSha,
+              sourceSha: input.sourceSha,
+              case: 'ahead',
+              atDestination: true,
+            },
+          });
+          continue;
+        }
+      }
+    }
 
     const read = input.stateReads.get(statePath) ?? { status: 'missing' };
     if (read.status === 'error') {

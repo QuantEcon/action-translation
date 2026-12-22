@@ -15,9 +15,9 @@ file records, so:
   past it (#287: "refuse to advance the state past the unapplied interval"; #259 box 7, done
   for sync only).
 
-The PR 3 row of the session's plan, approved 2026-12-22, set the rule: refuse such a lecture,
-never move `source-sha` backwards, and refuse as the #467 stop does (a comment on the PR, its
-branch left as it was, the run failing).
+The rule was set when @mmcky approved building this as PR 3 of the order (2026-12-22): refuse
+such a lecture, never move `source-sha` backwards, and refuse as the #467 stop does (a comment on
+the PR, its branch left as it was, the run failing).
 
 **Decision**:
 
@@ -34,8 +34,16 @@ branch left as it was, the run failing).
   rebuilt state file records the PR's source commit: that is the only way to keep the
   "never backwards" rule. Two cases this catches that text alone does not: a translation that
   `translate forward` already brought to a later commit with this change in it, and a later
-  revert to the old English, which the rebuild would undo. An `identical` or `diverged`
-  comparison rebuilds as before.
+  revert to the old English, which the rebuild would undo. When the English matches, an
+  `identical` or `diverged` comparison rebuilds as before; when it differs, they count as
+  behind, as in sync.
+- **A rename is also checked at its new path.** The premise is judged at the old path, where
+  the edition holds the lecture. But when `main` already holds the new path, as when a later
+  source PR edited the renamed lecture and its sync translated it there first, the rebuild
+  would overwrite that copy. So in a rebase the new path's state file, which the run reads
+  anyway as the file it writes, is compared too, and one at a later commit stops the PR as
+  `ahead`. The comment then says to keep `main`'s copy under the new name and to keep the
+  PR's removal of the old path.
 - **A read that decides the case stops the lecture when it fails**, with the re-run advice, as
   every deciding read in rebase does (`D-2026-11-15-only-a-404-means-absent`): the source read
   at the recorded commit, the comparison, and the listing of open PRs for a lecture behind.
@@ -72,6 +80,10 @@ branch left as it was, the run failing).
   rebuilds from the source change, not from the branch, the same as the #467 stop.
 - The check stays necessary and not sufficient, as in sync: a state file already advanced past
   a change that never landed passes (#287's other half).
+- The check runs after the rebase's other stops (failed reads, #389, #467, unreadable state
+  files), so a PR that meets one of those and a premise stop meets them one rebase at a time.
+  The stop's comment also names the PR's other files that overlap the merged PR: the stop
+  leaves them as they were, so their conflict with `main` is the operator's to resolve.
 
 **Not decided here**:
 

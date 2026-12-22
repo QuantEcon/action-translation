@@ -56580,6 +56580,9 @@ function formatHeldBackError(lecture, targetLanguage, caller = "sync") {
       case "behind":
         return `Translation behind: ${label}: ${at2}. The source changed the lecture after that and before the change this PR carries, that change never reached the edition, and no open translation PR carries it, so rebuilding this PR on it would record the lecture as synced past a change it never got (${UNAPPLIED_CHANGE_ISSUE}). ${tail2}`;
       case "ahead":
+        if (lecture.atDestination) {
+          return `Translation ahead: ${label}: the edition's default branch already has the lecture under its new name, translated at source \`${shortSha(lecture.stateSha)}\`, which is later than the source commit this PR translates, \`${shortSha(lecture.sourceSha)}\`. Rebuilding this PR's rename would overwrite that copy, and move its state file back to the older commit (${STALE_SNAPSHOT_ISSUE}). ${tail2}`;
+        }
         return `Translation ahead: ${label}: ${at2}, which is later than the source commit this PR translates, \`${shortSha(lecture.sourceSha)}\`. Rebuilding this PR's change on it would move its state file back to that older commit, and undo any change the source made to the lecture since (${STALE_SNAPSHOT_ISSUE}). ${tail2}`;
     }
   }
@@ -56639,6 +56642,9 @@ function formatRebasePremiseRecovery(heldBack, docsFolder, targetLanguage) {
     const move = lecture.previousPath ? `, after moving the edition's \`${lecture.previousPath}\` and its state file to the new name` : "";
     switch (lecture.case) {
       case "ahead":
+        if (lecture.atDestination && lecture.previousPath) {
+          return `- ${label}: \`main\` already has the lecture under its new name, translated at source ${state}, later than \`${shortSha(lecture.sourceSha)}\`, the source commit this PR translates, so that copy is newer than this PR's rebuild would be. Keep it: make \`${lecture.file}\` and its state file on this PR's branch match \`main\`'s, keeping this PR's removal of \`${lecture.previousPath}\` and its state file. If nothing else is left in the PR, close it and remove \`${lecture.previousPath}\` and its state file from \`main\` by PR instead.`;
+        }
         return `- ${label}: \`main\`'s translation is at source ${state}, later than \`${shortSha(lecture.sourceSha)}\`, the source commit this PR translates. If it already has this PR's change, nothing is owed for the lecture: ${match}. If it does not, carry this PR's change into \`main\`'s translation by hand on this branch, keeping \`main\`'s state file, or bring the lecture up to date on \`main\` with ${forward}${move}, run from a checkout of the source's default branch, and then ${match}.`;
       case "behind": {
         const statusFile = docsRelativePath(lecture.previousPath ?? lecture.file, docsFolder);
@@ -56720,6 +56726,35 @@ async function checkSyncPremise(input, reader, logger) {
       logger.info(`${file.filename}: premise not checked \u2014 ${why}; ${asBefore}`);
       outcomes.push({ keep: file });
     };
+    if (rebase && file.type === "renamed" && file.previousFilename) {
+      const destinationPath = stateFileFor(file.filename, input.docsFolder);
+      const destination = input.stateReads.get(destinationPath);
+      const destinationSha = destination?.status === "found" ? recordedSourceSha(destination.content) : void 0;
+      if (destinationSha) {
+        let comparison2;
+        try {
+          comparison2 = await reader.compareSource(destinationSha, input.sourceSha);
+        } catch (error4) {
+          outcomes.push(failedReadOutcome(file.filename, `the comparison of ${shortSha(destinationSha)} with ${shortSha(input.sourceSha)} in ${source}`, error4));
+          continue;
+        }
+        if (comparison2 === "behind") {
+          outcomes.push({
+            file,
+            mismatch: {
+              file: file.filename,
+              previousPath: file.previousFilename,
+              statePath: destinationPath,
+              stateSha: destinationSha,
+              sourceSha: input.sourceSha,
+              case: "ahead",
+              atDestination: true
+            }
+          });
+          continue;
+        }
+      }
+    }
     const read = input.stateReads.get(statePath) ?? { status: "missing" };
     if (read.status === "error") {
       const error4 = `Fetch failed (state): ${file.filename}: could not read ${statePath} from ${edition} (${read.message}), so whether its translation starts from this PR's English could not be checked. ${rebase ? "This PR was not rebuilt." : "It was not synced."}`;
@@ -57022,6 +57057,11 @@ function rebaseFailureComment(input) {
   const heldBack = input.heldBack ?? [];
   if (heldBack.length > 0) {
     lines.push(...formatRebasePremiseRecovery(heldBack, input.docsFolder, input.metadata?.targetLanguage ?? "<language>"), "");
+    const others = input.overlapping.filter((path9) => !heldBack.some((lecture) => lecture.file === path9 || lecture.previousPath === path9));
+    if (others.length > 0) {
+      const one = others.length === 1;
+      lines.push(`The rest of this PR was left as it was too. Where it overlaps #${input.mergedPrNumber}, in ${listOf(others.map((path9) => `\`${path9}\``))}, its branch may now conflict with \`main\`: resolve ${one ? "that" : "those"} by hand on this branch, since the rebase does not rebuild this PR while ${heldBack.length === 1 ? "the lecture above stops" : "the lectures above stop"} it.`, "");
+    }
     if (unread.length === 0 && failedReads.length === 0 && !input.otherErrors) {
       return lines.slice(0, -1).join("\n");
     }
@@ -57035,7 +57075,8 @@ function rebaseFailureComment(input) {
   }
   if (failedReads.length > 0) {
     const one = failedReads.length === 1;
-    lines.push(`The rebase stopped before the branch moved, and translated nothing: ${one ? "the read below" : "each read below"} answered something other than "not found", and what the rebase does with the lecture depends on it. A failed read is transient more often than not: once it reads again, re-run the failed rebase workflow run, which rebuilds this PR on the current \`main\`.`, "", ...failedReads.map((read) => `- \`${read.file}\`: ${read.read} (${read.status})`));
+    const rerun = heldBack.length > 0 ? `once it reads again, and ${heldBack.length === 1 ? "the lecture above is" : "the lectures above are"} settled, re-run the failed rebase workflow run.` : "once it reads again, re-run the failed rebase workflow run, which rebuilds this PR on the current `main`.";
+    lines.push(`The rebase stopped before the branch moved, and translated nothing: ${one ? "the read below" : "each read below"} answered something other than "not found", and what the rebase does with the lecture depends on it. A failed read is transient more often than not: ${rerun}`, "", ...failedReads.map((read) => `- \`${read.file}\`: ${read.read} (${read.status})`));
     if (!input.otherErrors)
       return lines.join("\n");
     lines.push("");

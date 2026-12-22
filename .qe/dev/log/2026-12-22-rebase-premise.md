@@ -36,9 +36,26 @@ residual, #259 box 7), approved by Matt 2026-12-22 ("Start PR 3"). Branch
   rebase (the record's first consequence). Rebuilding while keeping `main`'s later
   `source-sha` is the alternative, left open in the record.
 
+## Review
+
+Class E, a fresh Fable subagent at `0e6b13a`: ready with nits. Two should-fix, both fixed:
+
+- **A rename onto a path `main` already holds at a later commit** was rebuilt over that copy
+  with the older commit, #276's shape through a rename (source PR A renames `L` to `L2`, a
+  later PR edits `L2`, and its sync, translating `L2` as new, merges first). The check judged
+  only the old path. In rebase it now compares the new path's state file too, which the run
+  already reads, and stops as `ahead` with advice to keep `main`'s copy.
+- **The stop's comment did not name the PR's other overlapping files**, which the stop leaves
+  as they were, so their conflict became the operator's without a word. It now names them.
+
+Nits taken: the re-run advice beside a premise stop no longer promises a rebuild; the record
+says `identical`/`diverged` rebuild only when the English matches, notes the stop order, and
+cites the approval by date rather than a private file. Left: a state-file error branch in the
+check that rebase cannot reach (its state-read stop comes first), kept as a guard.
+
 ## Tests
 
-28 new: 8 bundle tests in `action-rebase.test.ts`, all 8 failing against `main`'s bundle and
-passing against this branch's; 17 unit tests of the check and its wording in
-`sync-premise.test.ts`; 3 of the comment in `recovery-advice.test.ts`. 3,272 across 92
+35 new: 9 bundle tests in `action-rebase.test.ts`, each failing against the bundle before its
+change and passing against this branch's; 22 unit tests of the check and its wording in
+`sync-premise.test.ts`; 4 of the comment in `recovery-advice.test.ts`. 3,279 across 92
 suites, lint and type-check clean.

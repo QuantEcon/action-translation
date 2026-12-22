@@ -1859,6 +1859,56 @@ describe("rebase mode, the premise of the rebuild: main's translation starts fro
     expect(body).not.toContain('translate forward');
   });
 
+  it('stops a rename whose new path main already holds at a later commit, rather than overwrite that copy', () => {
+    // A later source PR edited q2.md, and its sync translated q2.md as new and
+    // merged first: main has q1.md at STATE_SHA and q2.md at a later commit.
+    const DEST_SHA = 'dade000000000000000000000000000000000000';
+    const run = runRebase(
+      'premise-rename-destination',
+      rebaseScenario({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor({
+              ...METADATA,
+              files: [
+                ...METADATA.files,
+                { path: 'lectures/q2.md', type: 'renamed', previousPath: 'lectures/q1.md' },
+              ],
+            }),
+          },
+        ],
+        source: {
+          ...base.source,
+          [`lectures/q2.md@${SOURCE_SHA}`]: EN,
+          [`lectures/q1.md@${SOURCE_SHA}^`]: EN_BEFORE,
+          [`lectures/q1.md@${STATE_SHA}`]: EN_BEFORE,
+        },
+        target: {
+          ...base.target,
+          [`lectures/q1.md@${BASE}`]: ML,
+          [`lectures/q2.md@${BASE}`]: ML,
+          [`.translate/state/q1.md.yml@${BASE}`]: X_STATE,
+          [`.translate/state/q2.md.yml@${BASE}`]: X_STATE.replace(STATE_SHA, DEST_SHA),
+        },
+        compare: { [`${DEST_SHA}...${SOURCE_SHA}`]: 'behind' },
+      })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    const { body } = log.comments[0];
+    expect(body).toContain(
+      "Translation ahead: lectures/q2.md (renamed from lectures/q1.md): the edition's default " +
+        'branch already has the lecture under its new name, translated at source `dade000`'
+    );
+    expect(body).toContain("keeping this PR's removal of `lectures/q1.md` and its state file");
+    expect(body).toContain('Where it overlaps #' + MERGED_PR + ', in `lectures/_toc.yml`');
+    expect(body).not.toContain('translate-resync');
+  });
+
   it('rebuilds as before when the source has no file at the recorded commit', () => {
     const base404 = scenario(EN_BEFORE);
     delete (base404.source as Record<string, unknown>)[`lectures/x.md@${STATE_SHA}`];

@@ -1146,6 +1146,130 @@ describe('checkSyncPremise', () => {
         });
       });
     });
+
+    describe('a rename whose new path main already holds (#276)', () => {
+      const NEW_PATH = 'lectures/mle_intro.md';
+      const OLD_PATH = 'lectures/mle.md';
+      /** The commit the new path's state file on main records: a later PR's sync. */
+      const DEST_SHA = 'c0ffee0123456789';
+      const renameReads = {
+        '.translate/state/mle_intro.md.yml': found(state(DEST_SHA)),
+        '.translate/state/mle.md.yml': found(state(STATE_SHA)),
+      };
+
+      it("refuses it as ahead when the new path's state file is at a later commit", async () => {
+        const { reader, calls } = fakeReader({
+          source: { [atState(OLD_PATH)]: OLD },
+          compare: { [`${DEST_SHA}...${MERGE}`]: 'behind' },
+        });
+        const { logger, lines } = recordingLogger();
+        const result = await checkSyncPremise(
+          rebaseInput([renamed(NEW_PATH, OLD_PATH)], renameReads),
+          reader,
+          logger
+        );
+        expect(calls).toEqual([`compare ${DEST_SHA}...${MERGE}`]);
+        expect(result.files).toEqual([]);
+        expect(result.heldBack).toEqual([
+          {
+            file: NEW_PATH,
+            previousPath: OLD_PATH,
+            statePath: '.translate/state/mle_intro.md.yml',
+            stateSha: DEST_SHA,
+            sourceSha: MERGE,
+            case: 'ahead',
+            atDestination: true,
+          },
+        ]);
+        expect(lines).toEqual([
+          `error: Translation ahead: ${NEW_PATH} (renamed from ${OLD_PATH}): the edition's ` +
+            'default branch already has the lecture under its new name, translated at source ' +
+            '`c0ffee0`, which is later than the source commit this PR translates, `abcdef0`. ' +
+            "Rebuilding this PR's rename would overwrite that copy, and move its state file " +
+            'back to the older commit (QuantEcon/action-translation#276). This PR was not ' +
+            'rebuilt, and no model call was made.',
+        ]);
+      });
+
+      it('goes on to the old path when the new path is at an earlier commit', async () => {
+        const { reader, calls } = fakeReader({
+          source: { [atState(OLD_PATH)]: OLD },
+          compare: { [`${DEST_SHA}...${MERGE}`]: 'ahead', [`${STATE_SHA}...${MERGE}`]: 'ahead' },
+        });
+        const file = renamed(NEW_PATH, OLD_PATH);
+        const result = await checkSyncPremise(
+          rebaseInput([file], renameReads),
+          reader,
+          recordingLogger().logger
+        );
+        expect(result.files).toEqual([file]);
+        expect(calls).toEqual([
+          `compare ${DEST_SHA}...${MERGE}`,
+          `source ${OLD_PATH}@${STATE_SHA}`,
+          `compare ${STATE_SHA}...${MERGE}`,
+        ]);
+      });
+
+      it('stops, with the re-run advice, when that comparison fails', async () => {
+        const { reader } = fakeReader({
+          source: { [atState(OLD_PATH)]: OLD },
+          compare: { [`${DEST_SHA}...${MERGE}`]: badGateway() },
+        });
+        const result = await checkSyncPremise(
+          rebaseInput([renamed(NEW_PATH, OLD_PATH)], renameReads),
+          reader,
+          recordingLogger().logger
+        );
+        expect(result.files).toEqual([]);
+        expect(result.failedReads).toEqual([
+          {
+            file: NEW_PATH,
+            read: `the comparison of c0ffee0 with abcdef0 in ${SOURCE_NAME}`,
+            status: 'status 502: Bad gateway',
+          },
+        ]);
+      });
+
+      it('is not looked at by sync', async () => {
+        const { reader, calls } = fakeReader({ source: { [atState(OLD_PATH)]: OLD } });
+        const file = renamed(NEW_PATH, OLD_PATH);
+        const result = await checkSyncPremise(
+          input([file], renameReads),
+          reader,
+          recordingLogger().logger
+        );
+        expect(result.files).toEqual([file]);
+        expect(calls).toEqual([`source ${OLD_PATH}@${STATE_SHA}`]);
+      });
+
+      it("advises keeping main's copy under the new name and removing the old one", () => {
+        const lines = formatRebasePremiseRecovery(
+          [
+            {
+              file: NEW_PATH,
+              previousPath: OLD_PATH,
+              statePath: '.translate/state/mle_intro.md.yml',
+              stateSha: DEST_SHA,
+              sourceSha: MERGE,
+              case: 'ahead',
+              atDestination: true,
+            },
+          ],
+          'lectures/',
+          'zh-cn'
+        );
+        expect(lines[2]).toBe(
+          `- \`${NEW_PATH}\` (renamed from \`${OLD_PATH}\`): \`main\` already has the lecture ` +
+            'under its new name, translated at source `c0ffee0`, later than `abcdef0`, the ' +
+            "source commit this PR translates, so that copy is newer than this PR's rebuild " +
+            `would be. Keep it: make \`${NEW_PATH}\` and its state file on this PR's branch ` +
+            `match \`main\`'s, keeping this PR's removal of \`${OLD_PATH}\` and its state ` +
+            'file. If nothing else is left in the PR, close it and remove ' +
+            `\`${OLD_PATH}\` and its state file from \`main\` by PR instead.`
+        );
+        expect(lines.join('\n')).not.toContain('after moving the edition');
+      });
+    });
   });
 });
 

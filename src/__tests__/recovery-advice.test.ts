@@ -618,10 +618,28 @@ describe('rebase-failure comment (#281)', () => {
         /^- `lectures\/a\.md`: `main`'s translation is at source `a4fbd86`, later than `abcdef0`/
       );
       expect(comment).toContain('-f a.md');
-      expect(comment).not.toContain('sub/b.md');
+      // The PR's other overlapping files are named, without regeneration advice.
+      expect(
+        comment.endsWith(
+          'The rest of this PR was left as it was too. Where it overlaps #311, in ' +
+            '`lectures/_toc.yml` and `lectures/sub/b.md`, its branch may now conflict with `main`: ' +
+            'resolve those by hand on this branch, since the rebase does not rebuild this PR while ' +
+            'the lecture above stops it.'
+        )
+      ).toBe(true);
+      expect(comment).not.toContain('-f sub/b.md');
       expect(comment).not.toContain('translate-resync');
       expect(comment).not.toContain('Resolve the conflicts by hand');
       expect(comment).not.toContain('re-run the failed rebase workflow run');
+    });
+
+    it('names no other file when the held-back lecture is the only overlap', () => {
+      const comment = rebaseFailureComment({
+        ...input,
+        overlapping: ['lectures/a.md'],
+        heldBack: [ahead],
+      });
+      expect(comment).not.toContain('The rest of this PR');
       expect(comment.endsWith('carry the missed changes in by hand instead.')).toBe(true);
     });
 
@@ -649,7 +667,12 @@ describe('rebase-failure comment (#281)', () => {
         ],
       });
       expect(comment).toContain("`main`'s translation is at source `a4fbd86`, later than");
-      expect(comment).toContain('re-run the failed rebase workflow run');
+      // The re-run stops again until the held-back lecture is settled.
+      expect(comment).toContain(
+        'once it reads again, and the lecture above is settled, re-run the failed rebase ' +
+          'workflow run.'
+      );
+      expect(comment).not.toContain('which rebuilds this PR on the current `main`');
       expect(comment.endsWith('(status 502: HTTP 502)')).toBe(true);
       expect(comment).not.toContain('translate-resync');
       expect(comment).not.toContain('Resolve the conflicts by hand');
