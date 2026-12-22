@@ -13,8 +13,8 @@ model-asserted check a reason of its own
 (`D-2026-11-26-a-model-reported-diff-failure-gates-by-a-reason`), and left the reviewer's own
 findings exposed. A second gap is of the same kind: a `syntaxErrors` reply that was not an array,
 such as `"Unclosed code fence"`, was read as no errors. Neither is an item of the work plan in
-#257, which lists changes to what review gates on during the shadow window among the rulings it
-needs.
+#257, which holds the changes its PRs 8 and 10 make to what review gates on, during the same
+window, for a ruling.
 
 **Decision** (proposed):
 

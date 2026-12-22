@@ -1,0 +1,28 @@
+# 2026-12-22: what the review gate counts
+
+**Ask.** Keep two changes to the review's gate on a branch of their own, for @mmcky's ruling. They
+were first built in #504 (`34430a2` and `a612481`), as if they were part of PR 5 of #257's plan.
+They are not. #257 holds the changes its PRs 8 and 10 make to what review gates on, while the
+shadow window is open, for a ruling, and none has been given for these two. This entry was written at 21:12 AEDT.
+
+**Built**, from `9ec6a5c`, one commit each:
+
+| Change | Before | Now |
+|---|---|---|
+| a `syntaxErrors` reply that is not an array | read as no errors, so the review could record `auto-merge` | routes to `editor`, with its own reason |
+| more than 20 findings | cut at 20 by severity before the gate counted them | the gate counts all; the limit applies to what is published |
+
+Both only add reasons, so a verdict can move from `auto-merge` to `editor` and never back. The
+record `D-2026-12-22-the-review-gate-counts-every-finding` is marked proposed. It reverses the
+last consequence of `D-2026-11-26-a-model-reported-diff-failure-gates-by-a-reason`, which has a
+note at its top.
+
+**Checked.** 3,341 tests across 92 suites (3,331 at `9ec6a5c`). Five mutations of the new guards,
+each caught. 5,012 recorded request bodies are the same as at `9ec6a5c`, so the reviewer's prompt
+does not change.
+
+**To do before a merge.** @mmcky's ruling. If it is yes, give its date in the record's status line
+and take out the last sentence of the note on the older record.
+
+**Open.** Which 20 findings are published is still decided by severity alone, so a gating `minor`
+can be counted without being listed; the comment then gives the number left out.
