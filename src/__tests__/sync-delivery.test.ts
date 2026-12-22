@@ -509,7 +509,8 @@ describe('the ToC entries of failed renames (#259)', () => {
         ],
         [
           { path: 'lectures/_toc.yml', content: TOC },
-          { path: 'lectures/a-new.md', content: 'not a ToC' },
+          // A lecture, which does not parse as YAML: only a `_toc.yml` is read.
+          { path: 'lectures/a-new.md', content: '---\ntitle: A\n---\n# A\n' },
         ]
       )
     ).toEqual([
@@ -525,6 +526,15 @@ describe('the ToC entries of failed renames (#259)', () => {
         [{ path: 'lectures/_toc.yml', content: 'chapters: [unclosed' }]
       )
     ).toEqual([{ toc: 'lectures/_toc.yml', listed: 'a-new', edition: 'a' }]);
+  });
+
+  it("counts the ToC's root, which a rename can move too", () => {
+    expect(
+      renamedTocEntries(
+        [rename('lectures/intro-new.md', 'lectures/intro.md')],
+        [{ path: 'lectures/_toc.yml', content: 'format: jb-book\nroot: intro-new\nchapters: []\n' }]
+      )
+    ).toEqual([{ toc: 'lectures/_toc.yml', listed: 'intro-new', edition: 'intro' }]);
   });
 
   it('names a path as a ToC in its folder does', () => {

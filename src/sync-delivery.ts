@@ -421,7 +421,10 @@ export function renamedTocEntries(
     const dir = path.posix.dirname(toc.path);
     let listed: Set<string> | undefined;
     try {
-      listed = new Set(collectTocFiles(yaml.load(toc.content)).map((f) => f.replace(/\.md$/, '')));
+      const doc = yaml.load(toc.content) as { root?: unknown } | null | undefined;
+      // `collectTocFiles` leaves out the root, which a rename can move too.
+      const root = typeof doc?.root === 'string' ? [doc.root] : [];
+      listed = new Set([...root, ...collectTocFiles(doc)].map((f) => f.replace(/\.md$/, '')));
     } catch {
       listed = undefined;
     }

@@ -9,6 +9,7 @@ import {
 } from './inputs.js';
 import {
   SyncOrchestrator,
+  isNewToEdition,
   classifyChangedFiles,
   findRenamesOut,
   isDocsMarkdownPath,
@@ -1453,6 +1454,7 @@ async function runSync(): Promise<void> {
     errors: fetchErrors,
     fetchFailedNewFiles,
     absent,
+    newPathNotAbsent,
   } = await fetchAllFileContents(
     octokit,
     remaining,
@@ -1584,12 +1586,7 @@ async function runSync(): Promise<void> {
   const undeliveredNew = [
     ...fetchFailedNewFiles,
     ...checkedFiles
-      .filter(
-        (file) =>
-          (file.type === 'markdown' || file.type === 'renamed') &&
-          file.isNewFile &&
-          !sentPaths.has(file.filename)
-      )
+      .filter((file) => isNewToEdition(file) && !sentPaths.has(file.filename))
       .map((file) => file.filename),
   ];
 
@@ -1729,7 +1726,10 @@ async function runSync(): Promise<void> {
   // lecture's, left out (#156), and a failed rename's, which the PR's ToC
   // lists under the new name the edition does not have (#259).
   const failedNotice = failedFiles(delivery, result.failedNewFiles ?? []);
-  const renamedEntries = renamedTocEntries(failedNotice, commitFiles);
+  const renamedEntries = renamedTocEntries(
+    failedNotice.filter((file) => !newPathNotAbsent.includes(file.path)),
+    commitFiles
+  );
   if (commitFiles.length > 0 || commitDeletes.length > 0) {
     try {
       core.info('Creating PR in target repository...');
@@ -1812,10 +1812,11 @@ async function runSync(): Promise<void> {
         )
         .map((f) => ({
           file: f.filename,
-          ...(f.type === 'renamed' && f.previousFilename
+          // A rename the edition has under its new name is recovered there.
+          ...(f.type === 'renamed' && f.previousFilename && !f.newPathInEdition
             ? { previousPath: f.previousFilename }
             : {}),
-          inEdition: !f.isNewFile,
+          inEdition: !isNewToEdition(f),
         }));
       await createFailureIssue(
         octokit,
@@ -1838,13 +1839,7 @@ async function runSync(): Promise<void> {
           // The ToC entries the translation PR leaves, when there is one.
           tocEntries: prUrl
             ? {
-                removed: failedNotice
-                  .filter((file) => file.isNew)
-                  .flatMap((file) =>
-                    (result.filteredTocPaths ?? [])
-                      .filter((toc) => file.path.startsWith(toc.slice(0, toc.lastIndexOf('/') + 1)))
-                      .map((toc) => ({ file: file.path, toc }))
-                  ),
+                removed: result.droppedTocEntries ?? [],
                 renamed: renamedEntries,
               }
             : undefined,
@@ -1957,6 +1952,7 @@ async function fetchAllFileContents(
   errors: string[];
   fetchFailedNewFiles: string[];
   absent: string[];
+  newPathNotAbsent: string[];
 }> {
   const filesToSync: FileToSync[] = [];
   // Removed files the target does not have, and with nothing left to delete
@@ -1972,6 +1968,10 @@ async function fetchAllFileContents(
   // files are not classified here — dropping the new stem would orphan the
   // old file from the toctree, which fails the strict build just the same.
   const fetchFailedNewFiles: string[] = [];
+  // Renames whose new path the edition has, or whose read of it failed: the
+  // PR's ToC may be right to list the new name, so no warning says to change
+  // it back (#259).
+  const newPathNotAbsent: string[] = [];
   const sourceOwner = github.context.repo.owner;
   const sourceRepo = github.context.repo.repo;
   const sha = commitSha || github.context.sha;
@@ -2037,7 +2037,7 @@ async function fetchAllFileContents(
     } catch (error) {
       core.error(`Error fetching content for ${file.filename}: ${error}`);
       fetchErrors.push(`Fetch failed (markdown): ${file.filename}: ${error}`);
-      if (await targetFileIsMissing(octokit, targetOwner, targetRepo, file.filename)) {
+      if ((await editionRead(octokit, targetOwner, targetRepo, file.filename)) === 'absent') {
         fetchFailedNewFiles.push(file.filename);
       }
     }
@@ -2097,6 +2097,14 @@ async function fetchAllFileContents(
         }
       }
 
+      // With no old copy, the rename is new to the edition only if the new
+      // path answers 404 too (#259). This decides its ToC entry and how the
+      // run reports it, not how it is translated.
+      const newPath = targetContent
+        ? 'absent'
+        : await editionRead(octokit, targetOwner, targetRepo, file.filename);
+      if (newPath !== 'absent') newPathNotAbsent.push(file.filename);
+
       filesToSync.push({
         filename: file.filename,
         type: 'renamed',
@@ -2106,11 +2114,15 @@ async function fetchAllFileContents(
         previousFilename,
         oldFileSha,
         isNewFile: !targetContent,
+        ...(newPath !== 'absent' ? { newPathInEdition: newPath } : {}),
         sourceCommitSha: sha,
       });
     } catch (error) {
       core.error(`Error fetching content for renamed file ${file.filename}: ${error}`);
       fetchErrors.push(`Fetch failed (renamed): ${file.filename}: ${error}`);
+      if ((await editionRead(octokit, targetOwner, targetRepo, file.filename)) !== 'absent') {
+        newPathNotAbsent.push(file.filename);
+      }
     }
   }
 
@@ -2213,7 +2225,7 @@ async function fetchAllFileContents(
     }
   }
 
-  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles, absent };
+  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles, absent, newPathNotAbsent };
 }
 
 /**
@@ -2222,18 +2234,18 @@ async function fetchAllFileContents(
  * remove a live TOC entry, so the caller keeps the entry and lets the run's
  * fetch error fail it instead.
  */
-async function targetFileIsMissing(
+async function editionRead(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   octokit: any,
   owner: string,
   repo: string,
   filePath: string
-): Promise<boolean> {
+): Promise<'found' | 'absent' | 'unread'> {
   try {
     await fetchFileContent(octokit, owner, repo, filePath);
-    return false;
+    return 'found';
   } catch (error) {
-    return (error as { status?: number } | null)?.status === 404;
+    return (error as { status?: number } | null)?.status === 404 ? 'absent' : 'unread';
   }
 }
 

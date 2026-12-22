@@ -55894,6 +55894,9 @@ function mergeTargetCaptions(sourceYaml, targetYaml, logger) {
 }
 
 // dist/sync-orchestrator.js
+function isNewToEdition(file) {
+  return (file.type === "markdown" || file.type === "renamed") && file.isNewFile && file.newPathInEdition === void 0;
+}
 async function loadGlossary(targetLanguage, builtInGlossaryDir, customGlossaryPath, logger) {
   if (customGlossaryPath) {
     let glossary;
@@ -56419,7 +56422,7 @@ var SyncOrchestrator = class {
     if (result.errors.length === 0 && fetchFailedNewFiles.length === 0)
       return;
     const processedSet = new Set(result.processedFiles);
-    const failedNewFiles = files.filter((f) => (f.type === "markdown" || f.type === "renamed") && f.isNewFile && !processedSet.has(f.filename)).map((f) => f.filename);
+    const failedNewFiles = files.filter((f) => isNewToEdition(f) && !processedSet.has(f.filename)).map((f) => f.filename);
     for (const filename of fetchFailedNewFiles) {
       if (!failedNewFiles.includes(filename))
         failedNewFiles.push(filename);
@@ -56428,6 +56431,7 @@ var SyncOrchestrator = class {
       return;
     result.failedNewFiles = failedNewFiles;
     result.filteredTocPaths = [];
+    result.droppedTocEntries = [];
     for (const translated of result.translatedFiles) {
       if (path6.basename(translated.path) !== "_toc.yml")
         continue;
@@ -56441,6 +56445,13 @@ var SyncOrchestrator = class {
       if (filtered !== before) {
         translated.content = filtered;
         result.filteredTocPaths.push(translated.path);
+        const listed = new Set(collectTocFiles(load(before)));
+        for (const filename of failedNewFiles) {
+          const rel = tocDir === "." ? filename : path6.relative(tocDir, filename);
+          if (listed.has(rel.replace(/\.md$/, ""))) {
+            result.droppedTocEntries.push({ toc: translated.path, file: filename });
+          }
+        }
         const names = failedNewFiles.map((f) => path6.basename(f, ".md")).join(", ");
         this.logger.warning(`${translated.path}: removed ${names} from TOC \u2014 file(s) were not delivered and are absent from the target`);
       }
@@ -57162,7 +57173,9 @@ function renamedTocEntries(failed, tocs) {
     const dir = path7.posix.dirname(toc.path);
     let listed;
     try {
-      listed = new Set(collectTocFiles(load(toc.content)).map((f) => f.replace(/\.md$/, "")));
+      const doc = load(toc.content);
+      const root = typeof doc?.root === "string" ? [doc.root] : [];
+      listed = new Set([...root, ...collectTocFiles(doc)].map((f) => f.replace(/\.md$/, "")));
     } catch {
       listed = void 0;
     }
@@ -60113,7 +60126,7 @@ async function runSync() {
     ...filesDropped(runFilesOf(placement.classified), runFilesOf(remaining), listedElsewhere).map((file) => ({ file, reason: NOT_DELIVERED_REASONS.scopeUnread }))
   ];
   const nothingToChange = [];
-  const { files: fetchedFiles, errors: fetchErrors, fetchFailedNewFiles, absent } = await fetchAllFileContents(octokit, remaining, inputs, targetOwner, targetRepo, effectiveSha, placement.toc);
+  const { files: fetchedFiles, errors: fetchErrors, fetchFailedNewFiles, absent, newPathNotAbsent } = await fetchAllFileContents(octokit, remaining, inputs, targetOwner, targetRepo, effectiveSha, placement.toc);
   const absentPaths = new Set(absent);
   for (const file of filesDropped(runFilesOf(remaining), fetchedFiles.map(runFileOf))) {
     if (absentPaths.has(file.path)) {
@@ -60169,7 +60182,7 @@ async function runSync() {
   const sentPaths = new Set(filesToSync.map((file) => file.filename));
   const undeliveredNew = [
     ...fetchFailedNewFiles,
-    ...checkedFiles.filter((file) => (file.type === "markdown" || file.type === "renamed") && file.isNewFile && !sentPaths.has(file.filename)).map((file) => file.filename)
+    ...checkedFiles.filter((file) => isNewToEdition(file) && !sentPaths.has(file.filename)).map((file) => file.filename)
   ];
   const stateConfig = {
     sourceCommitSha: effectiveSha,
@@ -60245,7 +60258,7 @@ async function runSync() {
   const commitFiles = result.translatedFiles.filter((file) => delivery.accounted.has(file.path));
   const commitDeletes = result.filesToDelete.filter((file) => delivery.accounted.has(file.path));
   const failedNotice = failedFiles(delivery, result.failedNewFiles ?? []);
-  const renamedEntries = renamedTocEntries(failedNotice, commitFiles);
+  const renamedEntries = renamedTocEntries(failedNotice.filter((file) => !newPathNotAbsent.includes(file.path)), commitFiles);
   if (commitFiles.length > 0 || commitDeletes.length > 0) {
     try {
       core9.info("Creating PR in target repository...");
@@ -60301,8 +60314,9 @@ async function runSync() {
     if (result.errors.length > 0) {
       const failedLectures = filesToSync.filter((f) => (f.type === "markdown" || f.type === "renamed") && !result.processedFiles.includes(f.filename)).map((f) => ({
         file: f.filename,
-        ...f.type === "renamed" && f.previousFilename ? { previousPath: f.previousFilename } : {},
-        inEdition: !f.isNewFile
+        // A rename the edition has under its new name is recovered there.
+        ...f.type === "renamed" && f.previousFilename && !f.newPathInEdition ? { previousPath: f.previousFilename } : {},
+        inEdition: !isNewToEdition(f)
       }));
       await createFailureIssue(octokit, prNumber, inputs.targetLanguage, inputs.targetRepo, result.errors, {
         docsFolder: inputs.docsFolder,
@@ -60316,7 +60330,7 @@ async function runSync() {
         stillOpen: bibliographyError ? [] : premise.stillOpen.filter((lecture) => !result.processedFiles.includes(lecture.file)),
         // The ToC entries the translation PR leaves, when there is one.
         tocEntries: prUrl ? {
-          removed: failedNotice.filter((file) => file.isNew).flatMap((file) => (result.filteredTocPaths ?? []).filter((toc) => file.path.startsWith(toc.slice(0, toc.lastIndexOf("/") + 1))).map((toc) => ({ file: file.path, toc }))),
+          removed: result.droppedTocEntries ?? [],
           renamed: renamedEntries
         } : void 0
       });
@@ -60360,6 +60374,7 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
   const absent = [];
   const fetchErrors = [];
   const fetchFailedNewFiles = [];
+  const newPathNotAbsent = [];
   const sourceOwner = github3.context.repo.owner;
   const sourceRepo = github3.context.repo.repo;
   const sha = commitSha || github3.context.sha;
@@ -60401,7 +60416,7 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
     } catch (error4) {
       core9.error(`Error fetching content for ${file.filename}: ${error4}`);
       fetchErrors.push(`Fetch failed (markdown): ${file.filename}: ${error4}`);
-      if (await targetFileIsMissing(octokit, targetOwner, targetRepo, file.filename)) {
+      if (await editionRead(octokit, targetOwner, targetRepo, file.filename) === "absent") {
         fetchFailedNewFiles.push(file.filename);
       }
     }
@@ -60435,6 +60450,9 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
           core9.info(`${previousFilename} does not exist in target repo`);
         }
       }
+      const newPath = targetContent ? "absent" : await editionRead(octokit, targetOwner, targetRepo, file.filename);
+      if (newPath !== "absent")
+        newPathNotAbsent.push(file.filename);
       filesToSync.push({
         filename: file.filename,
         type: "renamed",
@@ -60444,11 +60462,15 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
         previousFilename,
         oldFileSha,
         isNewFile: !targetContent,
+        ...newPath !== "absent" ? { newPathInEdition: newPath } : {},
         sourceCommitSha: sha
       });
     } catch (error4) {
       core9.error(`Error fetching content for renamed file ${file.filename}: ${error4}`);
       fetchErrors.push(`Fetch failed (renamed): ${file.filename}: ${error4}`);
+      if (await editionRead(octokit, targetOwner, targetRepo, file.filename) !== "absent") {
+        newPathNotAbsent.push(file.filename);
+      }
     }
   }
   for (const file of classified.changedTocFiles) {
@@ -60520,14 +60542,14 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
       fetchErrors.push(`Fetch failed (removed): ${file.filename}: ${error4}`);
     }
   }
-  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles, absent };
+  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles, absent, newPathNotAbsent };
 }
-async function targetFileIsMissing(octokit, owner, repo, filePath) {
+async function editionRead(octokit, owner, repo, filePath) {
   try {
     await fetchFileContent(octokit, owner, repo, filePath);
-    return false;
+    return "found";
   } catch (error4) {
-    return error4?.status === 404;
+    return error4?.status === 404 ? "absent" : "unread";
   }
 }
 async function fetchSourcePrInfo(octokit, prNumber) {

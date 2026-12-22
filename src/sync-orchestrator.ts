@@ -106,6 +106,26 @@ export interface FileToSync {
   isNewFile: boolean; // No existing translation in target repo
   /** Per-file source commit SHA (overrides StateGenerationConfig.sourceCommitSha) */
   sourceCommitSha?: string;
+  /**
+   * For a rename whose old path the edition lacks: the edition has the new
+   * path (`'found'`, as on a resync after the rename was delivered), or its
+   * read failed (`'unread'`) (#259). Either way the rename is not new to the
+   * edition for its ToC entry, the PR body, the metadata and the failure
+   * issue. Translation reads `targetContent`, not this.
+   */
+  newPathInEdition?: 'found' | 'unread';
+}
+
+/**
+ * Whether the edition lacks this lecture under every name it reads it by, so
+ * that a ToC entry for it would dangle when it is not delivered (#156, #259).
+ */
+export function isNewToEdition(file: FileToSync): boolean {
+  return (
+    (file.type === 'markdown' || file.type === 'renamed') &&
+    file.isNewFile &&
+    file.newPathInEdition === undefined
+  );
 }
 
 /**
@@ -142,6 +162,8 @@ export interface SyncProcessingResult {
    * was removed and a pre-existing target entry may still dangle.
    */
   filteredTocPaths?: string[];
+  /** Each entry removed from a `_toc.yml` for a failed new file: the ToC and the file. */
+  droppedTocEntries?: Array<{ toc: string; file: string }>;
   /**
    * State files this run wrote over an existing file that did not load as a
    * YAML mapping, so whatever it held is gone (#290). The PR body names them;
@@ -1108,12 +1130,7 @@ export class SyncOrchestrator {
     const processedSet = new Set(result.processedFiles);
 
     const failedNewFiles = files
-      .filter(
-        (f) =>
-          (f.type === 'markdown' || f.type === 'renamed') &&
-          f.isNewFile &&
-          !processedSet.has(f.filename)
-      )
+      .filter((f) => isNewToEdition(f) && !processedSet.has(f.filename))
       .map((f) => f.filename);
     for (const filename of fetchFailedNewFiles) {
       if (!failedNewFiles.includes(filename)) failedNewFiles.push(filename);
@@ -1123,6 +1140,7 @@ export class SyncOrchestrator {
 
     result.failedNewFiles = failedNewFiles;
     result.filteredTocPaths = [];
+    result.droppedTocEntries = [];
 
     for (const translated of result.translatedFiles) {
       if (path.basename(translated.path) !== '_toc.yml') continue;
@@ -1143,6 +1161,14 @@ export class SyncOrchestrator {
       if (filtered !== before) {
         translated.content = filtered;
         result.filteredTocPaths.push(translated.path);
+        // A ToC that changed parsed, and lists each stem it dropped.
+        const listed = new Set(collectTocFiles(yaml.load(before)));
+        for (const filename of failedNewFiles) {
+          const rel = tocDir === '.' ? filename : path.relative(tocDir, filename);
+          if (listed.has(rel.replace(/\.md$/, ''))) {
+            result.droppedTocEntries.push({ toc: translated.path, file: filename });
+          }
+        }
         const names = failedNewFiles.map((f) => path.basename(f, '.md')).join(', ');
         this.logger.warning(
           `${translated.path}: removed ${names} from TOC — file(s) were not delivered and are absent from the target`
