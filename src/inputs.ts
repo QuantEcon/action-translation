@@ -399,7 +399,11 @@ function validateResyncComment(payload: any): PREventResult {
   }
 
   // Parse optional language argument: \translate-resync fa
-  const [command, argument] = commentBody.split(/\s+/);
+  // Only the first line is the command. A note below it is prose, and may well
+  // start with a language's code. (`trim` also takes the carriage return of a
+  // comment with CRLF line breaks.)
+  const commandLine = commentBody.split('\n', 1)[0].trim();
+  const [command, argument] = commandLine.split(/\s+/);
   const requestedLang = argument?.toLowerCase();
   const resyncLanguage =
     requestedLang && getSupportedLanguages().includes(requestedLang) ? requestedLang : undefined;
@@ -421,9 +425,8 @@ function validateResyncComment(payload: any): PREventResult {
 
   // A word on the command's own line that is not a supported language is most
   // likely a mistyped one, and a bare command resyncs, and bills, every
-  // language: refuse it. A note below a bare command is not an argument.
-  const isBare = commentBody.split('\n', 1)[0].trim() === RESYNC_COMMAND;
-  if (!isBare && !(command === RESYNC_COMMAND && resyncLanguage)) {
+  // language: refuse it.
+  if (commandLine !== RESYNC_COMMAND && !(command === RESYNC_COMMAND && resyncLanguage)) {
     const refusedCommand = command === RESYNC_COMMAND ? `${command} ${argument}` : command;
     return { merged: false, prNumber, isTestMode: false, isResync: true, refusedCommand };
   }

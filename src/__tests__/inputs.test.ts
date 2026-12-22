@@ -582,6 +582,8 @@ describe('validatePREvent (sync mode)', () => {
       ['\\translate-resyncfa', '\\translate-resyncfa'],
       ['\\translate-resync-fa', '\\translate-resync-fa'],
       ['\\translate-resync-fa fr', '\\translate-resync-fa'],
+      ['\\translate-resync frr\n\nfa and zh-cn both need this', '\\translate-resync frr'],
+      ['\\translate-resync frr\r\nfa', '\\translate-resync frr'],
     ])('refuses a command it does not know: %s', (body, refusedCommand) => {
       expect(resyncComment(body)).toEqual({
         merged: false,
@@ -592,12 +594,23 @@ describe('validatePREvent (sync mode)', () => {
       });
     });
 
+    // Only the first line is the command. A note below it is prose, and its
+    // first word was read as the language: the third comment here ran `fa`
+    // alone, and the fourth, in a repository with no `en` edition, ran nothing
+    // and said so nowhere.
     it.each([
       ['\\translate-resync', undefined],
       ['\\translate-resync  \r\n\r\nThe last run hit a rate limit.', undefined],
+      ['\\translate-resync\n\nfa and zh-cn both need this', undefined],
+      ['\\translate-resync\n\nen français, la dernière exécution a échoué', undefined],
+      ['\\translate-resync\r\n\r\nfa and zh-cn both need this', undefined],
+      ['\\translate-resync\r\nen', undefined],
+      ['\\translate-resync\nfa', undefined],
+      ['\\translate-resync fa\n\nzh-cn is fine as it is.', 'fa'],
+      ['\\translate-resync zh-cn\r\n\r\nfa is fine as it is.', 'zh-cn'],
+      ['\\translate-resync\tfa \r\nplease', 'fa'],
       ['\\translate-resync fa please', 'fa'],
-      ['\\translate-resync\nfa', 'fa'],
-    ])('runs a command it knows, whatever follows it: %j', (body, resyncLanguage) => {
+    ])('reads the command from the first line only: %j', (body, resyncLanguage) => {
       const result = resyncComment(body);
       expect(result).toMatchObject({ merged: true, isResync: true });
       expect(result.resyncLanguage).toBe(resyncLanguage);

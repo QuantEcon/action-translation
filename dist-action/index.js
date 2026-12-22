@@ -53182,7 +53182,8 @@ function validateResyncComment(payload) {
     core2.info("Ignoring issue_comment without resync command.");
     return noOp;
   }
-  const [command, argument] = commentBody.split(/\s+/);
+  const commandLine = commentBody.split("\n", 1)[0].trim();
+  const [command, argument] = commandLine.split(/\s+/);
   const requestedLang = argument?.toLowerCase();
   const resyncLanguage = requestedLang && getSupportedLanguages().includes(requestedLang) ? requestedLang : void 0;
   const association = payload.comment?.author_association || "";
@@ -53194,8 +53195,7 @@ function validateResyncComment(payload) {
   if (!prNumber) {
     throw new Error("Could not determine PR number from issue_comment payload");
   }
-  const isBare = commentBody.split("\n", 1)[0].trim() === RESYNC_COMMAND;
-  if (!isBare && !(command === RESYNC_COMMAND && resyncLanguage)) {
+  if (commandLine !== RESYNC_COMMAND && !(command === RESYNC_COMMAND && resyncLanguage)) {
     const refusedCommand = command === RESYNC_COMMAND ? `${command} ${argument}` : command;
     return { merged: false, prNumber, isTestMode: false, isResync: true, refusedCommand };
   }
