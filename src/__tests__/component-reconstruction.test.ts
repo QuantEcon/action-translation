@@ -1783,4 +1783,26 @@ describe('a mapped heading of a subsection the translation left out', () => {
     expect(out.split('The gross return.')).toHaveLength(2);
     expect(extractHeadingMap(out).get('Returns::Gross return')).toBe(value);
   });
+
+  // The map's keys have no roles in them, so the path must have none either.
+  it.each([
+    ['fewer subsections than the source', '## 收益\n\n新正文。'],
+    [
+      'as many subsections, with another structure under them',
+      '## 收益\n\n新正文。\n\n### 对数回报\n\n甲。\n\n### 总回报\n\n乙。',
+    ],
+  ])('finds it under a parent heading that carries a role: %s', async (_case, reply) => {
+    const nested = `${GROSS}\n\n#### Net return\n\nThe net return.`;
+    const out = await sync({
+      parent: '## {index}`Returns <single: Returns>`',
+      before: nested,
+      after: `${LOG}\n\n${nested}`,
+      key: 'Returns::Gross return',
+      value: '总回报',
+      reply,
+    });
+
+    expect(out).toContain('### 总回报\n\nThe gross return.');
+    expect(out).not.toContain('### Gross return');
+  });
 });

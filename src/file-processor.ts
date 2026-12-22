@@ -456,7 +456,7 @@ export class FileProcessor {
             this.log(
               `Warning: Subsection structure mismatch (counts match but nested structure differs), merging with target headings`
             );
-            const parentPath = newSection.heading.replace(/^#+\s+/, '');
+            const parentPath = cleanHeadingText(newSection.heading);
             finalSubsections = mergeSubsectionsWithTargetTranslations(
               newSection.subsections,
               targetSection.subsections,
@@ -478,7 +478,7 @@ export class FileProcessor {
           this.log(
             `Warning: Expected ${expectedSubsectionCount} subsections but got ${parsedSubsectionCount}, merging with target headings`
           );
-          const parentPath = newSection.heading.replace(/^#+\s+/, '');
+          const parentPath = cleanHeadingText(newSection.heading);
           finalSubsections = mergeSubsectionsWithTargetTranslations(
             newSection.subsections,
             targetSection.subsections,

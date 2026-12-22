@@ -55268,7 +55268,7 @@ ${bodyLines.join("\n")}`;
             this.log(`Using ${parsedSubsectionCount} translated subsections (structure validated)`);
           } else {
             this.log(`Warning: Subsection structure mismatch (counts match but nested structure differs), merging with target headings`);
-            const parentPath = newSection.heading.replace(/^#+\s+/, "");
+            const parentPath = cleanHeadingText(newSection.heading);
             finalSubsections = mergeSubsectionsWithTargetTranslations(newSection.subsections, targetSection.subsections, parentPath);
           }
         } else if (parsedSubsectionCount === 0 && expectedSubsectionCount === 0) {
@@ -55278,7 +55278,7 @@ ${bodyLines.join("\n")}`;
           finalSubsections = [];
         } else {
           this.log(`Warning: Expected ${expectedSubsectionCount} subsections but got ${parsedSubsectionCount}, merging with target headings`);
-          const parentPath = newSection.heading.replace(/^#+\s+/, "");
+          const parentPath = cleanHeadingText(newSection.heading);
           finalSubsections = mergeSubsectionsWithTargetTranslations(newSection.subsections, targetSection.subsections, parentPath);
         }
         resultSections.push({
