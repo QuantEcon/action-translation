@@ -84,5 +84,5 @@ Step-by-step guides for common scenarios:
 
 **Version**: v0.26.0  
 **Tests**: run `npm test` for current counts (exact count in CI)  
-**Glossary**: 357 terms (zh-cn, fa, ja), 369 (fr), 93 (ml)  
+**Glossary**: 367 terms (zh-cn), 357 (fa, ja), 369 (fr), 93 (ml)  
 **Languages**: English → Simplified Chinese, Farsi, French, Malayalam, Japanese (more planned)

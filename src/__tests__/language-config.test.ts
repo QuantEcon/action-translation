@@ -183,6 +183,39 @@ describe('Language Configuration', () => {
     });
   });
 
+  describe('Chinese glossary (glossary/zh-cn.json)', () => {
+    type ZhGlossaryTerm = { en: string; 'zh-cn': string; context?: string };
+    const zh: { terms: ZhGlossaryTerm[] } = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '..', '..', 'glossary', 'zh-cn.json'), 'utf-8')
+    );
+
+    it('every term has en and zh-cn string values, and no en key repeats', () => {
+      for (const term of zh.terms) {
+        expect(typeof term.en).toBe('string');
+        expect(typeof term['zh-cn']).toBe('string');
+      }
+      const keys = zh.terms.map((t) => t.en);
+      expect(new Set(keys).size).toBe(keys.length);
+    });
+
+    // Batch 1 (2026-12-22): the splits the review of lecture-python.zh-cn#308 found, proposed
+    // for a native reader's approval. Agent and pass-through carry one entry per sense.
+    it.each([
+      ['Mean field', '平均场'],
+      ['Mean field game', '平均场博弈'],
+      ['Continuum', '连续统'],
+      ['Strategic complementarity', '策略互补'],
+      ['Agent', '主体'],
+      ['Agent (principal–agent)', '代理人'],
+      ['Riccati equation', '黎卡提方程'],
+      ['Interaction', '相互作用'],
+      ['Pass-through (cost, tax)', '转嫁'],
+      ['Pass-through (exchange rate, monetary)', '传导'],
+    ])('batch 1: %s → %s', (en, zhCn) => {
+      expect(zh.terms.find((t) => t.en === en)?.['zh-cn']).toBe(zhCn);
+    });
+  });
+
   describe('Japanese glossary (glossary/ja.json)', () => {
     const glossaryPath = path.join(__dirname, '..', '..', 'glossary', 'ja.json');
     type JaGlossaryTerm = { en: string; ja: string; context?: string };
@@ -203,11 +236,24 @@ describe('Language Configuration', () => {
       expect(new Set(keys).size).toBe(keys.length);
     });
 
-    it('mirrors the en term set of zh-cn.json', () => {
+    // ja.json was built from zh-cn.json's 357 terms (#69). zh-cn's later additions reach ja
+    // only through ja's own reviewers (zh-cn batch 1, 2026-12-22), so ja's terms are an
+    // ordered subset of zh-cn's rather than a mirror.
+    it('takes its en terms, in order, from zh-cn.json', () => {
       const zh: { terms: { en: string }[] } = JSON.parse(
         fs.readFileSync(path.join(__dirname, '..', '..', 'glossary', 'zh-cn.json'), 'utf-8')
       );
-      expect(glossary.terms.map((t) => t.en)).toEqual(zh.terms.map((t) => t.en));
+      const zhKeys = zh.terms.map((t) => t.en);
+      let from = 0;
+      for (const term of glossary.terms) {
+        const at = zhKeys.indexOf(term.en, from);
+        expect({ term: term.en, inZhCnInOrder: at !== -1 }).toEqual({
+          term: term.en,
+          inZhCnInOrder: true,
+        });
+        from = at + 1;
+      }
+      expect(glossary.terms.length).toBeGreaterThanOrEqual(357);
     });
 
     // PR #69 review, unanimous (2026-07-29/30): every personal name stays in

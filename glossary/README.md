@@ -43,7 +43,7 @@ When the action runs with `target-language: 'zh-cn'`:
 
 ### Simplified Chinese (`zh-cn.json`)
 
-**Status**: ✅ Complete (357 terms)
+**Status**: ✅ Complete (367 terms)
 
 **Contents**:
 - ~160 economic terms (GDP, equilibrium, fiscal policy, etc.)
@@ -54,7 +54,7 @@ When the action runs with `target-language: 'zh-cn'`:
 
 **Maintained by**: QuantEcon team
 
-**Last updated**: October 2025
+**Last updated**: December 2026 (batch 1: ten terms from the review of lecture-python.zh-cn#308, approved by a native reader)
 
 ### Persian/Farsi (`fa.json`)
 
