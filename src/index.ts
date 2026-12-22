@@ -2229,10 +2229,9 @@ async function fetchAllFileContents(
 }
 
 /**
- * True only when the target repo answers 404 for `filePath`.  Any other
- * failure (rate limit, network, 5xx) reads as "unknown" — an outage must never
- * remove a live TOC entry, so the caller keeps the entry and lets the run's
- * fetch error fail it instead.
+ * Whether the target repo has `filePath`: 'absent' only when it answers 404.
+ * Any other failure (rate limit, network, 5xx) is 'unread' — an outage must
+ * never remove a live TOC entry, so the caller keeps the entry.
  */
 async function editionRead(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
