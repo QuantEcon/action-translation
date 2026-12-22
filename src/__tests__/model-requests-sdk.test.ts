@@ -37,6 +37,7 @@ const BETWEEN_TOOLS_HIGH = {
   output_config: { effort: 'high' },
 };
 const ADAPTIVE_MEDIUM = { thinking: { type: 'adaptive' }, output_config: { effort: 'medium' } };
+const ADAPTIVE_LOW = { thinking: { type: 'adaptive' }, output_config: { effort: 'low' } };
 const API_DEFAULTS = {};
 
 const NEW_ENGLISH =
@@ -135,7 +136,9 @@ describe('translator (streamed): the request', () => {
     // The section cap is the whole-document cap (#418).
     ['claude-sonnet-5', 64000, DISABLED],
     ['claude-sonnet-5-5', 64000, BETWEEN_TOOLS_HIGH],
+    ['claude-sonnet-5-6', 128000, ADAPTIVE_LOW],
     ['claude-opus-5-5', 128000, ADAPTIVE_MEDIUM],
+    ['claude-opus-5-6', 128000, ADAPTIVE_MEDIUM],
     ['test-model', 64000, API_DEFAULTS],
   ])(
     'translateSection (update), %s: max_tokens %d and exactly its policy',
@@ -206,6 +209,7 @@ describe('translator (streamed): the request', () => {
   it.each([
     ['claude-sonnet-5', 64000, DISABLED],
     ['claude-sonnet-5-5', 64000, BETWEEN_TOOLS_HIGH],
+    ['claude-sonnet-5-6', 128000, ADAPTIVE_LOW],
     ['claude-opus-5-5', 128000, ADAPTIVE_MEDIUM],
   ])('translateFullDocument, %s: max_tokens %d', async (model, maxTokens, fields) => {
     api.reply(endTurn(text(TRANSLATED_DOCUMENT)));
@@ -486,6 +490,16 @@ describe('reviewer (streamed): callWithRetry', () => {
     expect(body.messages).toEqual([{ role: 'user', content: PROMPT }]);
   });
 
+  it('claude-sonnet-5-6: the verdict after a leading thinking block; adaptive/low at max_tokens 32768', async () => {
+    api.reply(endTurn(thinking(), text('{"ok":true}')));
+
+    await expect(review('claude-sonnet-5-6')).resolves.toEqual({ ok: true });
+
+    const { body } = onlyRequest();
+    expect(body.max_tokens).toBe(32768);
+    expect(policyOf(body)).toStrictEqual(ADAPTIVE_LOW);
+  });
+
   it('claude-sonnet-5-5: between_tools at effort high, max_tokens 8192', async () => {
     api.reply(endTurn(text('{"ok":true}')));
 
@@ -565,6 +579,7 @@ describe('CLI analysis (non-streamed): triageForward', () => {
     ['claude-sonnet-5-5', 8192, BETWEEN_TOOLS_HIGH, [text(VERDICT)]],
     // Opus 5.5 always thinks: its reply leads with a thinking block.
     ['claude-opus-5-5', 16384, ADAPTIVE_MEDIUM, [thinking(), text(VERDICT)]],
+    ['claude-sonnet-5-6', 16384, ADAPTIVE_LOW, [thinking(), text(VERDICT)]],
     ['test-model', 8192, API_DEFAULTS, [text(VERDICT)]],
   ])(
     '%s: max_tokens %d and exactly its policy, no stream flag',

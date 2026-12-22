@@ -47611,21 +47611,33 @@ var ADAPTIVE_MEDIUM = {
   effort: { section: "medium", fullDocument: "medium", review: "medium", analysis: "medium" },
   alwaysThinks: true
 };
+var ADAPTIVE_LOW = {
+  label: "adaptive/low",
+  thinking: { type: "adaptive" },
+  effort: { section: "low", fullDocument: "low", review: "low", analysis: "low" },
+  alwaysThinks: true
+};
 var API_DEFAULTS = {
   label: "api-defaults",
   alwaysThinks: false
 };
 var MODEL_REQUEST_POLICIES = {
+  "claude-sonnet-5-6": ADAPTIVE_LOW,
+  "claude-opus-5-6": ADAPTIVE_MEDIUM,
   "claude-sonnet-5-5": BETWEEN_TOOLS_HIGH,
   "claude-opus-5-5": ADAPTIVE_MEDIUM,
   "claude-fable-5": ADAPTIVE_MEDIUM,
   "claude-fable-5-1": ADAPTIVE_MEDIUM
 };
 var VALID_MODEL_PATTERNS = [
+  /^claude-sonnet-5-6$/,
+  // claude-sonnet-5-6 (current-generation Sonnet; accepts only adaptive thinking)
+  /^claude-opus-5-6$/,
+  // claude-opus-5-6 (current-generation Opus; Opus 5.5's settings)
   /^claude-sonnet-5-5$/,
-  // claude-sonnet-5-5 (current-generation Sonnet)
+  // claude-sonnet-5-5 (previous-generation Sonnet)
   /^claude-opus-5-5$/,
-  // claude-opus-5-5 (current-generation Opus)
+  // claude-opus-5-5 (previous-generation Opus)
   /^claude-fable-5-1$/,
   // claude-fable-5-1 (current Fable, highest-capability tier)
   /^claude-haiku-5-5$/,

@@ -382,13 +382,15 @@ The default model is `claude-sonnet-5`. The same `claude-model` input sets the m
 | Model | Price per M tokens (input / output) | Best for |
 |-------|------|----------|
 | `claude-sonnet-5` | $2 / $10 | Daily sync operations (the default) |
-| `claude-sonnet-5-5` | $2 / $10 | The current Sonnet, under evaluation as the next default |
+| `claude-sonnet-5-6` | $2 / $10 | The current Sonnet, to be evaluated against the default before any switch (always thinks; thinking is billed as output) |
+| `claude-sonnet-5-5` | $2 / $10 | The previous Sonnet |
+| `claude-opus-5-6` | $4 / $20 | The current Opus (always thinks; thinking is billed as output) |
 | `claude-opus-5-5` | $4 / $20 | High-stakes translations and one-time bulk seeds (always thinks; thinking is billed as output) |
 | `claude-haiku-4-5` | $1 / $5 | Budget-conscious bulk operations |
 
-With a Sonnet model a typical lecture costs roughly $0.10–0.25 to translate. The glossary dominates the input, and calls after the first read it from the prompt cache at $0.20 per M tokens; the French lecture measured in the [thinking-sonnet5 report](https://github.com/QuantEcon/action-translation/blob/main/experiments/thinking-sonnet5/REPORT.md) (one uncached whole-file call, 9,715 output tokens, $0.21 at the earlier $3 / $15) comes to about $0.14 at $2 / $10.
+With a Sonnet model a typical lecture costs roughly $0.10–0.25 to translate. The glossary dominates the input, and calls after the first read it from the prompt cache at $0.20 per M tokens ($0.10 on Sonnet 5.5 and 5.6); the French lecture measured in the [thinking-sonnet5 report](https://github.com/QuantEcon/action-translation/blob/main/experiments/thinking-sonnet5/REPORT.md) (one uncached whole-file call, 9,715 output tokens, $0.21 at the earlier $3 / $15) comes to about $0.14 at $2 / $10.
 
-Each model is sent request settings it accepts. Sonnet 5 and older models run with extended thinking disabled; Sonnet 5.5 runs with its lowest setting (`between_tools`, no extended thinking) at effort `high`; Opus 5.5, which always thinks, runs with adaptive thinking at effort `medium` and output limits raised to leave room for the thinking. If the model declines a request (`stop_reason: refusal`), the file fails with the refusal category instead of using partial output.
+Each model is sent request settings it accepts. Sonnet 5 and older models run with extended thinking disabled; Sonnet 5.5 runs with its lowest setting (`between_tools`, no extended thinking) at effort `high`. The models that always think run with adaptive thinking and output limits raised to leave room for it: Sonnet 5.6, which accepts no way to turn thinking off, at effort `low`, and Opus 5.5 and 5.6 at effort `medium`. Opus 5.6 needs an organization with 30-day data retention, unless Anthropic has made the organization eligible to use it under zero data retention; otherwise the API rejects it. If the model declines a request (`stop_reason: refusal`), the file fails with the refusal category instead of using partial output.
 
 ## File naming conventions
 

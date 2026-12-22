@@ -6,7 +6,7 @@
  * unpriced model is `null` here, never 0: zero is a legitimate cost (a
  * cache-only response), and callers print "unpriced" loudly instead.
  *
- * USD per million tokens, Anthropic list prices checked 2026-10-19. Cache
+ * USD per million tokens, Anthropic list prices checked 2026-12-22. Cache
  * writes are priced at the 5-minute TTL, the only one the engine requests
  * (`cache_control: {type: 'ephemeral'}` with no `ttl`).
  */
@@ -45,9 +45,24 @@ function derivedCachePrices(input: number, output: number): ModelPrice {
  * `VALID_MODEL_PATTERNS` recognizes.
  */
 export const MODEL_PRICING: Readonly<Record<string, ModelPrice>> = {
-  // Every price read from the model's own card. Opus 5.5 and Fable 5.1 read
-  // the cache below the 0.1× rule (0.05× and 0.025× of input).
+  // Every price read from the model's own card. The 5.5 and 5.6 Sonnet and Opus
+  // models read the cache at 0.05× of input and Fable 5.1 at 0.025×, below the
+  // 0.1× rule. Sonnet 5.5's read fell from $0.20 to $0.10 on 2026-10-07.
   'claude-opus-5-5': {
+    in: 4,
+    out: 20,
+    cacheRead: 0.2,
+    cacheWrite5m: 5,
+    cachePricesEstimated: false,
+  },
+  'claude-sonnet-5-6': {
+    in: 2,
+    out: 10,
+    cacheRead: 0.1,
+    cacheWrite5m: 2.5,
+    cachePricesEstimated: false,
+  },
+  'claude-opus-5-6': {
     in: 4,
     out: 20,
     cacheRead: 0.2,
@@ -57,7 +72,7 @@ export const MODEL_PRICING: Readonly<Record<string, ModelPrice>> = {
   'claude-sonnet-5-5': {
     in: 2,
     out: 10,
-    cacheRead: 0.2,
+    cacheRead: 0.1,
     cacheWrite5m: 2.5,
     cachePricesEstimated: false,
   },

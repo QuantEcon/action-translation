@@ -69,6 +69,14 @@ Roadmap detail lives in the project trackers (reading order in
   structure. Decisions `D-2026-10-19-per-model-request-policy` and
   `D-2026-10-19-opus-5-5-for-bulk-seed`; logs `2026-10-19-claude-5-5-engine` and
   `2026-10-20-claude-5-5-eval`.
+- **Claude 5.6 models (branch `feat/claude-5-6-models`, 2026-12-22).** Sonnet 5.6 and Opus 5.6
+  were released on 2026-12-21. The branch recognizes and prices both: `claude-sonnet-5-6` runs
+  adaptive at effort `low`, since it rejects `disabled` and `between_tools`, and
+  `claude-opus-5-6` takes Opus 5.5's policy (decision `D-2026-12-22-sonnet-5-6-adaptive-low`).
+  It also corrects Sonnet 5.5's cache-read price. The default stays `claude-sonnet-5`. @mmcky's
+  plan of 2026-12-22 comes next: build `model-eval` in QuantEcon/test-action-translation (still
+  designed, not built), then his billed run of `claude-sonnet-5` against `claude-sonnet-5-6`.
+  Sonnet 5.6 replaces 5.5 as #416's candidate. Log `2026-12-22-claude-5-6-models`.
 - **fr typography fixes #324 and #325** (filed 2026-09-23 from the French editor's second
   round) — both open, with no branch: the two branch names recorded here before do not exist
   on origin (checked 2026-11-04; `fix/french-typography` is the July typography work). **#324**
@@ -578,7 +586,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- On `feat/zh-cn-parentheses-rule`: **3,304 tests across 92 suites**. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- On `feat/zh-cn-parentheses-rule`, with `main` at `540b5ee` merged in: **3,331 tests across 92 suites**. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the

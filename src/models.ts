@@ -17,8 +17,8 @@ import { AnthropicError, APIConnectionError, APIError, RateLimitError } from '@a
  *
  * Request settings that differ by model — thinking, effort, output caps — come
  * from one table (`requestPolicyFor` below), never from the call sites:
- * Sonnet 5.5, Opus 5.5 and Fable reject the disabled thinking that older models
- * are sent, so no single value is valid for every supported model.
+ * the 5.5 and 5.6 Sonnet and Opus models and Fable reject the disabled thinking
+ * that older models are sent, so no single value is valid for every supported model.
  */
 export const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-5';
 
@@ -125,8 +125,9 @@ const BETWEEN_TOOLS_HIGH: ModelRequestPolicy = {
 };
 
 /**
- * Opus 5.5 and Fable always think: `disabled` is a 400 (on Opus 5.5 at every
- * effort) and `adaptive` is equivalent to omitting the field. A response can
+ * Opus 5.5, Opus 5.6 and Fable always think: `disabled` is a 400 (on Opus 5.5
+ * and 5.6 at every effort) and `adaptive` is equivalent to omitting the field.
+ * Opus 5.6 takes Opus 5.5's thinking settings unchanged. A response can
  * begin with thinking blocks, and thinking counts toward `max_tokens`. `medium`
  * is Opus 5.5's own default, pinned so that Fable (default `high`) matches it.
  */
@@ -138,9 +139,25 @@ const ADAPTIVE_MEDIUM: ModelRequestPolicy = {
 };
 
 /**
+ * Sonnet 5.6 accepts only adaptive thinking: `disabled` and `between_tools` are
+ * each a 400. `low` is the level Anthropic's migration guide gives for code that
+ * ran with thinking off, as the engine does on Sonnet 5
+ * (D-2026-12-22-sonnet-5-6-adaptive-low). Its own default is `medium`. Thinking
+ * counts toward `max_tokens`, so it takes the always-thinking caps; the guide's
+ * extra room at `low` (about 16,000 for documents, 1,024 for classifiers) fits
+ * inside them.
+ */
+const ADAPTIVE_LOW: ModelRequestPolicy = {
+  label: 'adaptive/low',
+  thinking: { type: 'adaptive' },
+  effort: { section: 'low', fullDocument: 'low', review: 'low', analysis: 'low' },
+  alwaysThinks: true,
+};
+
+/**
  * An ID `VALID_MODEL_PATTERNS` does not recognize: send neither field. The API's
  * defaults are always valid for the model; an unknown future model may reject
- * `disabled`, as Sonnet 5.5, Opus 5.5 and Fable do. (Haiku 5.5 accepts it at
+ * `disabled`, as the 5.5 and 5.6 Sonnet and Opus models and Fable do. (Haiku 5.5 accepts it at
  * effort `high` or below, its default `medium` included, so it is recognized
  * with no table entry and keeps thinking disabled.)
  *
@@ -161,6 +178,8 @@ const API_DEFAULTS: ModelRequestPolicy = {
  * the API's defaults (`requestPolicyFor`).
  */
 export const MODEL_REQUEST_POLICIES: Readonly<Record<string, ModelRequestPolicy>> = {
+  'claude-sonnet-5-6': ADAPTIVE_LOW,
+  'claude-opus-5-6': ADAPTIVE_MEDIUM,
   'claude-sonnet-5-5': BETWEEN_TOOLS_HIGH,
   'claude-opus-5-5': ADAPTIVE_MEDIUM,
   'claude-fable-5': ADAPTIVE_MEDIUM,
@@ -174,12 +193,14 @@ export const MODEL_REQUEST_POLICIES: Readonly<Record<string, ModelRequestPolicy>
  * validation warning (inputs.ts) and the API's default request settings. A
  * recognized ID is sent `thinking: {type: 'disabled'}` unless
  * `MODEL_REQUEST_POLICIES` has an exact entry for it — so adding a model that
- * rejects `disabled` (as Sonnet 5.5, Opus 5.5 and Fable do) needs its policy
+ * rejects `disabled` (as the 5.5 and 5.6 Sonnet and Opus models and Fable do) needs its policy
  * entry in the same change. models.test.ts pins this list to force that call.
  */
 export const VALID_MODEL_PATTERNS: RegExp[] = [
-  /^claude-sonnet-5-5$/, // claude-sonnet-5-5 (current-generation Sonnet)
-  /^claude-opus-5-5$/, // claude-opus-5-5 (current-generation Opus)
+  /^claude-sonnet-5-6$/, // claude-sonnet-5-6 (current-generation Sonnet; accepts only adaptive thinking)
+  /^claude-opus-5-6$/, // claude-opus-5-6 (current-generation Opus; Opus 5.5's settings)
+  /^claude-sonnet-5-5$/, // claude-sonnet-5-5 (previous-generation Sonnet)
+  /^claude-opus-5-5$/, // claude-opus-5-5 (previous-generation Opus)
   /^claude-fable-5-1$/, // claude-fable-5-1 (current Fable, highest-capability tier)
   /^claude-haiku-5-5$/, // claude-haiku-5-5 (current-generation Haiku; accepts thinking disabled at effort <= high, so no table entry)
   /^claude-fable-5$/, // claude-fable-5 (previous-generation Fable)
@@ -297,7 +318,7 @@ export class LlmResponseParseError extends Error {
  * output is never used — a mid-stream refusal keeps partial text in `content` —
  * and the call is not retried: a refusal is not transient. `category` is the
  * `stop_details` classifier category (an open set: 'cyber', 'bio',
- * 'frontier_llm', ...), null when the API names none.
+ * 'frontier_llm', 'cryptanalysis' (Opus 5.5, and the 5.6 models), ...), null when the API names none.
  */
 export class ModelRefusalError extends Error {
   readonly operation: string;
