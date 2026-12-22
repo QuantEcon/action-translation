@@ -10,7 +10,7 @@ Roadmap detail lives in the project trackers (reading order in
 
 - **Rebase and the bibliography, #368 (#503, merged 2026-12-23 as `9c1c830`, in v0.35.0).** Two
   defects. A rebuild dropped the `.bib` entries of the lectures a PR adds
-  (QuantEcon/lecture-python.zh-cn#340, #337, #320 and #315 lost theirs that day); it now carries
+  (QuantEcon/lecture-python.zh-cn#340, #337, #320 and #315 lost theirs on 2026-12-22); it now carries
   them, and restores them on the next rebuild. A PR in conflict on the bibliography alone was
   skipped; rebase now merges `main` into its branch, with no model call and no rebuild, so hand
   edits are kept (record `D-2026-12-22-bibliography-overlap-merges-main`). Ten zh-cn sync
@@ -364,7 +364,8 @@ it is released the editions run `@v0` at v0.34.1. §4b runs at `9c1c830`, before
 differs from that commit. After the PR merges, each on @mmcky's go: tag; §4a at the tag with
 `check-state-keys.mjs --expect-full`; a rebase exercise on the zh-cn test lane with a `_toc.yml`
 both sides changed, since the gate never runs rebase mode and #503's ToC merge has not run live;
-`v0`; the `@v0` smoke; `gh release create`. #502, #504 and #505 merge after it.
+`v0`; the `@v0` smoke; `gh release create`. #502, #504 and #505 merge after it, and
+so does #501, whose zh-cn glossary terms would otherwise put the tag outside what §4b measured.
 
 **Before it (2026-12-22, v0.34.1 released and the order's first PR merged):**
 
