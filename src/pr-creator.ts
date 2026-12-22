@@ -704,6 +704,12 @@ const STATE_FOLDER = '.translate/state/';
 
 const FULL_SHA = /^[0-9a-f]{40}$/i;
 const REPO_FULL_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
+
+/** Whether `name` is a repository's `owner/repo`, as GitHub allows them. */
+export function isRepoFullName(name: string): boolean {
+  const repoName = name.split('/')[1];
+  return REPO_FULL_NAME.test(name) && repoName !== '.' && repoName !== '..';
+}
 const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
 /**
  * The form of a Claude model ID. Sync and `translate forward` only warn on a
@@ -758,19 +764,23 @@ function metadataPathProblems(field: string, path: unknown, docsFolder: string):
  *
  * @param docsFolder - The rebase run's normalised docs folder (`lectures/`,
  *   or `''` for an edition whose lectures sit at the root).
+ * @param sourceRepo - The edition's source repository, from the workflow's
+ *   `source-repo` input, or `''` when it names none. A block naming another
+ *   repository fails (#495); GitHub's names are compared case-insensitively.
  */
 export function validateSyncMetadata(
   metadata: TranslationSyncMetadata,
-  docsFolder: string
+  docsFolder: string,
+  sourceRepo = ''
 ): string[] {
   const problems: string[] = [];
-  const sourceRepoName = metadata.sourceRepo.split('/')[1];
-  if (
-    !REPO_FULL_NAME.test(metadata.sourceRepo) ||
-    sourceRepoName === '.' ||
-    sourceRepoName === '..'
-  ) {
+  if (!isRepoFullName(metadata.sourceRepo)) {
     problems.push(`sourceRepo ${JSON.stringify(metadata.sourceRepo)} is not owner/repo`);
+  } else if (sourceRepo !== '' && metadata.sourceRepo.toLowerCase() !== sourceRepo.toLowerCase()) {
+    problems.push(
+      `sourceRepo ${JSON.stringify(metadata.sourceRepo)} is not this edition's source ` +
+        `repository, ${sourceRepo} (the rebase workflow's source-repo)`
+    );
   }
   if (!Number.isInteger(metadata.sourcePR) || metadata.sourcePR < 0) {
     problems.push(`sourcePR ${JSON.stringify(metadata.sourcePR)} is not a whole number`);

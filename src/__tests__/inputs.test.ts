@@ -885,4 +885,26 @@ describe('getRebaseInputs', () => {
     const inputs = getRebaseInputs();
     expect(inputs.docsFolder).toBe('');
   });
+
+  describe('source-repo (#495)', () => {
+    const base = { 'anthropic-api-key': 'sk-test', 'github-token': 'ghp-test' };
+
+    it('is empty when the workflow names none', () => {
+      setMockInputs(base);
+      expect(getRebaseInputs().sourceRepo).toBe('');
+    });
+
+    it('reads the edition source repository, trimmed', () => {
+      setMockInputs({ ...base, 'source-repo': ' QuantEcon/lecture-python.myst ' });
+      expect(getRebaseInputs().sourceRepo).toBe('QuantEcon/lecture-python.myst');
+    });
+
+    it.each(['lecture-python', 'QuantEcon/', 'QuantEcon/a/b', 'QuantEcon/..', '-x/repo'])(
+      'refuses %j, which is not owner/repo',
+      (value) => {
+        setMockInputs({ ...base, 'source-repo': value });
+        expect(() => getRebaseInputs()).toThrow(`Invalid source-repo format: ${value}`);
+      }
+    );
+  });
 });

@@ -108,6 +108,64 @@ describe('validateSyncMetadata', () => {
     expect(validateSyncMetadata(SYNC_BLOCK, 'lectures/')).toEqual([]);
   });
 
+  describe("against the workflow's source-repo (#495)", () => {
+    it('passes a block naming it, compared case-insensitively as GitHub does', () => {
+      expect(
+        validateSyncMetadata(SYNC_BLOCK, 'lectures/', 'QuantEcon/lecture-python.myst')
+      ).toEqual([]);
+      expect(
+        validateSyncMetadata(SYNC_BLOCK, 'lectures/', 'quantecon/Lecture-Python.MyST')
+      ).toEqual([]);
+    });
+
+    it('refuses a block naming another repository', () => {
+      expect(
+        validateSyncMetadata(SYNC_BLOCK, 'lectures/', 'QuantEcon/lecture-python-intro')
+      ).toEqual([
+        'sourceRepo "QuantEcon/lecture-python.myst" is not this edition\'s source repository, ' +
+          "QuantEcon/lecture-python-intro (the rebase workflow's source-repo)",
+      ]);
+      expect(
+        validateSyncMetadata(
+          { ...SYNC_BLOCK, sourceRepo: 'someone/lecture-python.myst' },
+          'lectures/',
+          'QuantEcon/lecture-python.myst'
+        )
+      ).toHaveLength(1);
+    });
+
+    it('does not check the repository when the workflow names none', () => {
+      expect(
+        validateSyncMetadata({ ...SYNC_BLOCK, sourceRepo: 'someone/else' }, 'lectures/', '')
+      ).toEqual([]);
+    });
+
+    it('reports a malformed sourceRepo once, as malformed', () => {
+      expect(
+        validateSyncMetadata({ ...SYNC_BLOCK, sourceRepo: 'nonsense' }, 'lectures/', 'QuantEcon/x')
+      ).toEqual(['sourceRepo "nonsense" is not owner/repo']);
+    });
+
+    it("passes the block `translate forward` writes, given the edition's source", () => {
+      const forward = buildForwardSyncMetadata(
+        'aiyagari.md',
+        'QuantEcon/lecture-python.myst',
+        'lectures',
+        {
+          sourceCommitSha: SHA_A,
+          targetBaseSha: SHA_B,
+          sourceLanguage: 'en',
+          targetLanguage: 'zh-cn',
+          model: 'claude-sonnet-5',
+          statePath: '.translate/state/aiyagari.md.yml',
+        }
+      );
+      expect(validateSyncMetadata(forward, 'lectures/', 'QuantEcon/lecture-python.myst')).toEqual(
+        []
+      );
+    });
+  });
+
   it('passes a block the sync writer produced', () => {
     const config: PrCreatorConfig = {
       targetOwner: 'QuantEcon',

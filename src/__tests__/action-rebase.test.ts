@@ -212,7 +212,11 @@ function requireCurrentBundle(): void {
  * Run the bundle in rebase mode, as the edition's workflow does when the
  * merged PR closes. Its environment is built from scratch, never inherited.
  */
-function runRebase(name: string, scenario: Scenario): BundleRun {
+function runRebase(
+  name: string,
+  scenario: Scenario,
+  inputs: Record<string, string> = {}
+): BundleRun {
   requireCurrentBundle();
   tmpRoot ??= fs.mkdtempSync(path.join(os.tmpdir(), 'action-rebase-'));
   const dir = fs.mkdtempSync(path.join(tmpRoot, `${name}-`));
@@ -253,6 +257,7 @@ function runRebase(name: string, scenario: Scenario): BundleRun {
     'INPUT_DOCS-FOLDER': 'lectures',
     'INPUT_ANTHROPIC-API-KEY': 'test-key',
     'INPUT_GITHUB-TOKEN': 'test-token',
+    ...inputs,
   };
   for (const variable of ['PATH', 'HOME']) {
     const value = process.env[variable];
@@ -1516,6 +1521,67 @@ describe('rebase mode, PRs it does not act on', () => {
       `PR #${SIBLING_PR}: unrecognised Claude model 'claude-fable-5-2' in its metadata`
     );
     expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
+  });
+
+  describe("the workflow's source-repo (#495)", () => {
+    const sibling = (metadata: object): Scenario['openPulls'] => [
+      {
+        number: SIBLING_PR,
+        head: { ref: SIBLING_BRANCH, sha: 'head000' },
+        body: bodyFor(metadata),
+      },
+    ];
+    const NO_SOURCE_WARNING = 'The rebase workflow names no source-repo';
+
+    it('refuses a PR whose metadata names another source repository, before any read', () => {
+      const run = runRebase(
+        'other-source',
+        rebaseScenario({ openPulls: sibling({ ...METADATA, sourceRepo: 'someone/source' }) }),
+        { 'INPUT_SOURCE-REPO': SOURCE_REPO }
+      );
+      const log = checkedLog(run, 1);
+      expect(log.refUpdates).toEqual([]);
+      expect(log.commits).toEqual([]);
+      expect(log.requests.filter((line) => line.includes('someone/'))).toEqual([]);
+      expect(log.requests.filter((line) => line.includes('/contents/'))).toEqual([]);
+      expect(log.comments).toHaveLength(1);
+      expect(log.comments[0].on).toBe(`${EDITION}#${SIBLING_PR}`);
+      expect(log.comments[0].body).toContain(
+        `- sourceRepo "someone/source" is not this edition's source repository, ${SOURCE_REPO} ` +
+          "(the rebase workflow's source-repo)"
+      );
+      expect(run.stdout).not.toContain(NO_SOURCE_WARNING);
+      expect(run.stdout).toContain('Rebase complete: 0 rebased, 0 skipped, 1 errors.');
+    });
+
+    it('rebases a PR whose metadata names it, in another case, with no warning', () => {
+      const run = runRebase('same-source', rebaseScenario({ openPulls: sibling(METADATA) }), {
+        'INPUT_SOURCE-REPO': SOURCE_REPO.toLowerCase(),
+      });
+      const log = checkedLog(run, 0);
+      expect(log.refUpdates).toHaveLength(1);
+      expect(run.stdout).not.toContain(NO_SOURCE_WARNING);
+      expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
+    });
+
+    it('rebases as before without it, with a warning naming the fix', () => {
+      const run = runRebase('no-source-input', rebaseScenario({ openPulls: sibling(METADATA) }));
+      const log = checkedLog(run, 0);
+      expect(log.refUpdates).toHaveLength(1);
+      expect(run.stdout).toContain(`::warning::${NO_SOURCE_WARNING}`);
+      expect(run.stdout).toContain("source-repo: '<owner>/<repo>'");
+      expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
+    });
+
+    it('fails the run on a malformed source-repo, before anything is read', () => {
+      const run = runRebase('bad-source-input', rebaseScenario({ openPulls: sibling(METADATA) }), {
+        'INPUT_SOURCE-REPO': 'source',
+      });
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain('Invalid source-repo format: source');
+      expect(run.log?.refUpdates ?? []).toEqual([]);
+      expect(run.log?.comments ?? []).toEqual([]);
+    });
   });
 });
 

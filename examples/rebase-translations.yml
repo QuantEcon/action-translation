@@ -9,7 +9,9 @@
 # This eliminates merge conflicts caused by multiple upstream PRs
 # modifying the same files. See: https://github.com/QuantEcon/action-translation/issues/63
 #
-# Place this file at: .github/workflows/rebase-translations.yml
+# Place this file at: .github/workflows/rebase-translations.yml, and set
+# source-repo below to the edition's source repository. `translate setup`
+# scaffolds new target repos from this file, substituting source-repo.
 
 name: Rebase Translation PRs
 
@@ -55,6 +57,10 @@ jobs:
         uses: QuantEcon/action-translation@v0
         with:
           mode: rebase
+          # The edition's source (English) repository. A PR whose metadata names
+          # another is not rebuilt (action-translation#495); without this line the
+          # run warns and does not check the repository.
+          source-repo: 'QuantEcon/lecture-python-intro'
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Commits pushed with the default GITHUB_TOKEN do not trigger workflows
           # (GitHub's recursion guard), so rebased/refreshed branches will get their

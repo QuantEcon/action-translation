@@ -56,6 +56,7 @@ Internal consumers: rebase mode reconstructs pipeline inputs from it, and review
 Rebase mode acts only on PRs whose head branch is in the edition itself and that target its default branch, and checks the block before it fetches, translates or commits anything from it. It refuses a block:
 
 - whose `sourceRepo` is not `owner/repo`, or `sourcePR` is not a whole number, or `mode` is neither `sync` nor `resync`;
+- whose `sourceRepo` is not the edition's source repository, when the rebase workflow names it in `source-repo` (compared case-insensitively, as GitHub does; [#495](https://github.com/QuantEcon/action-translation/issues/495));
 - whose `sourceCommitSha`, or a non-empty `targetBaseSha`, is not a full 40-character SHA, except that a resync block's `sourceCommitSha` may be `unknown`, which `translate forward` records for a source file with no git history;
 - whose `sourceLanguage` is not a language code, or `targetLanguage` has no language configuration;
 - whose `claudeModel` is not a Claude model ID (one the engine does not list is used, with a warning, as sync and `translate forward` use it);
