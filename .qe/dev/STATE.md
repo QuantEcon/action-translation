@@ -8,7 +8,7 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## In flight
 
-- **zh-cn glossary batch 1 (branch `feat/zh-cn-glossary-batch-1`, draft PR, 2026-12-22).** Ten terms from the review of lecture-python.zh-cn#308, proposed for a native reader, who Matt names; the PR merges on that reader's approval. ja.json is now an ordered subset of zh-cn.json's terms, not a mirror. The zh-cn request changes, so the release needs §4b's rate-check where the key is.
+- **zh-cn glossary batch 1 (branch `feat/zh-cn-glossary-batch-1`, draft PR #501, 2026-12-22).** Ten terms from the review of lecture-python.zh-cn#308, proposed for a native reader, who Matt names; the PR merges on that reader's approval. ja.json is now an ordered subset of zh-cn.json's terms, not a mirror. The zh-cn request changes, so the release needs §4b's rate-check where the key is.
 - **#344 `sync-scope: existing` — #376 (2026-10-19), released in v0.30.0 (2026-10-22)**; #344
   is closed. A partial edition syncs only the lectures that have a state file on its default
   branch; the check lives in `src/sync-scope.ts` so D2 (#259) can reuse it, and the input is a

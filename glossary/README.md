@@ -54,7 +54,7 @@ When the action runs with `target-language: 'zh-cn'`:
 
 **Maintained by**: QuantEcon team
 
-**Last updated**: December 2026 (batch 1: ten terms from the review of lecture-python.zh-cn#308, approved by a native reader)
+**Last updated**: December 2026 (batch 1: ten terms from the review of QuantEcon/lecture-python.zh-cn#308, approved by a native reader)
 
 ### Persian/Farsi (`fa.json`)
 
