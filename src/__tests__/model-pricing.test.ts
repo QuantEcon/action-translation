@@ -46,14 +46,24 @@ describe('MODEL_PRICING entries', () => {
       cacheWrite5m: 5,
       cachePricesEstimated: false,
     });
+    expect(MODEL_PRICING['claude-opus-5-6']).toEqual(MODEL_PRICING['claude-opus-5-5']);
+    // Sonnet 5.5 and 5.6 read the cache at 0.05× of input ($0.10; 5.5's fell
+    // from $0.20 on 2026-10-07); Sonnet 5 reads it at the 0.1× rule.
     expect(MODEL_PRICING['claude-sonnet-5-5']).toEqual({
+      in: 2,
+      out: 10,
+      cacheRead: 0.1,
+      cacheWrite5m: 2.5,
+      cachePricesEstimated: false,
+    });
+    expect(MODEL_PRICING['claude-sonnet-5-6']).toEqual(MODEL_PRICING['claude-sonnet-5-5']);
+    expect(MODEL_PRICING['claude-sonnet-5']).toEqual({
       in: 2,
       out: 10,
       cacheRead: 0.2,
       cacheWrite5m: 2.5,
       cachePricesEstimated: false,
     });
-    expect(MODEL_PRICING['claude-sonnet-5']).toEqual(MODEL_PRICING['claude-sonnet-5-5']);
     // Fable 5.1 reads the cache at 0.025× of input, not the 0.1× a derivation gives.
     expect(MODEL_PRICING['claude-fable-5-1']).toEqual({
       in: 10,
@@ -96,6 +106,8 @@ describe('costUSD', () => {
     expect(costUSD('claude-sonnet-5', usage)).toBeCloseTo(0.0138, 10);
     // claude-opus-5-5: (1000×4 + 500×20 + 9000×0.2 + 2000×5) / 1e6
     expect(costUSD('claude-opus-5-5', usage)).toBeCloseTo(0.0258, 10);
+    // claude-sonnet-5-6: (1000×2 + 500×10 + 9000×0.1 + 2000×2.5) / 1e6
+    expect(costUSD('claude-sonnet-5-6', usage)).toBeCloseTo(0.0129, 10);
   });
 
   it('does not price thinking again: it is part of outputTokens', () => {

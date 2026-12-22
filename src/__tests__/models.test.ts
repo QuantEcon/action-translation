@@ -52,7 +52,8 @@ const THINKING_DISABLED_MODELS = [
   'claude-haiku-4-5',
   'claude-sonnet-4-5-20250929',
 ];
-const ALWAYS_THINKING_MODELS = ['claude-opus-5-5', 'claude-fable-5', 'claude-fable-5-1'];
+const ADAPTIVE_MEDIUM_MODELS = ['claude-opus-5-6', 'claude-opus-5-5', 'claude-fable-5', 'claude-fable-5-1'];
+const ALWAYS_THINKING_MODELS = [...ADAPTIVE_MEDIUM_MODELS, 'claude-sonnet-5-6'];
 const UNRECOGNIZED_MODELS = ['test-model', 'claude-sonnet-6'];
 const ALL_MODELS = [
   ...Object.keys(MODEL_REQUEST_POLICIES),
@@ -77,7 +78,22 @@ describe('modelRequestParams', () => {
     expect(Object.keys(params.thinking ?? {})).toEqual(['type']);
   });
 
-  describe.each(ALWAYS_THINKING_MODELS)('%s', (model) => {
+  // Sonnet 5.6 accepts only adaptive: disabled and between_tools are each a 400.
+  it.each(OPERATIONS)('claude-sonnet-5-6 (%s): adaptive at effort low', (op) => {
+    expect(modelRequestParams('claude-sonnet-5-6', op)).toStrictEqual({
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'low' },
+    });
+  });
+
+  it.each(OPERATIONS)('claude-opus-5-6 (%s): the request Opus 5.5 is sent', (op) => {
+    expect(modelRequestParams('claude-opus-5-6', op)).toStrictEqual(
+      modelRequestParams('claude-opus-5-5', op)
+    );
+    expect(maxTokensFor('claude-opus-5-6', op)).toBe(maxTokensFor('claude-opus-5-5', op));
+  });
+
+  describe.each(ADAPTIVE_MEDIUM_MODELS)('%s', (model) => {
     it.each(OPERATIONS)('%s: adaptive at effort medium', (op) => {
       expect(modelRequestParams(model, op)).toStrictEqual({
         thinking: { type: 'adaptive' },
@@ -137,7 +153,9 @@ describe('requestPolicyFor', () => {
     ['claude-haiku-4-5', 'thinking-disabled', false],
     ['claude-haiku-5-5', 'thinking-disabled', false],
     ['claude-sonnet-5-5', 'between-tools/high', false],
+    ['claude-sonnet-5-6', 'adaptive/low', true],
     ['claude-opus-5-5', 'adaptive/medium', true],
+    ['claude-opus-5-6', 'adaptive/medium', true],
     ['claude-fable-5', 'adaptive/medium', true],
     ['claude-fable-5-1', 'adaptive/medium', true],
     ['test-model', 'api-defaults', false],
@@ -244,6 +262,8 @@ describe('policy invariants', () => {
 
   // The API returns a 400 for {type: 'disabled'} on each of these.
   it.each([
+    'claude-sonnet-5-6',
+    'claude-opus-5-6',
     'claude-sonnet-5-5',
     'claude-opus-5-5',
     'claude-fable-5',
@@ -262,6 +282,8 @@ describe('policy invariants', () => {
     // new model accepts {type: 'disabled'}; if it does not, add its policy
     // entry in the same change, then update this list.
     expect(VALID_MODEL_PATTERNS.map((pattern) => pattern.source)).toEqual([
+      '^claude-sonnet-5-6$',
+      '^claude-opus-5-6$',
       '^claude-sonnet-5-5$',
       '^claude-opus-5-5$',
       '^claude-fable-5-1$',

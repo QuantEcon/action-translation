@@ -306,6 +306,8 @@ describe('Claude Model Validation', () => {
     'claude-3-5-sonnet-20241022',
     'claude-fable-5',
     'claude-opus-5',
+    'claude-sonnet-5-6',
+    'claude-opus-5-6',
     'claude-sonnet-5-5',
     'claude-opus-5-5',
     'claude-fable-5-1',
