@@ -3,6 +3,7 @@ import { ActionInputs, ReviewInputs, RebaseInputs } from './types.js';
 import { validateLanguageCode, getSupportedLanguages } from './language-config.js';
 import { DEFAULT_CLAUDE_MODEL, VALID_MODEL_PATTERNS } from './models.js';
 import { parseBibliographyMode } from './bibliography.js';
+import { isRepoFullName } from './pr-creator.js';
 import {
   AUTO_MERGE_MODES,
   AutoMergeMode,
@@ -154,6 +155,13 @@ export function getRebaseInputs(): RebaseInputs {
   const normalizedDocsFolder =
     docsFolder === '' ? '' : docsFolder.endsWith('/') ? docsFolder : `${docsFolder}/`;
 
+  // Optional for now, so that no edition's rebase workflow fails before it names
+  // one; runRebase warns when it is absent (#495).
+  const sourceRepo = core.getInput('source-repo', { required: false }).trim();
+  if (sourceRepo !== '' && !isRepoFullName(sourceRepo)) {
+    throw new Error(`Invalid source-repo format: ${sourceRepo}. Expected format: owner/repo`);
+  }
+
   return {
     docsFolder: normalizedDocsFolder,
     glossaryPath,
@@ -162,6 +170,7 @@ export function getRebaseInputs(): RebaseInputs {
     rebaseStaleSiblings:
       core.getInput('rebase-stale-siblings', { required: false }).toLowerCase() === 'true',
     bibliographyMode: parseBibliographyMode(core.getInput('bibliography', { required: false })),
+    sourceRepo,
   };
 }
 

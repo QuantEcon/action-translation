@@ -14,6 +14,7 @@
 import { isOwnTranslationPull } from '../branch-naming.js';
 import {
   buildPrBody,
+  namesAnotherSource,
   parseTranslationSyncMetadata,
   PrCreatorConfig,
   TranslationSyncMetadata,
@@ -106,6 +107,71 @@ const fileProblems = (files: unknown[], docsFolder = 'lectures/') =>
 describe('validateSyncMetadata', () => {
   it('passes a sync block with every kind of file', () => {
     expect(validateSyncMetadata(SYNC_BLOCK, 'lectures/')).toEqual([]);
+  });
+
+  describe("against the workflow's source-repo (#495)", () => {
+    it('passes a block naming it, compared case-insensitively as GitHub does', () => {
+      expect(
+        validateSyncMetadata(SYNC_BLOCK, 'lectures/', 'QuantEcon/lecture-python.myst')
+      ).toEqual([]);
+      expect(
+        validateSyncMetadata(SYNC_BLOCK, 'lectures/', 'quantecon/Lecture-Python.MyST')
+      ).toEqual([]);
+    });
+
+    it('refuses a block naming another repository', () => {
+      expect(
+        validateSyncMetadata(SYNC_BLOCK, 'lectures/', 'QuantEcon/lecture-python-intro')
+      ).toEqual([
+        'sourceRepo "QuantEcon/lecture-python.myst" is not this edition\'s source repository, ' +
+          "QuantEcon/lecture-python-intro (the rebase workflow's source-repo)",
+      ]);
+      expect(
+        validateSyncMetadata(
+          { ...SYNC_BLOCK, sourceRepo: 'someone/lecture-python.myst' },
+          'lectures/',
+          'QuantEcon/lecture-python.myst'
+        )
+      ).toHaveLength(1);
+    });
+
+    it('does not check the repository when the workflow names none', () => {
+      expect(
+        validateSyncMetadata({ ...SYNC_BLOCK, sourceRepo: 'someone/else' }, 'lectures/', '')
+      ).toEqual([]);
+    });
+
+    it('namesAnotherSource: another well-formed repository only, and nothing when none is named', () => {
+      expect(namesAnotherSource('someone/fork', 'QuantEcon/x')).toBe(true);
+      expect(namesAnotherSource('QUANTECON/X', 'QuantEcon/x')).toBe(false);
+      expect(namesAnotherSource('nonsense', 'QuantEcon/x')).toBe(false);
+      expect(namesAnotherSource('someone/fork', '')).toBe(false);
+    });
+
+    it('reports a malformed sourceRepo once, as malformed', () => {
+      expect(
+        validateSyncMetadata({ ...SYNC_BLOCK, sourceRepo: 'nonsense' }, 'lectures/', 'QuantEcon/x')
+      ).toEqual(['sourceRepo "nonsense" is not owner/repo']);
+    });
+
+    it("passes the block `translate forward` writes, given the edition's source", () => {
+      const forward = buildForwardSyncMetadata(
+        'aiyagari.md',
+        'QuantEcon/lecture-python.myst',
+        'lectures',
+        {
+          sourceCommitSha: SHA_A,
+          targetBaseSha: SHA_B,
+          sourceLanguage: 'en',
+          targetLanguage: 'zh-cn',
+          model: 'claude-sonnet-5',
+          statePath: '.translate/state/aiyagari.md.yml',
+        }
+      );
+      expect(validateSyncMetadata(forward, 'lectures/', 'QuantEcon/lecture-python.myst')).toEqual(
+        []
+      );
+    });
   });
 
   it('passes a block the sync writer produced', () => {
@@ -349,5 +415,20 @@ describe('invalidMetadataComment', () => {
     expect(listed[0].length).toBeLessThanOrEqual(2 + 300 + 1);
     expect(listed[0].endsWith('…')).toBe(true);
     expect(listed[20]).toBe('- …and 5 more');
+  });
+
+  it('says how to correct the workflow when the block names another source (#495)', () => {
+    const problem =
+      'sourceRepo "someone/source" is not this edition\'s source repository, QuantEcon/x ' +
+      "(the rebase workflow's source-repo)";
+    const body = invalidMetadataComment(31, [problem], 'QuantEcon/x');
+    expect(body).toContain('otherwise regenerate the PR.');
+    expect(
+      body.endsWith(
+        "If the block's source repository is the edition's, the workflow is what is wrong: " +
+          "correct `source-repo` in this repository's rebase workflow, which names `QuantEcon/x`."
+      )
+    ).toBe(true);
+    expect(invalidMetadataComment(31, ['files is empty'])).not.toContain('source-repo');
   });
 });

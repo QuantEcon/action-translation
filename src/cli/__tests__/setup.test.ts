@@ -11,6 +11,7 @@ import * as os from 'os';
 import {
   deriveTargetRepoName,
   generateSourceWorkflowYaml,
+  generateRebaseWorkflowYaml,
   generateTargetWorkflowYaml,
   loadWorkflowTemplate,
   runSetup,
@@ -24,6 +25,7 @@ import { FAILURE_ISSUE_LABEL, TARGET_REPO_LABELS } from '../../contracts.js';
 /** The packaged canonical templates — what the CLI entry threads in. */
 const EXAMPLES_DIR = path.join(__dirname, '..', '..', '..', 'examples');
 const REVIEW_TEMPLATE = loadWorkflowTemplate(EXAMPLES_DIR, 'review-translations.yml');
+const REBASE_TEMPLATE = loadWorkflowTemplate(EXAMPLES_DIR, 'rebase-translations.yml');
 
 // ============================================================================
 // SETUP
@@ -177,6 +179,33 @@ describe('generateTargetWorkflowYaml', () => {
   });
 });
 
+describe('generateRebaseWorkflowYaml (#495)', () => {
+  test('names the source repository and changes nothing else', () => {
+    const yaml = generateRebaseWorkflowYaml(REBASE_TEMPLATE, 'QuantEcon/lecture-python.myst');
+    expect(yaml).toContain("source-repo: 'QuantEcon/lecture-python.myst'");
+    expect(yaml).not.toContain('lecture-python-intro');
+    expect(yaml).toBe(
+      REBASE_TEMPLATE.replace(
+        "source-repo: 'QuantEcon/lecture-python-intro'",
+        "source-repo: 'QuantEcon/lecture-python.myst'"
+      )
+    );
+  });
+
+  test('rendering the template with its own example value is the identity', () => {
+    expect(generateRebaseWorkflowYaml(REBASE_TEMPLATE, 'QuantEcon/lecture-python-intro')).toBe(
+      REBASE_TEMPLATE
+    );
+  });
+
+  test('throws when the template loses its source-repo line', () => {
+    const broken = REBASE_TEMPLATE.replace(/^\s*source-repo:.*$/m, '');
+    expect(() => generateRebaseWorkflowYaml(broken, 'Owner/repo')).toThrow(
+      /Canonical rebase workflow template has no `source-repo:` line/
+    );
+  });
+});
+
 // ============================================================================
 // DRY RUN
 // ============================================================================
@@ -265,7 +294,8 @@ describe('runSetup with mock runners', () => {
       expect(workflowContent).toContain('mode: review');
       expect(workflowContent).toContain('types: [opened, synchronize, labeled, reopened]');
 
-      // The rebase workflow is written verbatim from the canonical template
+      // The rebase workflow is the canonical template naming the source (#495),
+      // which for this source is the template itself
       const rebasePath = path.join(repoDir, '.github', 'workflows', 'rebase-translations.yml');
       expect(fs.existsSync(rebasePath)).toBe(true);
       expect(fs.readFileSync(rebasePath, 'utf-8')).toBe(
@@ -284,6 +314,35 @@ describe('runSetup with mock runners', () => {
       const readme = fs.readFileSync(path.join(repoDir, 'README.md'), 'utf-8');
       expect(readme).toContain('zh-cn translation');
       expect(readme).toContain('QuantEcon/lecture-python-intro');
+    } finally {
+      process.chdir(origCwd);
+    }
+  });
+
+  test('names another source in both target workflows (#495)', async () => {
+    const repoDir = path.join(tmpDir, 'lecture-python.myst.fr');
+    const options: SetupOptions = {
+      source: 'QuantEcon/lecture-python.myst',
+      targetLanguage: 'fr',
+      sourceLanguage: 'en',
+      docsFolder: 'lectures',
+      visibility: 'public',
+      dryRun: false,
+      examplesDir: EXAMPLES_DIR,
+    };
+    const origCwd = process.cwd();
+    process.chdir(tmpDir);
+    try {
+      const result = await runSetup(options, mockGhRunner(repoDir), mockGitRunner);
+      expect(result.success).toBe(true);
+      for (const workflow of ['review-translations.yml', 'rebase-translations.yml']) {
+        const content = fs.readFileSync(
+          path.join(repoDir, '.github', 'workflows', workflow),
+          'utf-8'
+        );
+        expect(content).toContain("source-repo: 'QuantEcon/lecture-python.myst'");
+        expect(content).not.toContain("source-repo: 'QuantEcon/lecture-python-intro'");
+      }
     } finally {
       process.chdir(origCwd);
     }

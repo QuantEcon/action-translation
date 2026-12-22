@@ -284,7 +284,9 @@ render_target_workflows() {   # (cwd = target clone)
         "$EXAMPLES_DIR/review-translations.yml" \
         > ".github/workflows/review-translations.yml"
 
-    # Two divergences from the canonical rebase template, both deliberate:
+    # Besides the source repository, which the template names by example as
+    # the review template does, two divergences from the canonical rebase
+    # template, both deliberate:
     #
     #  * docs-folder — the template carries none, so a substitution would no-op
     #    and the workflow would take action.yml's `lectures/` default while the
@@ -301,6 +303,7 @@ render_target_workflows() {   # (cwd = target clone)
     #    .github/ so the old file is gone. Review stays on GITHUB_TOKEN, which
     #    is correct for it — it posts a review rather than pushing commits.
     sed -e "s|QuantEcon/action-translation@v0|QuantEcon/action-translation@$ACTION_REF|g" \
+        -e "s|QuantEcon/lecture-python-intro|$OWNER/$SOURCE_REPO|g" \
         -e "s|secrets.GITHUB_TOKEN|secrets.QUANTECON_SERVICES_PAT|g" \
         "$EXAMPLES_DIR/rebase-translations.yml" \
       | awk '{ print }
@@ -332,9 +335,9 @@ assert_rendered_target_workflows() {   # (cwd = target clone)
         # POSIX ERE. Both greps on this machine happen to support it, which is
         # exactly why it would rot silently somewhere that does not.
         grep -qE "^[[:space:]]*source-repo:.*lecture-python-intro" "$f" && err="$err source-repo-not-substituted"
-        if [ "$wf" = review ]; then
-            grep -q "source-repo: '$OWNER/$SOURCE_REPO'" "$f" || err="$err missing-source-repo"
-        fi
+        # Both name the source: review reads its English, and rebase refuses a PR
+        # whose metadata names another (#495).
+        grep -q "source-repo: '$OWNER/$SOURCE_REPO'" "$f" || err="$err missing-source-repo"
         grep -q "docs-folder: '\.'" "$f" || err="$err missing-root-docs-folder"
         if [ "$wf" = rebase ]; then
             grep -q 'QUANTECON_SERVICES_PAT' "$f" || err="$err rebase-token-not-pat"

@@ -450,7 +450,7 @@ Create a fine-grained Personal Access Token scoped to just the target repository
 
 ### 4c: Target repo — Review workflow (already written by `setup`)
 
-`translate setup` already committed `.github/workflows/review-translations.yml` (and `.github/workflows/rebase-translations.yml`, which rebases the other open translation PRs when one merges) to the **target** repository, with the source repo and docs folder filled in. You only need to create the review file yourself if you made the repository by hand instead of running `setup`. It reads:
+`translate setup` already committed `.github/workflows/review-translations.yml` (and `.github/workflows/rebase-translations.yml`, which rebases the other open translation PRs when one merges and names the source repo too) to the **target** repository, with the source repo and docs folder filled in. You only need to create the review file yourself if you made the repository by hand instead of running `setup`. It reads:
 
 ```yaml
 name: Review Translations

@@ -705,7 +705,7 @@ npx translate setup --source <owner/repo> --target-language <code> [options]
 
 1. Derives target repo name: `{source-repo}.{lang}` (e.g., `lecture-python-intro.zh-cn`)
 2. Creates GitHub repo via `gh repo create` and clones it locally
-3. Writes `.translate/config.yml`, `.github/workflows/review-translations.yml`, `.github/workflows/rebase-translations.yml`, `.gitignore`, `README.md`
+3. Writes `.translate/config.yml`, `.github/workflows/review-translations.yml`, `.github/workflows/rebase-translations.yml` (both name the source repository), `.gitignore`, `README.md`
 4. Makes initial commit and pushes
 
 **Requirements:** The `gh` CLI must be installed and authenticated (`gh auth login`).
