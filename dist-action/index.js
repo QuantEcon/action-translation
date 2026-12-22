@@ -57627,6 +57627,11 @@ function validateCriterionScores(result) {
   }
   return missing.length === 0 ? { valid: true, missing, scores } : { valid: false, missing };
 }
+function replyText(value) {
+  if (!value)
+    return "";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
 function isActionReviewComment(body) {
   if (!body)
     return false;
@@ -58752,7 +58757,7 @@ Note: "syntaxErrors" should be an empty array [] if no markdown syntax errors ar
       // answering `"strengths": "clear"` crashed the comment builder after
       // both review calls were paid for (#163/F81).
       strengths: Array.isArray(result.strengths) ? result.strengths.map((s) => String(s)) : [],
-      summary: result.summary || ""
+      summary: replyText(result.summary)
     };
   }
   /**
@@ -58852,10 +58857,10 @@ Respond with ONLY valid JSON:
       structurePreserved,
       headingMapCorrect,
       issues: Array.isArray(result.issues) ? result.issues.map((i) => String(i)) : [],
-      summary: result.summary || "",
-      scopeDetails: result.scopeDetails || "",
-      positionDetails: result.positionDetails || "",
-      structureDetails: result.structureDetails || ""
+      summary: replyText(result.summary),
+      scopeDetails: replyText(result.scopeDetails),
+      positionDetails: replyText(result.positionDetails),
+      structureDetails: replyText(result.structureDetails)
     };
   }
   /**
