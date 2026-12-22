@@ -60314,8 +60314,9 @@ async function runSync() {
     if (result.errors.length > 0) {
       const failedLectures = filesToSync.filter((f) => (f.type === "markdown" || f.type === "renamed") && !result.processedFiles.includes(f.filename)).map((f) => ({
         file: f.filename,
-        // A rename the edition has under its new name is recovered there.
-        ...f.type === "renamed" && f.previousFilename && !f.newPathInEdition ? { previousPath: f.previousFilename } : {},
+        // A rename the edition has under its new name is recovered there. When
+        // that read failed, the old copy is moved only if there is one.
+        ...f.type === "renamed" && f.previousFilename && (!f.newPathInEdition || f.newPathInEdition === "unread" && !f.isNewFile) ? { previousPath: f.previousFilename } : {},
         inEdition: !isNewToEdition(f)
       }));
       await createFailureIssue(octokit, prNumber, inputs.targetLanguage, inputs.targetRepo, result.errors, {
@@ -60450,7 +60451,7 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
           core9.info(`${previousFilename} does not exist in target repo`);
         }
       }
-      const newPath = targetContent ? "absent" : await editionRead(octokit, targetOwner, targetRepo, file.filename);
+      const newPath = await editionRead(octokit, targetOwner, targetRepo, file.filename);
       if (newPath !== "absent")
         newPathNotAbsent.push(file.filename);
       filesToSync.push({

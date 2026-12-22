@@ -134,3 +134,24 @@ alone, the delete filter alone, dropping `result.errors.push(...delivery.errors)
 
 **Tests**: 3,394 → 3,402 across 93 suites.
 
+## Second re-review (#502, at `6d11188`, 2026-12-23)
+
+On Matt's yes, over the range `4fb55b2..6d11188`. Should-fix first: one should-fix, no must-fix.
+
+- **A rename the edition has under both names.** The run read the new path only when the old one
+  was missing, and took it as absent otherwise. With both in the edition, a failed rename got
+  the warning to change a correct ToC entry back, and a recovery step that moved the old copy
+  over the new one. The new path is now read for every rename, one more read each. When that
+  read fails, the recovery step still moves the old copy, if there is one.
+- **Tests**: the bundle run of failed renames gains the edition having both names, and the old
+  name with the new one's read failing; a unit test covers `droppedTocEntries` for a ToC at the
+  repository root. Two tests that pin requests gain the read. Five breaks run, all caught.
+- **Docs**: the FAQ's sentence on renames moved to the end of its paragraph.
+
+**Known limits, left as they were:**
+- A dropped entry takes its nested `sections:` with it, lectures the edition has among them, and
+  the failure issue names only the dropped entry.
+- The filter never drops the ToC's `root`, so a new lecture that is the root and fails stays listed.
+- A rename whose source fetch failed, with neither name in the edition, still gets the warning.
+
+**Tests**: 3,402 → 3,403 across 93 suites.

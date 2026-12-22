@@ -107,11 +107,11 @@ export interface FileToSync {
   /** Per-file source commit SHA (overrides StateGenerationConfig.sourceCommitSha) */
   sourceCommitSha?: string;
   /**
-   * For a rename whose old path the edition lacks: the edition has the new
-   * path (`'found'`, as on a resync after the rename was delivered), or its
-   * read failed (`'unread'`) (#259). Either way the rename is not new to the
-   * edition for its ToC entry, the PR body, the metadata and the failure
-   * issue. Translation reads `targetContent`, not this.
+   * For a rename: the edition has the new path (`'found'`, as on a resync
+   * after the rename was delivered), with or without the old one, or its read
+   * failed (`'unread'`) (#259). Either way the rename is not new to the edition
+   * for its ToC entry, the PR body, the metadata and the failure issue.
+   * Translation reads `targetContent`, not this.
    */
   newPathInEdition?: 'found' | 'unread';
 }

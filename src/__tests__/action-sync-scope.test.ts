@@ -688,7 +688,8 @@ describe("sync-scope in the built bundle's runSync (#344)", () => {
     // predates the input, makes the same requests. Update it when runSync's
     // requests change for another reason, as the lecture set did (#449): it
     // reads the tree and the ToC at the merge commit and, since the PR changes
-    // the ToC, at its parent, and the content fetch reuses the ToC it read.
+    // the ToC, at its parent, and the content fetch reuses the ToC it read. A
+    // rename also reads its new path in the edition (#259).
     // The next test pins the rule #344 adds, which must hold through any such
     // change.
     it('makes the same requests, in the same order, with no scope read', () => {
@@ -701,6 +702,7 @@ describe("sync-scope in the built bundle's runSync (#344)", () => {
           readSource('lectures/c-new.md'),
           readSource('lectures/c.md', `${SHA}^`),
           readEdition('lectures/c.md'),
+          readEdition('lectures/c-new.md'),
           readEdition('lectures/_toc.yml'),
           readEdition('lectures/f.md'),
           readEdition('.translate/state/c-new.md.yml'),
@@ -2667,7 +2669,9 @@ describe("the lecture set in the built bundle's runSync (#449)", () => {
     it('reads the edition for the include it lacks, and not for the one this PR delivers', () => {
       check(run, (log) => {
         expect(log.requests).toContain(readEdition('lectures/_admonition/gpu.md'));
-        expect(log.requests).not.toContain(readEdition('lectures/_admonition/x-new.md'));
+        // Its one read is the rename's own, of its new path (#259).
+        const delivered = readEdition('lectures/_admonition/x-new.md');
+        expect(log.requests.filter((request) => request === delivered)).toHaveLength(1);
       });
     });
 
@@ -3496,9 +3500,10 @@ describe('failed renames the edition may have under the new name, beside a ToC c
   // Each rename fails. The edition has `a-new` (its state file answers 500)
   // and `b-new` (the translation fails), as on a resync after the renames were
   // delivered; `c`'s read answers 500 and the edition has `c-new`; `d-new`'s
-  // read answers 500 with no `d`; `e` and `e-new` both answer 500. Only `f`,
+  // read answers 500 with no `d`; `e` and `e-new` both answer 500. The edition
+  // has `g` under both names, and `h`, whose `h-new` answers 500. Only `f`,
   // which the edition has under neither name, is new to it.
-  const STEMS = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const STEMS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
   const TOC_THEN = tocListing(...STEMS);
   const TOC_NOW = tocListing(...STEMS.map((s) => `${s}-new`));
   const renamed = (s: string) => `\`lectures/${s}-new.md\` (renamed from \`lectures/${s}.md\`)`;
@@ -3533,6 +3538,10 @@ describe('failed renames the edition may have under the new name, beside a ToC c
         'lectures/d-new.md': { status: 500 },
         'lectures/e.md': { status: 500 },
         'lectures/e-new.md': { status: 500 },
+        'lectures/g.md': translated('G'),
+        'lectures/g-new.md': translated('G'),
+        'lectures/h.md': translated('H'),
+        'lectures/h-new.md': { status: 500 },
         'lectures/_toc.yml': TOC_THEN,
       },
     });
@@ -3543,7 +3552,7 @@ describe('failed renames the edition may have under the new name, beside a ToC c
       expect(log.writes).toEqual([
         updated(
           'lectures/_toc.yml',
-          tocListing(...['a', 'b', 'c', 'd', 'e'].map((s) => `${s}-new`))
+          tocListing(...STEMS.filter((s) => s !== 'f').map((s) => `${s}-new`))
         ),
       ]);
     });
@@ -3561,6 +3570,8 @@ describe('failed renames the edition may have under the new name, beside a ToC c
         expect.stringMatching(
           /^❌ `lectures\/f-new\.md` \(renamed from `lectures\/f\.md`\) \(new to the edition\): its/
         ),
+        expect.stringMatching(/^❌ `lectures\/g-new\.md` \(renamed from `lectures\/g\.md`\): its/),
+        expect.stringMatching(/^❌ `lectures\/h-new\.md` \(renamed from `lectures\/h\.md`\): its/),
       ]);
       const failed = parseTranslationSyncMetadata(body)?.failed ?? [];
       expect(failed.filter((f) => f.isNew).map((f) => f.path)).toEqual(['lectures/f-new.md']);
@@ -3574,6 +3585,12 @@ describe('failed renames the edition may have under the new name, beside a ToC c
       const lines = linesOf(recoveryOf(log.issues[0]));
       expect(lines).toContain('- `lectures/b-new.md`: `translate forward -f b-new.md`.');
       expect(lines).toContain('- `lectures/d-new.md`: `translate forward -f d-new.md`.');
+      // Moving the old copy would replace `g-new`; nothing shows `h-new` is there.
+      expect(lines).toContain('- `lectures/g-new.md`: `translate forward -f g-new.md`.');
+      expect(lines).toContain(
+        '- `lectures/h-new.md` (renamed from `lectures/h.md`): `translate forward -f h-new.md`, ' +
+          "after moving the edition's `lectures/h.md` and its state file to the new name."
+      );
       expect(lines.filter((line) => line.includes(' in `lectures/_toc.yml`: '))).toEqual([
         '- `f-new` in `lectures/_toc.yml`: this sync left it out, as the edition does not have ' +
           "`lectures/f-new.md`. Add it back where the source's ToC lists it once the lecture is " +

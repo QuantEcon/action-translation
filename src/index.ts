@@ -1812,8 +1812,11 @@ async function runSync(): Promise<void> {
         )
         .map((f) => ({
           file: f.filename,
-          // A rename the edition has under its new name is recovered there.
-          ...(f.type === 'renamed' && f.previousFilename && !f.newPathInEdition
+          // A rename the edition has under its new name is recovered there. When
+          // that read failed, the old copy is moved only if there is one.
+          ...(f.type === 'renamed' &&
+          f.previousFilename &&
+          (!f.newPathInEdition || (f.newPathInEdition === 'unread' && !f.isNewFile))
             ? { previousPath: f.previousFilename }
             : {}),
           inEdition: !isNewToEdition(f),
@@ -2097,12 +2100,11 @@ async function fetchAllFileContents(
         }
       }
 
-      // With no old copy, the rename is new to the edition only if the new
-      // path answers 404 too (#259). This decides its ToC entry and how the
-      // run reports it, not how it is translated.
-      const newPath = targetContent
-        ? 'absent'
-        : await editionRead(octokit, targetOwner, targetRepo, file.filename);
+      // The edition can have the new path too, with or without the old one: a
+      // rename is new to it only if both answer 404, and its ToC entry is wrong
+      // only if the new path does (#259). This decides its ToC entry and how
+      // the run reports it, not how it is translated.
+      const newPath = await editionRead(octokit, targetOwner, targetRepo, file.filename);
       if (newPath !== 'absent') newPathNotAbsent.push(file.filename);
 
       filesToSync.push({

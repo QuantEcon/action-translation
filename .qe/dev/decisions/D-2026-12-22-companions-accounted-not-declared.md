@@ -74,8 +74,9 @@ merging, and the failure issue repeats it. Repairing the entry in the PR itself 
 old path, so `isNewFile` means "no old copy". For the ToC, the body, the metadata and the
 failure issue, a rename with no old copy is new only if the edition answers 404 for the new
 path too; one the edition has under the new name (a resync after the rename was delivered)
-keeps its entry and is recovered at the new name. When that read fails, the run cannot tell,
-so the entry stays and no warning asks for a change: an instruction that could break a correct
+keeps its entry and is recovered at the new name. The new path is read for every rename, since
+an edition can hold both names, and the entry is right then too. When that read fails, the run
+cannot tell, so the entry stays and no warning asks for a change: an instruction that could break a correct
 ToC is worse than none. Translation is unchanged.
 
 **The metadata's `reason` is the clause alone.** The first line of a translation error is in

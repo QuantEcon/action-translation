@@ -1936,6 +1936,32 @@ chapters:
     expect(tocEntry!.content).toBe('format: jb-book\nroot: intro\nchapters:\n- file: good\n');
   });
 
+  it('records each entry it drops from a ToC at the repository root, and only those (#259)', async () => {
+    const toc = `format: jb-book
+root: intro
+chapters:
+- file: failed-a
+- file: sub/failed-b
+- file: good
+`;
+    const files: FileToSync[] = [
+      { filename: 'failed-a.md', type: 'markdown', isNewFile: true },
+      { filename: 'sub/failed-b.md', type: 'markdown', isNewFile: true },
+      { filename: 'unlisted.md', type: 'markdown', isNewFile: true },
+      { filename: '_toc.yml', type: 'toc', newContent: toc, isNewFile: false },
+    ];
+
+    const result = await orchestrator.processFiles(files);
+
+    expect(result.translatedFiles.find((f) => f.path === '_toc.yml')!.content).toBe(
+      'format: jb-book\nroot: intro\nchapters:\n- file: good\n'
+    );
+    expect(result.droppedTocEntries).toEqual([
+      { toc: '_toc.yml', file: 'failed-a.md' },
+      { toc: '_toc.yml', file: 'sub/failed-b.md' },
+    ]);
+  });
+
   it('also removes entries for new files whose source fetch failed (never reached the loop)', async () => {
     const toc = `format: jb-book
 root: intro
