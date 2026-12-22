@@ -47547,19 +47547,16 @@ var LANGUAGE_CONFIGS = {
   // },
 };
 function getLanguageConfig(languageCode) {
-  const normalized = languageCode.toLowerCase();
-  return LANGUAGE_CONFIGS[normalized] || {
-    code: languageCode,
-    name: languageCode,
-    additionalRules: []
-  };
+  if (isLanguageSupported(languageCode)) {
+    return LANGUAGE_CONFIGS[languageCode.toLowerCase()];
+  }
+  return { code: languageCode, name: languageCode, additionalRules: [] };
 }
 function getSupportedLanguages() {
   return Object.keys(LANGUAGE_CONFIGS);
 }
 function isLanguageSupported(languageCode) {
-  const normalized = languageCode.toLowerCase();
-  return normalized in LANGUAGE_CONFIGS;
+  return Object.hasOwn(LANGUAGE_CONFIGS, languageCode.toLowerCase());
 }
 function validateLanguageCode(languageCode) {
   if (!isLanguageSupported(languageCode)) {
