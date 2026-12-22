@@ -956,6 +956,7 @@ export class TranslationReviewer {
           terminology: 10,
           formatting: 10,
           syntaxErrors: [],
+          syntaxErrorsMalformed: false,
           findings: [],
           findingsMalformed: false,
           issues: [],
@@ -1513,6 +1514,7 @@ export class TranslationReviewer {
       diffChecks,
       diffCheckSources,
       syntaxErrorCount: translationQuality.syntaxErrors.length,
+      syntaxErrorsMalformed: translationQuality.syntaxErrorsMalformed,
       findings: allFindings,
       findingsMalformed: translationQuality.findingsMalformed,
       sourceContentMissing,
@@ -1723,6 +1725,7 @@ export class TranslationReviewer {
         terminology: 10,
         formatting: 10,
         syntaxErrors: [],
+        syntaxErrorsMalformed: false,
         findings: [],
         findingsMalformed: false,
         issues: [],
@@ -1958,15 +1961,25 @@ Note: "syntaxErrors" should be an empty array [] if no markdown syntax errors ar
       );
     }
 
+    // The prompt asks for `[]` when there are none, so anything but an array is
+    // a reply that did not answer. Reading it as "no errors" let a review that
+    // had reported one (`"syntaxErrors": "unclosed fence"`) record auto-merge.
+    const syntaxErrorsMalformed = !Array.isArray(result.syntaxErrors);
+    if (syntaxErrorsMalformed) {
+      core.warning(
+        'evaluateTranslation: syntaxErrors payload missing or malformed — recommendation will ' +
+          `fail closed to editor. Received: ${truncateField(JSON.stringify(result.syntaxErrors))}`
+      );
+    }
+
     return {
       score: Math.round(score * 10) / 10,
       accuracy: scores.accuracy,
       fluency: scores.fluency,
       terminology: scores.terminology,
       formatting: scores.formatting,
-      syntaxErrors: Array.isArray(result.syntaxErrors)
-        ? result.syntaxErrors.map((e: unknown) => String(e))
-        : [],
+      syntaxErrors: syntaxErrorsMalformed ? [] : result.syntaxErrors.map((e: unknown) => String(e)),
+      syntaxErrorsMalformed,
       findings,
       findingsMalformed: malformed,
       issues: findings.map(findingToDisplayString),

@@ -660,6 +660,8 @@ export interface RecommendationInput {
    */
   diffCheckSources?: Partial<Record<DiffCheckName, DiffCheckSource>>;
   syntaxErrorCount: number;
+  /** The reply's `syntaxErrors` was not an array, so `syntaxErrorCount` proves nothing. */
+  syntaxErrorsMalformed: boolean;
   findings: ReviewFinding[];
   findingsMalformed: boolean;
   /** Source content could not be fetched: the comparison was against nothing. */
@@ -686,11 +688,12 @@ export interface RecommendationInput {
  * (#103 Decision 1: a weighted overall can average away a meaning inversion).
  *
  * `auto-merge` requires ALL of: verdict PASS, zero syntax errors, all four
- * diff checks passing, a well-formed findings payload, zero blocker/major
- * findings, zero minor findings in gating categories (accuracy/terminology/
- * other), and every criterion at or above its provisional floor. `nit`
- * findings never gate. Anything else — including anything malformed — is
- * `editor`, with the reasons recorded for shadow-mode calibration.
+ * diff checks passing, well-formed `syntaxErrors` and findings payloads, zero
+ * blocker/major findings, zero minor findings in gating categories
+ * (accuracy/terminology/other), and every criterion at or above its
+ * provisional floor. `nit` findings never gate. Anything else — including
+ * anything malformed — is `editor`, with the reasons recorded for shadow-mode
+ * calibration.
  */
 export function computeRecommendation(input: RecommendationInput): {
   recommendation: 'auto-merge' | 'editor';
@@ -703,6 +706,9 @@ export function computeRecommendation(input: RecommendationInput): {
   }
   if (input.syntaxErrorCount > 0) {
     reasons.push(`${input.syntaxErrorCount} syntax error(s)`);
+  }
+  if (input.syntaxErrorsMalformed) {
+    reasons.push('syntaxErrors payload missing or malformed (fail-closed)');
   }
   // Three hazards here, all fail-open if handled loosely.
   //
