@@ -1,0 +1,65 @@
+# A sync's record accounts for each file's companions; its metadata declares only delivered files
+
+**Context**: #259's first box asks that a sync's declared set equal its delivered set, in both
+directions: an unexplained empty fails the run, everything declared is accounted for, and
+"everything delivered must be declared". The 2026-08-11 scenario-27 run delivered a
+bibliography entry and a state file that `translation-sync-metadata.files` did not name.
+The other direction failed too. Until this change the metadata declared every markdown,
+renamed and `_toc.yml` file the run sent to the orchestrator, whether or not it was delivered.
+A lecture the edition had that failed to translate was still declared, so rebase mode and a
+later sync's premise check (`findCarryingPulls`) read the PR as carrying it, and the PR body
+did not list it (#256's defects 1 and 5). Partial PRs ship annotated, and an undelivered
+file's state file stays unadvanced (D-2026-08-10-partial-sync-pr-ships-annotated).
+
+`files[].type` is a closed list (markdown, renamed, removed, toc) that rebase and the premise
+check both read. Rebase rebuilds each declared file and recomputes its state file and
+bibliography entries from the source. `findCarryingPulls` counts any entry that is not
+`removed` or `toc` as carrying a lecture.
+
+**Decision**: A sync computes one record (`src/sync-delivery.ts` → `computeDelivery`). Each
+file the run sets out to sync ends in exactly one state:
+- **delivered**, with every path the PR writes or deletes for it. The file's own path, its
+  state file, the merged bibliography for a lecture whose citations needed backfilling, and
+  for a rename its old path and old state file deleted. These **companions** are accounted for
+  in the record and are not declared in `files`;
+- **failed**, with the reason, from the stage that held it back or from its translation error;
+- **explained**, with the reason no change was needed, such as a removal of a lecture the
+  edition no longer has.
+
+The record is checked in both directions. A file that ends in none of the three states, and a
+written or deleted path that no delivered file accounts for, are errors that fail the run, and
+the unaccounted path is kept out of the commit. The metadata's `files` lists the delivered
+files and nothing else. Failed files go in a new optional `failed` list, whose `isNew` marks a
+file the edition did not have. Explained files are in neither. The PR body's Added, Updated
+and Deleted come from the delivered files. **Files Failed** lists every failed file with its
+reason and names the failure issue by its title, and **Files With No Change Required** lists
+the explained files.
+
+**Why companions are not declared**: a declared companion would need a new `files[].type` or
+would be read as a lecture. Rebase would rebuild a state file or a bibliography as a document,
+and `findCarryingPulls` would count it as carrying a lecture. Rebase recomputes companions from
+the lecture it rebuilds, so declaring them adds nothing it can use. The record still proves the
+companion was delivered, so box 1's concern is met by accounting for companions instead of
+declaring them.
+
+**Why explained files are not declared**: there is nothing for rebase to rebuild, and nothing
+carried for the premise check to read. The PR body lists them.
+
+**Why the failure issue is named by its title**: the issue opens after the PR is created, and
+can carry a "PR creation failed" error, so the PR cannot link to its number without moving a
+side effect. Its title, `Translation sync failed for PR #N (<language>)`, is fixed by the
+source PR and the language. No side effect moved. In test mode the section says the run opens
+no issue.
+
+**A failed new lecture under rebase**: it used to be declared so that a rebase would retry it.
+It is now in `failed` only, so rebase does not retry it, and its recovery is the failure
+issue's. Rebase rebuilds a declared `_toc.yml` by mirroring the source's ToC, which lists the
+lecture, so a rebase keeps each `isNew` path that `main` still lacks out of the rebuilt ToC, as
+sync did (#156). A failed read of that path stops the rebase.
+
+**Not decided**:
+- **Rebase does not compute the record.** It rebuilds exactly `files`, stops on any error, and
+  never rewrites the body.
+- **The `_toc.yml` structured merge** (#259's third box) stays open. Until it lands, a mirrored
+  ToC can still list a lecture the edition lacks when no file in the run failed.
+- **Review mode reading the run's error set** (#157 gap 2).

@@ -8,7 +8,8 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## In flight
 
-- **zh-cn parentheses and role spacing (branch `feat/zh-cn-parentheses-rule`, 2026-12-22).** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changes, so its release needs the full gate and §4b's rate-check where the key is.
+- **Declared equals delivered (branch `fix/259-declared-equals-delivered`, 2026-12-22).** PR 4 of the project-review order: #259's boxes 1, 2 and 4, with #256's defects 1 and 5. A sync computes one record, each file delivered (with its companions), failed or explained, in `src/sync-delivery.ts`; the metadata `files`, the commit and the PR body come from it, every undelivered file is listed under **Files Failed**, and an unexplained file or an unaccounted path fails the run. Metadata gains an optional `failed` list, whose `isNew` paths rebase keeps out of a rebuilt ToC. Record `D-2026-12-22-companions-accounted-not-declared`; log `2026-12-22-declared-equals-delivered`. The harness live run before ready is a separate go.
+- **zh-cn parentheses and role spacing — #499, merged 2026-12-22 as `9ec6a5c`, not yet released.** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changes, so its release needs the full gate and §4b's rate-check where the key is.
 - **#344 `sync-scope: existing` — #376 (2026-10-19), released in v0.30.0 (2026-10-22)**; #344
   is closed. A partial edition syncs only the lectures that have a state file on its default
   branch; the check lives in `src/sync-scope.ts` so D2 (#259) can reuse it, and the input is a
@@ -69,8 +70,8 @@ Roadmap detail lives in the project trackers (reading order in
   structure. Decisions `D-2026-10-19-per-model-request-policy` and
   `D-2026-10-19-opus-5-5-for-bulk-seed`; logs `2026-10-19-claude-5-5-engine` and
   `2026-10-20-claude-5-5-eval`.
-- **Claude 5.6 models (branch `feat/claude-5-6-models`, 2026-12-22).** Sonnet 5.6 and Opus 5.6
-  were released on 2026-12-21. The branch recognizes and prices both: `claude-sonnet-5-6` runs
+- **Claude 5.6 models — #498, merged 2026-12-22 as `540b5ee`, not yet released.** Sonnet 5.6 and Opus 5.6
+  were released on 2026-12-21. #498 recognizes and prices both: `claude-sonnet-5-6` runs
   adaptive at effort `low`, since it rejects `disabled` and `between_tools`, and
   `claude-opus-5-6` takes Opus 5.5's policy (decision `D-2026-12-22-sonnet-5-6-adaptive-low`).
   It also corrects Sonnet 5.5's cache-read price. The default stays `claude-sonnet-5`. @mmcky's
@@ -586,7 +587,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- On `feat/zh-cn-parentheses-rule`, with `main` at `540b5ee` merged in: **3,331 tests across 92 suites**. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- On `fix/259-declared-equals-delivered`: **3,372 tests across 93 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the
