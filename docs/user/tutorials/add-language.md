@@ -85,13 +85,13 @@ Each term has:
 - **Keep terms concise** — short phrases, not full sentences
 - **Cover key domains**: economics, mathematics, statistics, programming, named theorists
 
-The existing glossaries have 357 terms organized across:
+The fuller glossaries (zh-cn, fa, fr, ja) have 357–369 terms, organized across:
 - Economic terms (~160): equilibrium, GDP, fiscal policy, etc.
 - Mathematical terms (~100): matrix, eigenvalue, convergence, etc.
 - Statistical terms (~35): normal distribution, regression, variance, etc.
 - Economist names (~45): Robert Solow, Milton Friedman, etc.
 
-You don't need all 357 terms from day one. Start with the most important terms and expand over time.
+You don't need all of them from day one. Start with the most important terms and expand over time.
 
 :::{tip}
 Settle how personal names are written with the language's reviewers before you draft the names section, because practice varies by language. The Japanese edition keeps every name in Latin script exactly as in the English (Robert Solow, not ロバート・ソロー), while the Chinese glossary uses established Chinese renderings.
