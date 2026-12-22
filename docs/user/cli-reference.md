@@ -29,6 +29,7 @@ The CLI is available as `npx translate` from within the repository.
 
 - **The source side is the source's set, and the target side is the edition's own.** The edition's `_toc.yml` is a mirror of the source's, so it can list lectures a partial edition has not translated. Such an entry has no file behind it, so it is not a lecture of the edition: `status` shows a lecture the source has and the edition lacks as `SOURCE_ONLY`.
 - **No `_toc.yml`, no bulk run.** When either repository's docs folder has no `_toc.yml`, or does not exist, a bulk run stops with exit 1 and names the repository and the folder; `doctor` fails its `Lecture set` check instead. `-f <file>` names one file and skips this discovery, so it works on any folder. `init -f` still reads the ToC, since it translates only a file in the set.
+- **`-f` stays in the docs folder.** It takes a path relative to the docs folder. An absolute path, one that leaves the folder with `..`, and a symbolic link that leads out of it, in either repository, stop the run with exit 1 before the file is read or written.
 - **`--exclude` matches the path relative to the docs folder**, so `--exclude _admonition/gpu.md` leaves out the admonition and not a top-level `gpu.md`. A `*` at either end of a pattern matches any text there: `*.yml` (a suffix), `troubleshoot*` and `_admonition/*` (a prefix), `*draft*` (anywhere).
 
 ## Target language
@@ -723,7 +724,7 @@ npx translate setup --source <owner/repo> --target-language <code> [options]
 
 1. Derives target repo name: `{source-repo}.{lang}` (e.g., `lecture-python-intro.zh-cn`)
 2. Creates GitHub repo via `gh repo create` and clones it locally
-3. Writes `.translate/config.yml`, `.github/workflows/review-translations.yml`, `.github/workflows/rebase-translations.yml` (both name the source repository), `.gitignore`, `README.md`
+3. Writes `.translate/config.yml`, `.github/workflows/review-translations.yml`, `.github/workflows/rebase-translations.yml` (both name the source repository and the docs folder), `.gitignore`, `README.md`
 4. Makes initial commit and pushes
 
 **Requirements:** The `gh` CLI must be installed and authenticated (`gh auth login`).

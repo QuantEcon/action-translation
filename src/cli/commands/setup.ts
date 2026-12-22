@@ -250,10 +250,18 @@ export function generateTargetWorkflowYaml(
 /**
  * Render the TARGET repository rebase workflow from the canonical template
  * (examples/rebase-translations.yml), naming the edition's source repository:
- * rebase mode refuses a PR whose metadata names another (#495).
+ * rebase mode refuses a PR whose metadata names another (#495). It refuses one
+ * whose files are outside docs-folder too, which defaults to `lectures/` (#175).
  */
-export function generateRebaseWorkflowYaml(template: string, sourceRepo: string): string {
-  return substituteWorkflowInputs(template, 'rebase', [['source-repo', sourceRepo]]);
+export function generateRebaseWorkflowYaml(
+  template: string,
+  sourceRepo: string,
+  docsFolder: string
+): string {
+  return substituteWorkflowInputs(template, 'rebase', [
+    ['source-repo', sourceRepo],
+    ['docs-folder', docsFolder],
+  ]);
 }
 
 /** Set each `key:` line of a canonical template to its value; a missing line throws. */
@@ -393,10 +401,11 @@ export async function runSetup(
   // .github/workflows/review-translations.yml (TARGET repo)
   const workflowDir = path.join(localPath, '.github', 'workflows');
   fs.mkdirSync(workflowDir, { recursive: true });
+  const workflowDocsFolder = trimDocsFolder(options.docsFolder) || '.';
   const targetWorkflowContent = generateTargetWorkflowYaml(
     reviewTemplate,
     options.source,
-    trimDocsFolder(options.docsFolder) || '.',
+    workflowDocsFolder,
     options.sourceLanguage
   );
   fs.writeFileSync(
@@ -409,7 +418,7 @@ export async function runSetup(
   // .github/workflows/rebase-translations.yml (TARGET repo), naming the source.
   fs.writeFileSync(
     path.join(workflowDir, 'rebase-translations.yml'),
-    generateRebaseWorkflowYaml(rebaseTemplate, options.source),
+    generateRebaseWorkflowYaml(rebaseTemplate, options.source, workflowDocsFolder),
     'utf-8'
   );
   filesCreated.push('.github/workflows/rebase-translations.yml');

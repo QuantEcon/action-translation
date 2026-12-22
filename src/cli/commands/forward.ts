@@ -42,6 +42,7 @@ import {
   stateFileRelativePath,
   getToolVersion,
 } from '../translate-state.js';
+import { docsFilePath } from '../shared-flags.js';
 import {
   getFileGitMetadata,
   hasUncommittedChanges,
@@ -395,8 +396,8 @@ async function resyncFile(
   ghRunner?: GhRunner,
   gitRunner?: GitRunner
 ): Promise<ForwardFileResult> {
-  const sourceFilePath = path.join(sourceRepoPath, docsFolder, file);
-  const targetFilePath = path.join(targetRepoPath, docsFolder, file);
+  const sourceFilePath = docsFilePath(sourceRepoPath, docsFolder, file);
+  const targetFilePath = docsFilePath(targetRepoPath, docsFolder, file);
 
   // Verify both files exist
   if (!fs.existsSync(sourceFilePath)) {

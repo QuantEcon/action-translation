@@ -180,28 +180,32 @@ describe('generateTargetWorkflowYaml', () => {
 });
 
 describe('generateRebaseWorkflowYaml (#495)', () => {
-  test('names the source repository and changes nothing else', () => {
-    const yaml = generateRebaseWorkflowYaml(REBASE_TEMPLATE, 'QuantEcon/lecture-python.myst');
+  test('names the source repository and the docs folder, and changes nothing else', () => {
+    const yaml = generateRebaseWorkflowYaml(
+      REBASE_TEMPLATE,
+      'QuantEcon/lecture-python.myst',
+      'book'
+    );
     expect(yaml).toContain("source-repo: 'QuantEcon/lecture-python.myst'");
     expect(yaml).not.toContain('lecture-python-intro');
     expect(yaml).toBe(
       REBASE_TEMPLATE.replace(
         "source-repo: 'QuantEcon/lecture-python-intro'",
         "source-repo: 'QuantEcon/lecture-python.myst'"
-      )
+      ).replace("docs-folder: 'lectures'", "docs-folder: 'book'")
     );
   });
 
-  test('rendering the template with its own example value is the identity', () => {
-    expect(generateRebaseWorkflowYaml(REBASE_TEMPLATE, 'QuantEcon/lecture-python-intro')).toBe(
-      REBASE_TEMPLATE
-    );
+  test('rendering the template with its own example values is the identity', () => {
+    expect(
+      generateRebaseWorkflowYaml(REBASE_TEMPLATE, 'QuantEcon/lecture-python-intro', 'lectures')
+    ).toBe(REBASE_TEMPLATE);
   });
 
-  test('throws when the template loses its source-repo line', () => {
-    const broken = REBASE_TEMPLATE.replace(/^\s*source-repo:.*$/m, '');
-    expect(() => generateRebaseWorkflowYaml(broken, 'Owner/repo')).toThrow(
-      /Canonical rebase workflow template has no `source-repo:` line/
+  test.each(['source-repo', 'docs-folder'])('throws when the template loses its %s line', (key) => {
+    const broken = REBASE_TEMPLATE.replace(new RegExp(`^\\s*${key}:.*$`, 'm'), '');
+    expect(() => generateRebaseWorkflowYaml(broken, 'Owner/repo', 'lectures')).toThrow(
+      `Canonical rebase workflow template has no \`${key}:\` line`
     );
   });
 });
@@ -342,6 +346,42 @@ describe('runSetup with mock runners', () => {
         );
         expect(content).toContain("source-repo: 'QuantEcon/lecture-python.myst'");
         expect(content).not.toContain("source-repo: 'QuantEcon/lecture-python-intro'");
+      }
+    } finally {
+      process.chdir(origCwd);
+    }
+  });
+
+  // Rebase mode refuses a PR whose files are outside docs-folder, so without
+  // the edition's own it takes `lectures/` and rebases nothing (#175)
+  test.each([
+    ['book', 'book'],
+    ['book/part//', 'book/part'],
+    ['.', '.'],
+  ])('writes --docs-folder %s into both target workflows', async (docsFolder, written) => {
+    const repoDir = path.join(tmpDir, 'lecture-python.myst.fr');
+    const options: SetupOptions = {
+      source: 'QuantEcon/lecture-python.myst',
+      targetLanguage: 'fr',
+      sourceLanguage: 'en',
+      docsFolder,
+      visibility: 'public',
+      dryRun: false,
+      examplesDir: EXAMPLES_DIR,
+    };
+    const origCwd = process.cwd();
+    process.chdir(tmpDir);
+    try {
+      const result = await runSetup(options, mockGhRunner(repoDir), mockGitRunner);
+      expect(result.success).toBe(true);
+      for (const workflow of ['review-translations.yml', 'rebase-translations.yml']) {
+        const content = fs.readFileSync(
+          path.join(repoDir, '.github', 'workflows', workflow),
+          'utf-8'
+        );
+        expect(content.match(/^ *docs-folder:.*$/gm)).toEqual([
+          `          docs-folder: '${written}'`,
+        ]);
       }
     } finally {
       process.chdir(origCwd);

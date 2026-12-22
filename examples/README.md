@@ -161,7 +161,9 @@ See [`rebase-translations.yml`](rebase-translations.yml) for the ready-to-use te
 Place it at `.github/workflows/rebase-translations.yml` in the target repo, and set its
 `source-repo` to the edition's source repository: rebase mode then refuses a PR whose
 metadata names another ([#495](https://github.com/QuantEcon/action-translation/issues/495)).
-Without the line, each run warns and does not check the repository.
+Without the line, each run warns and does not check the repository. Set its `docs-folder`
+to the folder the lectures are in, `'.'` for the root: rebase mode refuses a PR whose files
+are outside it.
 
 ## Glossary File
 

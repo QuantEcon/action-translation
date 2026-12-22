@@ -47,6 +47,7 @@ import {
   writeConfig,
   writeFileState,
 } from '../translate-state.js';
+import { docsFilePath, pathExists } from '../shared-flags.js';
 import {
   getFileGitMetadata,
   hasUncommittedChanges,
@@ -341,16 +342,6 @@ export function planNonMarkdownCopy(
   return plan;
 }
 
-/** Whether anything is at `p`, a dangling symlink included. */
-function pathExists(p: string): boolean {
-  try {
-    fs.lstatSync(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Copy the source docs folder's non-.md files that the edition does not have
  * (#134). A file the edition already has is never overwritten: in an
@@ -499,12 +490,9 @@ export async function translateLecture(
 ): Promise<{ tokensUsed: number; elapsedMs: number; outputChars: number; headRestored: boolean }> {
   const startTime = Date.now();
 
-  // Validate lecture path doesn't escape docs folder (path traversal protection)
-  const sourceBaseDir = path.resolve(sourceRepoPath, docsFolder);
-  const sourceFilePath = path.resolve(sourceRepoPath, docsFolder, lectureFile);
-  if (!sourceFilePath.startsWith(sourceBaseDir + path.sep) && sourceFilePath !== sourceBaseDir) {
-    throw new Error(`Invalid lecture path (path traversal detected): ${lectureFile}`);
-  }
+  // Neither path may leave its docs folder; both are checked before the model call
+  const sourceFilePath = docsFilePath(sourceRepoPath, docsFolder, lectureFile);
+  const targetFilePath = docsFilePath(targetPath, docsFolder, lectureFile);
   if (!fs.existsSync(sourceFilePath)) {
     throw new Error(`Source file not found: ${sourceFilePath}`);
   }
@@ -588,11 +576,6 @@ export async function translateLecture(
   }
 
   // Write to target folder
-  const targetBaseDir = path.resolve(targetPath, docsFolder);
-  const targetFilePath = path.resolve(targetPath, docsFolder, lectureFile);
-  if (!targetFilePath.startsWith(targetBaseDir + path.sep) && targetFilePath !== targetBaseDir) {
-    throw new Error(`Invalid target path (path traversal detected): ${lectureFile}`);
-  }
   fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
   fs.writeFileSync(targetFilePath, finalContent, 'utf-8');
   // An earlier run's refusal of this lecture no longer holds.

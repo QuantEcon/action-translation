@@ -208,17 +208,25 @@ describe('the E2E harness workflow rendering', () => {
     expect(documented).toEqual([...HARNESS_LANGUAGES].sort());
   });
 
+  /** The command in the harness that renders the rebase workflow. */
+  const rebaseSed = (): string => {
+    const render = script.slice(
+      script.indexOf('render_target_workflows() {'),
+      script.indexOf('assert_rendered_target_workflows\n')
+    );
+    return render.slice(render.indexOf('    sed', render.indexOf('review-translations.yml"')));
+  };
+
   it('gives the rendered rebase workflow a root docs-folder', () => {
-    // examples/rebase-translations.yml carries no docs-folder, so substitution
-    // no-ops and the workflow inherits action.yml's `lectures/` default — while
-    // the harness repos keep lectures at the root. Rebase would then filter on
-    // a prefix no test file has and rebase nothing while reporting success.
+    // examples/rebase-translations.yml names `lectures`, while the harness
+    // repos keep lectures at the root. Unless the harness replaces it, every
+    // PR's files are outside the docs folder and rebase refuses them all.
     const rebaseTemplate = fs.readFileSync(
       path.join(ROOT, 'examples', 'rebase-translations.yml'),
       'utf8'
     );
-    expect(rebaseTemplate).not.toMatch(/^\s*docs-folder:/m); // the premise
-    expect(script).toMatch(/docs-folder: %c\.%c/); // the insert that compensates
+    expect(rebaseTemplate).toMatch(/^\s*docs-folder: 'lectures'$/m); // the premise
+    expect(rebaseSed()).toContain(`-e "s|docs-folder: 'lectures'|docs-folder: '.'|g"`);
   });
 
   it('names the test source repository in the rendered rebase workflow (#495)', () => {
@@ -229,15 +237,8 @@ describe('the E2E harness workflow rendering', () => {
       'utf8'
     );
     expect(rebaseTemplate).toMatch(/^\s*source-repo: 'QuantEcon\/lecture-python-intro'$/m);
-    const render = script.slice(
-      script.indexOf('render_target_workflows() {'),
-      script.indexOf('assert_rendered_target_workflows\n')
-    );
-    const rebaseSed = render.slice(
-      render.indexOf('    sed', render.indexOf('review-translations.yml"'))
-    );
-    expect(rebaseSed).toContain('rebase-translations.yml');
-    expect(rebaseSed).toContain('-e "s|QuantEcon/lecture-python-intro|$OWNER/$SOURCE_REPO|g"');
+    expect(rebaseSed()).toContain('rebase-translations.yml');
+    expect(rebaseSed()).toContain('-e "s|QuantEcon/lecture-python-intro|$OWNER/$SOURCE_REPO|g"');
     // ...and the post-condition checks it for both target workflows.
     expect(script).not.toMatch(/if \[ "\$wf" = review \]; then\s+grep -q "source-repo/);
     expect(script).toContain(`grep -q "source-repo: '$OWNER/$SOURCE_REPO'" "$f"`);

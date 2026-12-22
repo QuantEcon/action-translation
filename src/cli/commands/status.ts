@@ -48,6 +48,7 @@ import {
 } from '../translate-state.js';
 import { triageForward } from '../forward-triage.js';
 import { RepoLectures, readBulkLectures } from '../lecture-discovery.js';
+import { docsFilePath } from '../shared-flags.js';
 import { DEFAULT_CLAUDE_MODEL } from '../../models.js';
 import { languageLabel } from '../../language-config.js';
 
@@ -516,7 +517,8 @@ export async function runStatus(options: StatusOptions): Promise<StatusResult> {
   let unlisted: ReadonlyMap<string, string | undefined> = new Map();
 
   if (file) {
-    // Single-file mode — skip discovery
+    // Single-file mode — skip discovery, which keeps a bulk run in the docs folders
+    for (const repo of [source, target]) docsFilePath(repo, docsFolder, file);
     allFiles = [file];
   } else {
     // Both lecture sets, paired by path, and the edition's un-listed lectures

@@ -45,6 +45,7 @@ import { BackwardReport, BackwardOptions, BulkBackwardReport, OneSidedFile } fro
 import { SCHEMA_VERSION, parseProgressCheckpoint } from '../schema.js';
 import { resolveFilePairs, applyExcludes } from './status.js';
 import { readBulkLectures } from '../lecture-discovery.js';
+import { docsFilePath } from '../shared-flags.js';
 import { readFileState, isSourceChanged } from '../translate-state.js';
 import { languageLabel } from '../../language-config.js';
 
@@ -114,8 +115,8 @@ export async function runBackwardSingleFile(
   }
 
   // Resolve file paths
-  const sourceFilePath = resolveFilePath(source, docsFolder, file);
-  const targetFilePath = resolveFilePath(target, docsFolder, file);
+  const sourceFilePath = docsFilePath(source, docsFolder, file);
+  const targetFilePath = docsFilePath(target, docsFolder, file);
 
   logger.info(`Analyzing: ${file}`);
   logger.info(`  SOURCE: ${sourceFilePath}`);
@@ -306,13 +307,6 @@ export async function runBackwardSingleFile(
 
   await writeReport(report, options, logger);
   return report;
-}
-
-/**
- * Resolve a file path within a repo's docs folder
- */
-function resolveFilePath(repoPath: string, docsFolder: string, filename: string): string {
-  return path.join(repoPath, docsFolder, filename);
 }
 
 /**

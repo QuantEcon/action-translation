@@ -87,6 +87,7 @@ There is no `target-language` input in review mode: the language is detected fro
 | Input | Default | Description |
 |-------|---------|-------------|
 | `source-repo` | *(empty)* | The edition's source repository (`owner/repo`). A sync PR whose metadata names another is not rebased: it gets a comment and fails the run (a `translate forward` PR, which rebase never rebuilds, is not checked) ([#495](https://github.com/QuantEcon/action-translation/issues/495)). Optional for now, so that no edition's workflow fails before it names one; without it each run logs a warning and does not check the repository. The template and `translate setup` set it. A value that is not `owner/repo` **fails the run** |
+| `docs-folder` | `lectures/` | The edition's documentation folder, `.` for the repository's root. A sync PR whose metadata names a file outside it is not rebased: it gets a comment and fails the run. The template and `translate setup` set it |
 | `rebase-stale-siblings` | `false` | Also refresh open translation PRs that do **not** overlap the merged PR, so their checks re-run against the new base. No re-translation and no model calls — the branch is merged forward, nothing else. |
 
 `rebase-stale-siblings` exists for **drift-recovery waves**. `translate forward --github` opens one PR per lecture, and each PR touches only that lecture and its own state file — so no two siblings ever overlap, none are conflict-rebased, and every merge leaves the rest of the wave stale. Enabling this keeps them current.
