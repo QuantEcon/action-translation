@@ -19,11 +19,23 @@ describe('Language Configuration', () => {
       const config = getLanguageConfig('zh-cn');
       expect(config.code).toBe('zh-cn');
       expect(config.name).toBe('Chinese (Simplified)');
-      expect(config.additionalRules).toHaveLength(2);
+      expect(config.additionalRules).toHaveLength(3);
       expect(config.additionalRules[0]).toContain('full-width Chinese punctuation');
-      expect(config.additionalRules[1]).toContain(
-        'space between Chinese characters and inline MyST directives'
-      );
+      // Ruled 2026-12-22 (D-2026-12-22-zh-cn-parentheses-and-role-spacing)
+      expect(config.additionalRules[1]).toContain('space on both sides of an inline MyST role');
+      expect(config.additionalRules[1]).toContain('no space next to full-width punctuation');
+      expect(config.additionalRules[1]).toContain('"请参阅 {doc}`介绍 <intro>` 中的例子"');
+      expect(config.additionalRules[2]).toContain('full-width parentheses （）');
+      expect(config.additionalRules[2]).toContain('常相对风险厌恶（CRRA）');
+      expect(config.additionalRules[2]).toContain('keep ASCII parentheses in function and model');
+      expect(config.additionalRules[2]).toContain('AR(1), f(x)');
+      expect(config.additionalRules[2]).toContain('Weil (1967)');
+    });
+
+    it('formats both rules ruled on 2026-12-22 into the zh-cn prompt text', () => {
+      const rules = formatAdditionalRules('zh-cn');
+      expect(rules).toContain('space on both sides of an inline MyST role');
+      expect(rules).toContain('full-width parentheses （）');
     });
 
     it('should handle case insensitive language codes', () => {

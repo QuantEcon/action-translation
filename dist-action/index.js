@@ -47373,9 +47373,13 @@ var LANGUAGE_CONFIGS = {
   "zh-cn": {
     code: "zh-cn",
     name: "Chinese (Simplified)",
+    // Rule 2 (both sides) and rule 3 (parentheses) ruled 2026-12-22, as insurance alongside
+    // an edition sweep; both mostly encode what the model already writes. Recorded in
+    // .qe/dev/decisions/D-2026-12-22-zh-cn-parentheses-and-role-spacing.md.
     additionalRules: [
       "Use proper full-width Chinese punctuation marks (\uFF0C\uFF1A\u3002\uFF01\uFF1F) not ASCII punctuation (,.!?) in prose text",
-      'Always insert a space between Chinese characters and inline MyST directives ({doc}, {ref}, {any}, {term}, etc.) or Markdown links ([text](url)), e.g., "\u8BF7\u53C2\u9605 {doc}`\u4ECB\u7ECD <intro>`" not "\u8BF7\u53C2\u9605{doc}`\u4ECB\u7ECD <intro>`"'
+      'Put a space on both sides of an inline MyST role ({doc}, {ref}, {cite}, {eq}, {any}, {term}, etc.) or Markdown link ([text](url)) where it meets a Chinese character, but no space next to full-width punctuation: "\u8BF7\u53C2\u9605 {doc}`\u4ECB\u7ECD <intro>` \u4E2D\u7684\u4F8B\u5B50" not "\u8BF7\u53C2\u9605{doc}`\u4ECB\u7ECD <intro>`\u4E2D\u7684\u4F8B\u5B50", and "\u89C1 {cite:t}`x`\u3002"',
+      "In prose, use full-width parentheses \uFF08\uFF09 around Chinese asides and around Latin glosses or abbreviations that follow a Chinese term (\u6B63\u5E38\u589E\u957F\uFF08normal growth\uFF09, \u5E38\u76F8\u5BF9\u98CE\u9669\u538C\u6076\uFF08CRRA\uFF09); keep ASCII parentheses in function and model notation (AR(1), f(x)), enumerators ((i)), citation years (Weil (1967)), and inside code, math and Markdown or MyST syntax"
     ]
   },
   fa: {
