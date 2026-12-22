@@ -146,7 +146,7 @@ describe('normalizeFindings', () => {
     expect(findings[0].file).toBe('lectures/cobweb.md');
   });
 
-  it('sorts worst-first so the cap can never drop the most severe finding', () => {
+  it('sorts worst-first and keeps every finding: the gate counts them, the block caps them', () => {
     const raw = [
       ...Array.from({ length: 25 }, (_, i) => ({
         severity: 'nit',
@@ -156,8 +156,10 @@ describe('normalizeFindings', () => {
       { severity: 'blocker', category: 'accuracy', description: 'meaning inverted' },
     ];
     const { findings } = normalizeFindings(raw, undefined, FILES);
-    expect(findings.length).toBe(20);
+    expect(findings.length).toBe(26);
     expect(findings[0].severity).toBe('blocker');
+    expect(sortAndCapFindings(findings)).toHaveLength(20);
+    expect(sortAndCapFindings(findings)[0].severity).toBe('blocker');
   });
 });
 
@@ -1312,10 +1314,63 @@ describe('reviewPR verdict block emission', () => {
     expect(parsed!.findings).toHaveLength(20);
     expect(parsed!.findings.some((f) => f.category === 'diff-check')).toBe(false);
     expect(parsed!.diffChecks.scopeCorrect).toBe(false);
-    // And the verdict still routes to a person, by the reason.
+    // And the verdict still routes to a person, by the reason and by the
+    // finding, which the gate counts although it is not published.
     expect(result.recommendation).toBe('editor');
     expect(result.wouldAutoMerge).toBe(false);
-    expect(result.recommendationReasons).toEqual(['model-asserted check failed: scopeCorrect']);
+    expect(result.recommendationReasons).toEqual([
+      'model-asserted check failed: scopeCorrect',
+      expect.stringMatching(/^1 minor finding\(s\) in gating categories/),
+    ]);
+  });
+
+  // The cap bounds the comment, not the gate. A gating minor that sorts after
+  // twenty other minors was cut before the rubric counted anything, so the
+  // review recorded auto-merge over an accuracy finding of its own (#257).
+  it('counts a gating finding past the twenty that are recorded', async () => {
+    const captured: { comment?: string } = {};
+    const findings = [
+      ...Array.from({ length: 20 }, (_, i) =>
+        finding({ severity: 'minor', category: 'fluency', description: `Fluency nit ${i + 1}.` })
+      ),
+      finding({ severity: 'minor', category: 'accuracy', description: 'Sign of the tax flipped.' }),
+    ];
+    const result = await runReview({ ...CLEAN_RESPONSE, findings }, 'shadow', captured);
+
+    expect(result.recommendation).toBe('editor');
+    expect(result.wouldAutoMerge).toBe(false);
+    const block = parseReviewVerdict(captured.comment!);
+    expect(block!.recommendation).toBe('editor');
+    expect(block!.recommendationReasons).toEqual([
+      expect.stringMatching(/^1 minor finding\(s\) in gating categories/),
+    ]);
+    // What is published stays bounded, and says that it is not everything.
+    expect(block!.findings).toHaveLength(20);
+    expect(captured.comment!.match(/^- \*\*\[minor/gm)).toHaveLength(20);
+    expect(captured.comment).toContain(
+      '- 1 more finding(s) are not listed here. The routing above counts them.'
+    );
+  });
+
+  it('counts every finding in the reasons and keeps the comment postable', async () => {
+    const captured: { comment?: string } = {};
+    const findings = Array.from({ length: 300 }, (_, i) =>
+      finding({ severity: 'major', category: 'accuracy', description: `${i} ${'x'.repeat(900)}` })
+    );
+    const result = await runReview({ ...CLEAN_RESPONSE, findings }, 'off', captured);
+
+    expect(result.recommendationReasons).toEqual(['300 major finding(s)']);
+    expect(parseReviewVerdict(captured.comment!)!.findings).toHaveLength(20);
+    // GitHub refuses a comment above 65,536 characters.
+    expect(captured.comment!.length).toBeLessThan(65536);
+  });
+
+  it('says nothing about unlisted findings when all of them are listed', async () => {
+    const captured: { comment?: string } = {};
+    const findings = Array.from({ length: 20 }, () => finding());
+    await runReview({ ...CLEAN_RESPONSE, findings }, 'off', captured);
+    expect(captured.comment!.match(/^- \*\*\[minor/gm)).toHaveLength(20);
+    expect(captured.comment).not.toContain('not listed here');
   });
 
   it('a deterministic diffCheck still gates as a check, naming itself', async () => {

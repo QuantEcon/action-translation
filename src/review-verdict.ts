@@ -48,7 +48,10 @@ export const DIFF_EVALUATION_UNPARSEABLE = 'diff evaluation returned no parseabl
  */
 export const MODEL_ASSERTED_CHECK_FAILED = 'model-asserted check failed';
 
-/** Findings kept in the block, worst first — bounds the comment size. */
+/**
+ * Findings published in the block and the comment, worst first — bounds the
+ * comment size. The gate never sees this cut: it counts every finding.
+ */
 const MAX_FINDINGS = 20;
 
 /** Free-text fields are truncated to this many characters. */
@@ -324,7 +327,10 @@ function severityRank(severity: FindingSeverity): number {
  * `major`/`other` finding. A payload that is not an array at all — or absent
  * entirely, with no legacy `issues` array either — sets `malformed`, which
  * the recommendation treats as gating. Findings are sorted worst-first and
- * capped at MAX_FINDINGS so the worst always survive the cap.
+ * all of them are returned: `computeRecommendation` must count every one, and
+ * only what is published is cut (`sortAndCapFindings`). Cutting here dropped a
+ * gating `minor` that sorted after twenty others, and the review recorded
+ * `auto-merge`.
  *
  * `validFiles` are the PR's reviewed markdown paths; a single-file PR forces
  * attribution (the common sync case), otherwise a claimed file must be one of
@@ -410,8 +416,7 @@ export function normalizeFindings(
   const findings = items
     .map((item) => toFinding(item, forceConservative))
     .filter((f) => f.description !== '' && f.description !== '{}')
-    .sort((a, b) => severityRank(a.severity) - severityRank(b.severity))
-    .slice(0, MAX_FINDINGS);
+    .sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
 
   // Items went in and nothing came out: every one was empty or unreadable
   // (`[{}]`, `[null]`, `['']`). Returning a trusted empty list would read as
@@ -424,11 +429,12 @@ export function normalizeFindings(
 }
 
 /**
- * Sort worst-first and cap, so the block obeys its documented invariant.
+ * Sort worst-first and cap: what the block and the comment publish.
  *
- * `normalizeFindings` already does this for the model's own findings, but the
- * reviewer then concatenates syntax and diff findings onto the end; without
- * re-applying it the assembled array is neither ordered nor bounded.
+ * For publication only. `computeRecommendation` takes the whole list, or a
+ * gating finding cut here would not gate. The reviewer concatenates syntax and
+ * diff findings onto the model's sorted ones, so the assembled array needs the
+ * sort as well as the bound.
  */
 export function sortAndCapFindings(findings: ReviewFinding[]): ReviewFinding[] {
   return [...findings]
@@ -662,6 +668,7 @@ export interface RecommendationInput {
   syntaxErrorCount: number;
   /** The reply's `syntaxErrors` was not an array, so `syntaxErrorCount` proves nothing. */
   syntaxErrorsMalformed: boolean;
+  /** Every finding, before the published list is capped: a cut one still gates. */
   findings: ReviewFinding[];
   findingsMalformed: boolean;
   /** Source content could not be fetched: the comparison was against nothing. */
@@ -677,7 +684,7 @@ export interface RecommendationInput {
    * The diff evaluation returned no parseable verdict (#284), so the
    * model-judged checks were never judged. Gates by a reason of its own: the
    * `diff-check` findings that also record it can be capped out of the
-   * findings list by twenty model findings, and the model-sourced booleans
+   * published list by twenty model findings, and the model-sourced booleans
    * are skipped above.
    */
   diffEvaluationUnparseable?: boolean;
