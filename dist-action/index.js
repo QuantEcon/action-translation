@@ -109,11 +109,11 @@ var require_command = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.issueCommand = issueCommand;
     exports2.issue = issue;
-    var os2 = __importStar(require("os"));
+    var os3 = __importStar(require("os"));
     var utils_1 = require_utils();
     function issueCommand(command, properties, message) {
       const cmd = new Command(command, properties, message);
-      process.stdout.write(cmd.toString() + os2.EOL);
+      process.stdout.write(cmd.toString() + os3.EOL);
     }
     function issue(name, message = "") {
       issueCommand(name, {}, message);
@@ -205,18 +205,18 @@ var require_file_command = __commonJS({
     exports2.issueFileCommand = issueFileCommand;
     exports2.prepareKeyValueMessage = prepareKeyValueMessage;
     var crypto3 = __importStar(require("crypto"));
-    var fs8 = __importStar(require("fs"));
-    var os2 = __importStar(require("os"));
+    var fs9 = __importStar(require("fs"));
+    var os3 = __importStar(require("os"));
     var utils_1 = require_utils();
     function issueFileCommand(command, message) {
       const filePath = process.env[`GITHUB_${command}`];
       if (!filePath) {
         throw new Error(`Unable to find environment variable for file command ${command}`);
       }
-      if (!fs8.existsSync(filePath)) {
+      if (!fs9.existsSync(filePath)) {
         throw new Error(`Missing file at path: ${filePath}`);
       }
-      fs8.appendFileSync(filePath, `${(0, utils_1.toCommandValue)(message)}${os2.EOL}`, {
+      fs9.appendFileSync(filePath, `${(0, utils_1.toCommandValue)(message)}${os3.EOL}`, {
         encoding: "utf8"
       });
     }
@@ -229,7 +229,7 @@ var require_file_command = __commonJS({
       if (convertedValue.includes(delimiter2)) {
         throw new Error(`Unexpected input: value should not contain the delimiter "${delimiter2}"`);
       }
-      return `${key}<<${delimiter2}${os2.EOL}${convertedValue}${os2.EOL}${delimiter2}`;
+      return `${key}<<${delimiter2}${os3.EOL}${convertedValue}${os3.EOL}${delimiter2}`;
     }
   }
 });
@@ -1354,14 +1354,14 @@ var require_util = __commonJS({
         }
         const port = url.port != null ? url.port : url.protocol === "https:" ? 443 : 80;
         let origin = url.origin != null ? url.origin : `${url.protocol || ""}//${url.hostname || ""}:${port}`;
-        let path9 = url.path != null ? url.path : `${url.pathname || ""}${url.search || ""}`;
+        let path10 = url.path != null ? url.path : `${url.pathname || ""}${url.search || ""}`;
         if (origin[origin.length - 1] === "/") {
           origin = origin.slice(0, origin.length - 1);
         }
-        if (path9 && path9[0] !== "/") {
-          path9 = `/${path9}`;
+        if (path10 && path10[0] !== "/") {
+          path10 = `/${path10}`;
         }
-        return new URL(`${origin}${path9}`);
+        return new URL(`${origin}${path10}`);
       }
       if (!isHttpOrHttpsPrefixed(url.origin || url.protocol)) {
         throw new InvalidArgumentError("Invalid URL protocol: the URL must start with `http:` or `https:`.");
@@ -1812,39 +1812,39 @@ var require_diagnostics = __commonJS({
       });
       diagnosticsChannel.channel("undici:client:sendHeaders").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin }
+          request: { method, path: path10, origin }
         } = evt;
-        debuglog("sending request to %s %s/%s", method, origin, path9);
+        debuglog("sending request to %s %s/%s", method, origin, path10);
       });
       diagnosticsChannel.channel("undici:request:headers").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin },
+          request: { method, path: path10, origin },
           response: { statusCode }
         } = evt;
         debuglog(
           "received response to %s %s/%s - HTTP %d",
           method,
           origin,
-          path9,
+          path10,
           statusCode
         );
       });
       diagnosticsChannel.channel("undici:request:trailers").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin }
+          request: { method, path: path10, origin }
         } = evt;
-        debuglog("trailers received from %s %s/%s", method, origin, path9);
+        debuglog("trailers received from %s %s/%s", method, origin, path10);
       });
       diagnosticsChannel.channel("undici:request:error").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin },
+          request: { method, path: path10, origin },
           error: error4
         } = evt;
         debuglog(
           "request to %s %s/%s errored - %s",
           method,
           origin,
-          path9,
+          path10,
           error4.message
         );
       });
@@ -1893,9 +1893,9 @@ var require_diagnostics = __commonJS({
         });
         diagnosticsChannel.channel("undici:client:sendHeaders").subscribe((evt) => {
           const {
-            request: { method, path: path9, origin }
+            request: { method, path: path10, origin }
           } = evt;
-          debuglog("sending request to %s %s/%s", method, origin, path9);
+          debuglog("sending request to %s %s/%s", method, origin, path10);
         });
       }
       diagnosticsChannel.channel("undici:websocket:open").subscribe((evt) => {
@@ -1958,7 +1958,7 @@ var require_request = __commonJS({
     var kHandler = /* @__PURE__ */ Symbol("handler");
     var Request = class {
       constructor(origin, {
-        path: path9,
+        path: path10,
         method,
         body,
         headers,
@@ -1973,11 +1973,11 @@ var require_request = __commonJS({
         expectContinue,
         servername
       }, handler2) {
-        if (typeof path9 !== "string") {
+        if (typeof path10 !== "string") {
           throw new InvalidArgumentError("path must be a string");
-        } else if (path9[0] !== "/" && !(path9.startsWith("http://") || path9.startsWith("https://")) && method !== "CONNECT") {
+        } else if (path10[0] !== "/" && !(path10.startsWith("http://") || path10.startsWith("https://")) && method !== "CONNECT") {
           throw new InvalidArgumentError("path must be an absolute URL or start with a slash");
-        } else if (invalidPathRegex.test(path9)) {
+        } else if (invalidPathRegex.test(path10)) {
           throw new InvalidArgumentError("invalid request path");
         }
         if (typeof method !== "string") {
@@ -2043,7 +2043,7 @@ var require_request = __commonJS({
         this.completed = false;
         this.aborted = false;
         this.upgrade = upgrade || null;
-        this.path = query ? buildURL(path9, query) : path9;
+        this.path = query ? buildURL(path10, query) : path10;
         this.origin = origin;
         this.idempotent = idempotent == null ? method === "HEAD" || method === "GET" : idempotent;
         this.blocking = blocking == null ? false : blocking;
@@ -6736,7 +6736,7 @@ var require_client_h1 = __commonJS({
       return method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && method !== "TRACE" && method !== "CONNECT";
     }
     function writeH1(client, request2) {
-      const { method, path: path9, host, upgrade, blocking, reset } = request2;
+      const { method, path: path10, host, upgrade, blocking, reset } = request2;
       let { body, headers, contentLength } = request2;
       const expectsPayload = method === "PUT" || method === "POST" || method === "PATCH" || method === "QUERY" || method === "PROPFIND" || method === "PROPPATCH";
       if (util2.isFormDataLike(body)) {
@@ -6817,7 +6817,7 @@ var require_client_h1 = __commonJS({
       if (blocking) {
         socket[kBlocking] = true;
       }
-      let header = `${method} ${path9} HTTP/1.1\r
+      let header = `${method} ${path10} HTTP/1.1\r
 `;
       if (typeof host === "string") {
         header += `host: ${host}\r
@@ -7346,7 +7346,7 @@ var require_client_h2 = __commonJS({
     }
     function writeH2(client, request2) {
       const session = client[kHTTP2Session];
-      const { method, path: path9, host, upgrade, expectContinue, signal, headers: reqHeaders } = request2;
+      const { method, path: path10, host, upgrade, expectContinue, signal, headers: reqHeaders } = request2;
       let { body } = request2;
       if (upgrade) {
         util2.errorRequest(client, request2, new Error("Upgrade not supported for H2"));
@@ -7443,7 +7443,7 @@ var require_client_h2 = __commonJS({
         });
         return true;
       }
-      headers[HTTP2_HEADER_PATH] = path9;
+      headers[HTTP2_HEADER_PATH] = path10;
       headers[HTTP2_HEADER_SCHEME] = "https";
       const expectsPayload = method === "PUT" || method === "POST" || method === "PATCH";
       if (body && typeof body.read === "function") {
@@ -7796,9 +7796,9 @@ var require_redirect_handler = __commonJS({
           return this.handler.onHeaders(statusCode, headers, resume, statusText);
         }
         const { origin, pathname, search } = util2.parseURL(new URL(this.location, this.opts.origin && new URL(this.opts.path, this.opts.origin)));
-        const path9 = search ? `${pathname}${search}` : pathname;
+        const path10 = search ? `${pathname}${search}` : pathname;
         this.opts.headers = cleanRequestHeaders(this.opts.headers, statusCode === 303, this.opts.origin !== origin);
-        this.opts.path = path9;
+        this.opts.path = path10;
         this.opts.origin = origin;
         this.opts.maxRedirections = 0;
         this.opts.query = null;
@@ -9037,10 +9037,10 @@ var require_proxy_agent = __commonJS({
         };
         const {
           origin,
-          path: path9 = "/",
+          path: path10 = "/",
           headers = {}
         } = opts;
-        opts.path = origin + path9;
+        opts.path = origin + path10;
         if (!("host" in headers) && !("Host" in headers)) {
           const { host } = new URL2(origin);
           headers.host = host;
@@ -11012,20 +11012,20 @@ var require_mock_utils = __commonJS({
       }
       return true;
     }
-    function safeUrl(path9) {
-      if (typeof path9 !== "string") {
-        return path9;
+    function safeUrl(path10) {
+      if (typeof path10 !== "string") {
+        return path10;
       }
-      const pathSegments = path9.split("?");
+      const pathSegments = path10.split("?");
       if (pathSegments.length !== 2) {
-        return path9;
+        return path10;
       }
       const qp = new URLSearchParams(pathSegments.pop());
       qp.sort();
       return [...pathSegments, qp.toString()].join("?");
     }
-    function matchKey(mockDispatch2, { path: path9, method, body, headers }) {
-      const pathMatch = matchValue(mockDispatch2.path, path9);
+    function matchKey(mockDispatch2, { path: path10, method, body, headers }) {
+      const pathMatch = matchValue(mockDispatch2.path, path10);
       const methodMatch = matchValue(mockDispatch2.method, method);
       const bodyMatch = typeof mockDispatch2.body !== "undefined" ? matchValue(mockDispatch2.body, body) : true;
       const headersMatch = matchHeaders(mockDispatch2, headers);
@@ -11047,7 +11047,7 @@ var require_mock_utils = __commonJS({
     function getMockDispatch(mockDispatches, key) {
       const basePath = key.query ? buildURL(key.path, key.query) : key.path;
       const resolvedPath = typeof basePath === "string" ? safeUrl(basePath) : basePath;
-      let matchedMockDispatches = mockDispatches.filter(({ consumed }) => !consumed).filter(({ path: path9 }) => matchValue(safeUrl(path9), resolvedPath));
+      let matchedMockDispatches = mockDispatches.filter(({ consumed }) => !consumed).filter(({ path: path10 }) => matchValue(safeUrl(path10), resolvedPath));
       if (matchedMockDispatches.length === 0) {
         throw new MockNotMatchedError(`Mock dispatch not matched for path '${resolvedPath}'`);
       }
@@ -11085,9 +11085,9 @@ var require_mock_utils = __commonJS({
       }
     }
     function buildKey(opts) {
-      const { path: path9, method, body, headers, query } = opts;
+      const { path: path10, method, body, headers, query } = opts;
       return {
-        path: path9,
+        path: path10,
         method,
         body,
         headers,
@@ -11550,10 +11550,10 @@ var require_pending_interceptors_formatter = __commonJS({
       }
       format(pendingInterceptors) {
         const withPrettyHeaders = pendingInterceptors.map(
-          ({ method, path: path9, data: { statusCode }, persist, times, timesInvoked, origin }) => ({
+          ({ method, path: path10, data: { statusCode }, persist, times, timesInvoked, origin }) => ({
             Method: method,
             Origin: origin,
-            Path: path9,
+            Path: path10,
             "Status code": statusCode,
             Persistent: persist ? PERSISTENT : NOT_PERSISTENT,
             Invocations: timesInvoked,
@@ -16432,9 +16432,9 @@ var require_util6 = __commonJS({
         }
       }
     }
-    function validateCookiePath(path9) {
-      for (let i = 0; i < path9.length; ++i) {
-        const code = path9.charCodeAt(i);
+    function validateCookiePath(path10) {
+      for (let i = 0; i < path10.length; ++i) {
+        const code = path10.charCodeAt(i);
         if (code < 32 || // exclude CTLs (0-31)
         code > 126 || // exclude DEL and non-ascii
         code === 59) {
@@ -19354,11 +19354,11 @@ var require_undici = __commonJS({
           if (typeof opts.path !== "string") {
             throw new InvalidArgumentError("invalid opts.path");
           }
-          let path9 = opts.path;
+          let path10 = opts.path;
           if (!opts.path.startsWith("/")) {
-            path9 = `/${path9}`;
+            path10 = `/${path10}`;
           }
-          url = new URL(util2.parseOrigin(url).origin + path9);
+          url = new URL(util2.parseOrigin(url).origin + path10);
         } else {
           if (!opts) {
             opts = typeof url === "object" ? url : {};
@@ -20661,7 +20661,7 @@ var require_path_utils = __commonJS({
     exports2.toPosixPath = toPosixPath;
     exports2.toWin32Path = toWin32Path;
     exports2.toPlatformPath = toPlatformPath;
-    var path9 = __importStar(require("path"));
+    var path10 = __importStar(require("path"));
     function toPosixPath(pth) {
       return pth.replace(/[\\]/g, "/");
     }
@@ -20669,7 +20669,7 @@ var require_path_utils = __commonJS({
       return pth.replace(/[/]/g, "\\");
     }
     function toPlatformPath(pth) {
-      return pth.replace(/[/\\]/g, path9.sep);
+      return pth.replace(/[/\\]/g, path10.sep);
     }
   }
 });
@@ -20751,13 +20751,13 @@ var require_io_util = __commonJS({
     exports2.isRooted = isRooted;
     exports2.tryGetExecutablePath = tryGetExecutablePath;
     exports2.getCmdPath = getCmdPath;
-    var fs8 = __importStar(require("fs"));
-    var path9 = __importStar(require("path"));
-    _a2 = fs8.promises, exports2.chmod = _a2.chmod, exports2.copyFile = _a2.copyFile, exports2.lstat = _a2.lstat, exports2.mkdir = _a2.mkdir, exports2.open = _a2.open, exports2.readdir = _a2.readdir, exports2.rename = _a2.rename, exports2.rm = _a2.rm, exports2.rmdir = _a2.rmdir, exports2.stat = _a2.stat, exports2.symlink = _a2.symlink, exports2.unlink = _a2.unlink;
+    var fs9 = __importStar(require("fs"));
+    var path10 = __importStar(require("path"));
+    _a2 = fs9.promises, exports2.chmod = _a2.chmod, exports2.copyFile = _a2.copyFile, exports2.lstat = _a2.lstat, exports2.mkdir = _a2.mkdir, exports2.open = _a2.open, exports2.readdir = _a2.readdir, exports2.rename = _a2.rename, exports2.rm = _a2.rm, exports2.rmdir = _a2.rmdir, exports2.stat = _a2.stat, exports2.symlink = _a2.symlink, exports2.unlink = _a2.unlink;
     exports2.IS_WINDOWS = process.platform === "win32";
     function readlink(fsPath) {
       return __awaiter(this, void 0, void 0, function* () {
-        const result = yield fs8.promises.readlink(fsPath);
+        const result = yield fs9.promises.readlink(fsPath);
         if (exports2.IS_WINDOWS && !result.endsWith("\\")) {
           return `${result}\\`;
         }
@@ -20765,7 +20765,7 @@ var require_io_util = __commonJS({
       });
     }
     exports2.UV_FS_O_EXLOCK = 268435456;
-    exports2.READONLY = fs8.constants.O_RDONLY;
+    exports2.READONLY = fs9.constants.O_RDONLY;
     function exists(fsPath) {
       return __awaiter(this, void 0, void 0, function* () {
         try {
@@ -20807,7 +20807,7 @@ var require_io_util = __commonJS({
         }
         if (stats && stats.isFile()) {
           if (exports2.IS_WINDOWS) {
-            const upperExt = path9.extname(filePath).toUpperCase();
+            const upperExt = path10.extname(filePath).toUpperCase();
             if (extensions.some((validExt) => validExt.toUpperCase() === upperExt)) {
               return filePath;
             }
@@ -20831,11 +20831,11 @@ var require_io_util = __commonJS({
           if (stats && stats.isFile()) {
             if (exports2.IS_WINDOWS) {
               try {
-                const directory = path9.dirname(filePath);
-                const upperName = path9.basename(filePath).toUpperCase();
+                const directory = path10.dirname(filePath);
+                const upperName = path10.basename(filePath).toUpperCase();
                 for (const actualName of yield (0, exports2.readdir)(directory)) {
                   if (upperName === actualName.toUpperCase()) {
-                    filePath = path9.join(directory, actualName);
+                    filePath = path10.join(directory, actualName);
                     break;
                   }
                 }
@@ -20947,7 +20947,7 @@ var require_io = __commonJS({
     exports2.which = which;
     exports2.findInPath = findInPath;
     var assert_1 = require("assert");
-    var path9 = __importStar(require("path"));
+    var path10 = __importStar(require("path"));
     var ioUtil = __importStar(require_io_util());
     function cp2(source_1, dest_1) {
       return __awaiter(this, arguments, void 0, function* (source, dest, options = {}) {
@@ -20956,7 +20956,7 @@ var require_io = __commonJS({
         if (destStat && destStat.isFile() && !force) {
           return;
         }
-        const newDest = destStat && destStat.isDirectory() && copySourceDirectory ? path9.join(dest, path9.basename(source)) : dest;
+        const newDest = destStat && destStat.isDirectory() && copySourceDirectory ? path10.join(dest, path10.basename(source)) : dest;
         if (!(yield ioUtil.exists(source))) {
           throw new Error(`no such file or directory: ${source}`);
         }
@@ -20968,7 +20968,7 @@ var require_io = __commonJS({
             yield cpDirRecursive(source, newDest, 0, force);
           }
         } else {
-          if (path9.relative(source, newDest) === "") {
+          if (path10.relative(source, newDest) === "") {
             throw new Error(`'${newDest}' and '${source}' are the same file`);
           }
           yield copyFile(source, newDest, force);
@@ -20980,7 +20980,7 @@ var require_io = __commonJS({
         if (yield ioUtil.exists(dest)) {
           let destExists = true;
           if (yield ioUtil.isDirectory(dest)) {
-            dest = path9.join(dest, path9.basename(source));
+            dest = path10.join(dest, path10.basename(source));
             destExists = yield ioUtil.exists(dest);
           }
           if (destExists) {
@@ -20991,7 +20991,7 @@ var require_io = __commonJS({
             }
           }
         }
-        yield mkdirP(path9.dirname(dest));
+        yield mkdirP(path10.dirname(dest));
         yield ioUtil.rename(source, dest);
       });
     }
@@ -21050,7 +21050,7 @@ var require_io = __commonJS({
         }
         const extensions = [];
         if (ioUtil.IS_WINDOWS && process.env["PATHEXT"]) {
-          for (const extension of process.env["PATHEXT"].split(path9.delimiter)) {
+          for (const extension of process.env["PATHEXT"].split(path10.delimiter)) {
             if (extension) {
               extensions.push(extension);
             }
@@ -21063,12 +21063,12 @@ var require_io = __commonJS({
           }
           return [];
         }
-        if (tool.includes(path9.sep)) {
+        if (tool.includes(path10.sep)) {
           return [];
         }
         const directories = [];
         if (process.env.PATH) {
-          for (const p of process.env.PATH.split(path9.delimiter)) {
+          for (const p of process.env.PATH.split(path10.delimiter)) {
             if (p) {
               directories.push(p);
             }
@@ -21076,7 +21076,7 @@ var require_io = __commonJS({
         }
         const matches = [];
         for (const directory of directories) {
-          const filePath = yield ioUtil.tryGetExecutablePath(path9.join(directory, tool), extensions);
+          const filePath = yield ioUtil.tryGetExecutablePath(path10.join(directory, tool), extensions);
           if (filePath) {
             matches.push(filePath);
           }
@@ -21203,10 +21203,10 @@ var require_toolrunner = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.ToolRunner = void 0;
     exports2.argStringToArray = argStringToArray;
-    var os2 = __importStar(require("os"));
+    var os3 = __importStar(require("os"));
     var events = __importStar(require("events"));
     var child = __importStar(require("child_process"));
-    var path9 = __importStar(require("path"));
+    var path10 = __importStar(require("path"));
     var io = __importStar(require_io());
     var ioUtil = __importStar(require_io_util());
     var timers_1 = require("timers");
@@ -21258,12 +21258,12 @@ var require_toolrunner = __commonJS({
       _processLineBuffer(data, strBuffer, onLine) {
         try {
           let s = strBuffer + data.toString();
-          let n = s.indexOf(os2.EOL);
+          let n = s.indexOf(os3.EOL);
           while (n > -1) {
             const line = s.substring(0, n);
             onLine(line);
-            s = s.substring(n + os2.EOL.length);
-            n = s.indexOf(os2.EOL);
+            s = s.substring(n + os3.EOL.length);
+            n = s.indexOf(os3.EOL);
           }
           return s;
         } catch (err) {
@@ -21421,7 +21421,7 @@ var require_toolrunner = __commonJS({
       exec() {
         return __awaiter(this, void 0, void 0, function* () {
           if (!ioUtil.isRooted(this.toolPath) && (this.toolPath.includes("/") || IS_WINDOWS && this.toolPath.includes("\\"))) {
-            this.toolPath = path9.resolve(process.cwd(), this.options.cwd || process.cwd(), this.toolPath);
+            this.toolPath = path10.resolve(process.cwd(), this.options.cwd || process.cwd(), this.toolPath);
           }
           this.toolPath = yield io.which(this.toolPath, true);
           return new Promise((resolve4, reject) => __awaiter(this, void 0, void 0, function* () {
@@ -21432,7 +21432,7 @@ var require_toolrunner = __commonJS({
             }
             const optionsNonNull = this._cloneExecOptions(this.options);
             if (!optionsNonNull.silent && optionsNonNull.outStream) {
-              optionsNonNull.outStream.write(this._getCommandString(optionsNonNull) + os2.EOL);
+              optionsNonNull.outStream.write(this._getCommandString(optionsNonNull) + os3.EOL);
             }
             const state = new ExecState(optionsNonNull, this.toolPath);
             state.on("debug", (message) => {
@@ -21973,8 +21973,8 @@ var require_core = __commonJS({
     var command_1 = require_command();
     var file_command_1 = require_file_command();
     var utils_1 = require_utils();
-    var os2 = __importStar(require("os"));
-    var path9 = __importStar(require("path"));
+    var os3 = __importStar(require("os"));
+    var path10 = __importStar(require("path"));
     var oidc_utils_1 = require_oidc_utils();
     var ExitCode;
     (function(ExitCode2) {
@@ -22000,7 +22000,7 @@ var require_core = __commonJS({
       } else {
         (0, command_1.issueCommand)("add-path", {}, inputPath);
       }
-      process.env["PATH"] = `${inputPath}${path9.delimiter}${process.env["PATH"]}`;
+      process.env["PATH"] = `${inputPath}${path10.delimiter}${process.env["PATH"]}`;
     }
     function getInput2(name, options) {
       const val = process.env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`] || "";
@@ -22035,7 +22035,7 @@ Support boolean input list: \`true | True | TRUE | false | False | FALSE\``);
       if (filePath) {
         return (0, file_command_1.issueFileCommand)("OUTPUT", (0, file_command_1.prepareKeyValueMessage)(name, value));
       }
-      process.stdout.write(os2.EOL);
+      process.stdout.write(os3.EOL);
       (0, command_1.issueCommand)("set-output", { name }, (0, utils_1.toCommandValue)(value));
     }
     function setCommandEcho(enabled) {
@@ -22061,7 +22061,7 @@ Support boolean input list: \`true | True | TRUE | false | False | FALSE\``);
       (0, command_1.issueCommand)("notice", (0, utils_1.toCommandProperties)(properties), message instanceof Error ? message.toString() : message);
     }
     function info9(message) {
-      process.stdout.write(message + os2.EOL);
+      process.stdout.write(message + os3.EOL);
     }
     function startGroup(name) {
       (0, command_1.issue)("group", name);
@@ -22137,8 +22137,8 @@ var require_context = __commonJS({
           if ((0, fs_1.existsSync)(process.env.GITHUB_EVENT_PATH)) {
             this.payload = JSON.parse((0, fs_1.readFileSync)(process.env.GITHUB_EVENT_PATH, { encoding: "utf8" }));
           } else {
-            const path9 = process.env.GITHUB_EVENT_PATH;
-            process.stdout.write(`GITHUB_EVENT_PATH ${path9} does not exist${os_1.EOL}`);
+            const path10 = process.env.GITHUB_EVENT_PATH;
+            process.stdout.write(`GITHUB_EVENT_PATH ${path10} does not exist${os_1.EOL}`);
           }
         }
         this.eventName = process.env.GITHUB_EVENT_NAME;
@@ -27742,15 +27742,15 @@ function redactSensitive(body) {
   }
   return null;
 }
-async function checkCredentialsFileSafety(path9, onWarn = (m) => console.warn(`anthropic-sdk: ${m}`)) {
+async function checkCredentialsFileSafety(path10, onWarn = (m) => console.warn(`anthropic-sdk: ${m}`)) {
   if (typeof process === "undefined" || process.platform === "win32")
     return;
-  const { fs: fs8 } = await Promise.resolve().then(() => (init_node(), node_exports));
-  let resolved = path9;
+  const { fs: fs9 } = await Promise.resolve().then(() => (init_node(), node_exports));
+  let resolved = path10;
   let st;
   try {
-    resolved = await fs8.promises.realpath(path9);
-    st = await fs8.promises.stat(resolved);
+    resolved = await fs9.promises.realpath(path10);
+    st = await fs9.promises.stat(resolved);
   } catch {
     return;
   }
@@ -27766,26 +27766,26 @@ async function checkCredentialsFileSafety(path9, onWarn = (m) => console.warn(`a
   }
 }
 async function writeCredentialsFileAtomic(targetPath, data) {
-  const { fs: fs8, path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-  const dir = path9.dirname(targetPath);
-  await fs8.promises.mkdir(dir, { recursive: true, mode: 448 });
+  const { fs: fs9, path: path10 } = await Promise.resolve().then(() => (init_node(), node_exports));
+  const dir = path10.dirname(targetPath);
+  await fs9.promises.mkdir(dir, { recursive: true, mode: 448 });
   const tmpPath = `${targetPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
-    const fh = await fs8.promises.open(tmpPath, "w", 384);
+    const fh = await fs9.promises.open(tmpPath, "w", 384);
     try {
       await fh.writeFile(JSON.stringify(data, null, 2));
       await fh.sync();
     } finally {
       await fh.close();
     }
-    await fs8.promises.rename(tmpPath, targetPath);
+    await fs9.promises.rename(tmpPath, targetPath);
   } catch (err) {
-    await fs8.promises.unlink(tmpPath).catch(() => {
+    await fs9.promises.unlink(tmpPath).catch(() => {
     });
     throw err;
   }
   try {
-    const dirFh = await fs8.promises.open(dir, "r");
+    const dirFh = await fs9.promises.open(dir, "r");
     try {
       await dirFh.sync();
     } finally {
@@ -28187,11 +28187,11 @@ var init_credentials = __esm({
         return null;
       }
       validateProfileName(profileName);
-      const { fs: fs8, path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      const configPath = path9.join(rootConfigPath, "configs", `${profileName}.json`);
+      const { fs: fs9, path: path10 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      const configPath = path10.join(rootConfigPath, "configs", `${profileName}.json`);
       let configRaw;
       try {
-        configRaw = await fs8.promises.readFile(configPath, "utf-8");
+        configRaw = await fs9.promises.readFile(configPath, "utf-8");
       } catch (err) {
         if (err?.code !== "ENOENT") {
           throw new Error(`failed to read config file ${configPath}: ${err}`);
@@ -28272,37 +28272,37 @@ var init_credentials = __esm({
         return null;
       }
       validateProfileName(profileName);
-      const { path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      return path9.join(rootConfigPath, "credentials", `${profileName}.json`);
+      const { path: path10 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      return path10.join(rootConfigPath, "credentials", `${profileName}.json`);
     };
     getRootConfigPath = async () => {
       if (!supportsLocalConfigFiles()) {
         return null;
       }
-      const { path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      const { path: path10 } = await Promise.resolve().then(() => (init_node(), node_exports));
       const configDir = readEnv("ANTHROPIC_CONFIG_DIR");
       if (configDir) {
         return configDir;
       }
-      const os2 = getPlatformHeaders()["X-Stainless-OS"];
-      if (os2 === "Windows") {
+      const os3 = getPlatformHeaders()["X-Stainless-OS"];
+      if (os3 === "Windows") {
         const appData = readEnv("APPDATA");
         if (appData) {
-          return path9.join(appData, "Anthropic");
+          return path10.join(appData, "Anthropic");
         }
         const userProfile = readEnv("USERPROFILE");
         if (userProfile) {
-          return path9.join(userProfile, "AppData", "Roaming", "Anthropic");
+          return path10.join(userProfile, "AppData", "Roaming", "Anthropic");
         }
         return null;
       }
       const xdgConfigHome = readEnv("XDG_CONFIG_HOME");
       if (xdgConfigHome) {
-        return path9.join(xdgConfigHome, "anthropic");
+        return path10.join(xdgConfigHome, "anthropic");
       }
       const home = readEnv("HOME");
       if (home) {
-        return path9.join(home, ".config", "anthropic");
+        return path10.join(home, ".config", "anthropic");
       }
       return null;
     };
@@ -28319,10 +28319,10 @@ var init_credentials = __esm({
       if (profileName) {
         return profileName;
       }
-      const { fs: fs8, path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      const filePath = path9.join(rootConfigPath, "active_config");
+      const { fs: fs9, path: path10 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      const filePath = path10.join(rootConfigPath, "active_config");
       try {
-        return (await fs8.promises.readFile(filePath, "utf-8")).trim() || "default";
+        return (await fs9.promises.readFile(filePath, "utf-8")).trim() || "default";
       } catch (err) {
         if (err?.code !== "ENOENT") {
           throw new Error(`failed to read ${filePath}: ${err}`);
@@ -28334,21 +28334,21 @@ var init_credentials = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/lib/credentials/identity-token.mjs
-function identityTokenFromFile(path9) {
-  if (!path9) {
+function identityTokenFromFile(path10) {
+  if (!path10) {
     throw new AnthropicError("Identity token file path is empty");
   }
   return async () => {
-    const { fs: fs8 } = await Promise.resolve().then(() => (init_node(), node_exports));
+    const { fs: fs9 } = await Promise.resolve().then(() => (init_node(), node_exports));
     let content;
     try {
-      content = await fs8.promises.readFile(path9, "utf-8");
+      content = await fs9.promises.readFile(path10, "utf-8");
     } catch (err) {
-      throw new AnthropicError(`Failed to read identity token file at ${path9}: ${err}`);
+      throw new AnthropicError(`Failed to read identity token file at ${path10}: ${err}`);
     }
     const token = content.trim();
     if (!token) {
-      throw new AnthropicError(`Identity token file at ${path9} is empty`);
+      throw new AnthropicError(`Identity token file at ${path10} is empty`);
     }
     return token;
   };
@@ -28433,11 +28433,11 @@ var init_oidc_federation = __esm({
 // node_modules/@anthropic-ai/sdk/lib/credentials/user-oauth.mjs
 function userOAuthProvider(config) {
   return async (opts) => {
-    const { fs: fs8 } = await Promise.resolve().then(() => (init_node(), node_exports));
+    const { fs: fs9 } = await Promise.resolve().then(() => (init_node(), node_exports));
     await checkCredentialsFileSafety(config.credentialsPath, config.onSafetyWarning);
     let raw;
     try {
-      raw = await fs8.promises.readFile(config.credentialsPath, "utf-8");
+      raw = await fs9.promises.readFile(config.credentialsPath, "utf-8");
     } catch (err) {
       throw new WorkloadIdentityError(`Credentials file not found at ${config.credentialsPath}: ${err}`);
     }
@@ -28609,11 +28609,11 @@ function resolveIdentityTokenProvider(auth2) {
 }
 function cachedExchangeProvider(exchange, credentialsPath, onCacheWriteError, onSafetyWarning) {
   return async (opts) => {
-    const { fs: fs8 } = await Promise.resolve().then(() => (init_node(), node_exports));
+    const { fs: fs9 } = await Promise.resolve().then(() => (init_node(), node_exports));
     await checkCredentialsFileSafety(credentialsPath, onSafetyWarning);
     let existing;
     try {
-      const raw = await fs8.promises.readFile(credentialsPath, "utf-8");
+      const raw = await fs9.promises.readFile(credentialsPath, "utf-8");
       existing = JSON.parse(raw);
       const token = existing?.["access_token"];
       if (token && !opts?.forceRefresh) {
@@ -29675,12 +29675,12 @@ var init_path = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/path.mjs"() {
     init_error();
     EMPTY = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.create(null));
-    createPathTagFunction = (pathEncoder = encodeURIPath) => function path9(statics, ...params) {
+    createPathTagFunction = (pathEncoder = encodeURIPath) => function path10(statics, ...params) {
       if (statics.length === 1)
         return statics[0];
       let postPath = false;
       const invalidSegments = [];
-      const path10 = statics.reduce((previousValue, currentValue, index) => {
+      const path11 = statics.reduce((previousValue, currentValue, index) => {
         if (/[?#]/.test(currentValue)) {
           postPath = true;
         }
@@ -29697,7 +29697,7 @@ var init_path = __esm({
         }
         return previousValue + currentValue + (index === params.length ? "" : encoded);
       }, "");
-      const pathOnly = path10.split(/[?#]/, 1)[0];
+      const pathOnly = path11.split(/[?#]/, 1)[0];
       const invalidSegmentPattern = /(?<=^|\/)(?:\.|%2e){1,2}(?=\/|$)/gi;
       let match;
       while ((match = invalidSegmentPattern.exec(pathOnly)) !== null) {
@@ -29718,10 +29718,10 @@ var init_path = __esm({
         }, "");
         throw new AnthropicError(`Path parameters result in path with invalid segments:
 ${invalidSegments.map((e) => e.error).join("\n")}
-${path10}
+${path11}
 ${underline}`);
       }
-      return path10;
+      return path11;
     };
     path2 = /* @__PURE__ */ createPathTagFunction(encodeURIPath);
   }
@@ -33851,10 +33851,10 @@ ${store.memoryStoreId}`);
       async function _SessionMemoryStores_pullAll2(store, pulls) {
         if (pulls.length === 0)
           return;
-        const pullOne = async (rel, listed) => {
+        const pullOne = async (rel, listed2) => {
           let item;
           try {
-            item = await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.retrieve(listed.id, {
+            item = await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.retrieve(listed2.id, {
               memory_store_id: store.memoryStoreId,
               view: "full"
             });
@@ -33874,8 +33874,8 @@ ${store.memoryStoreId}`);
         };
         const queue = pulls[Symbol.iterator]();
         const worker = async () => {
-          for (const [rel, listed] of queue)
-            await pullOne(rel, listed);
+          for (const [rel, listed2] of queue)
+            await pullOne(rel, listed2);
         };
         await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, pulls.length) }, worker));
       }, _SessionMemoryStores_uploadAll = /**
@@ -46875,9 +46875,9 @@ var init_client = __esm({
         makeStatusError(status, error4, message, headers) {
           return APIError.generate(status, error4, message, headers);
         }
-        buildURL(path9, query, defaultBaseURL) {
+        buildURL(path10, query, defaultBaseURL) {
           const baseURL = !__classPrivateFieldGet(this, _BaseAnthropic_instances, "m", _BaseAnthropic_baseURLOverridden).call(this) && defaultBaseURL || this.baseURL;
-          const url = isAbsoluteURL(path9) ? new URL(path9) : new URL(baseURL + (baseURL.endsWith("/") && path9.startsWith("/") ? path9.slice(1) : path9));
+          const url = isAbsoluteURL(path10) ? new URL(path10) : new URL(baseURL + (baseURL.endsWith("/") && path10.startsWith("/") ? path10.slice(1) : path10));
           const defaultQuery = this.defaultQuery();
           const pathQuery = Object.fromEntries(url.searchParams);
           if (!isEmptyObj(defaultQuery) || !isEmptyObj(pathQuery)) {
@@ -46949,24 +46949,24 @@ var init_client = __esm({
         backendMiddleware() {
           return [];
         }
-        get(path9, opts) {
-          return this.methodRequest("get", path9, opts);
+        get(path10, opts) {
+          return this.methodRequest("get", path10, opts);
         }
-        post(path9, opts) {
-          return this.methodRequest("post", path9, opts);
+        post(path10, opts) {
+          return this.methodRequest("post", path10, opts);
         }
-        patch(path9, opts) {
-          return this.methodRequest("patch", path9, opts);
+        patch(path10, opts) {
+          return this.methodRequest("patch", path10, opts);
         }
-        put(path9, opts) {
-          return this.methodRequest("put", path9, opts);
+        put(path10, opts) {
+          return this.methodRequest("put", path10, opts);
         }
-        delete(path9, opts) {
-          return this.methodRequest("delete", path9, opts);
+        delete(path10, opts) {
+          return this.methodRequest("delete", path10, opts);
         }
-        methodRequest(method, path9, opts) {
+        methodRequest(method, path10, opts) {
           return this.request(Promise.resolve(opts).then((opts2) => {
-            return { method, path: path9, ...opts2 };
+            return { method, path: path10, ...opts2 };
           }));
         }
         request(options, remainingRetries = null) {
@@ -47087,8 +47087,8 @@ var init_client = __esm({
           armAbandonmentBackstop(response.body ?? response, controller);
           return { response, options, controller, requestLogID, retryOfRequestLogID, startTime };
         }
-        getAPIList(path9, Page2, opts) {
-          return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path9, ...opts2 })) : { method: "get", path: path9, ...opts });
+        getAPIList(path10, Page2, opts) {
+          return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path10, ...opts2 })) : { method: "get", path: path10, ...opts });
         }
         requestAPIList(Page2, options) {
           const request2 = this.makeRequest(options, null, void 0);
@@ -47206,14 +47206,14 @@ var init_client = __esm({
         }
         async buildRequest(inputOptions, { retryCount = 0 } = {}) {
           const options = { ...inputOptions };
-          const { method, path: path9, query, defaultBaseURL } = options;
+          const { method, path: path10, query, defaultBaseURL } = options;
           if (this._authState.resolution) {
             await this._authState.resolution;
           }
           if (!this._baseURLIsExplicit && this._authState.baseURL && this.baseURL !== this._authState.baseURL) {
             this.baseURL = this._authState.baseURL;
           }
-          const url = this.buildURL(path9, query, defaultBaseURL);
+          const url = this.buildURL(path10, query, defaultBaseURL);
           if ("timeout" in options)
             validatePositiveInteger("timeout", options.timeout);
           options.timeout = options.timeout ?? this.timeout;
@@ -47922,19 +47922,58 @@ function parseBib(content) {
   }
   return { entries, byKey, unterminated };
 }
+var BACKFILL_HEADER = "% --- Entries below added automatically by action-translation (#117) ---";
 function appendBibEntries(targetBib, entries) {
   if (entries.length === 0)
     return targetBib;
   const base = targetBib.replace(/\s*$/, "");
   const block = entries.map((e) => e.raw.trim()).join("\n\n");
-  const header = "% --- Entries below added automatically by action-translation (#117) ---";
-  const needsHeader = !targetBib.includes(header);
+  const needsHeader = !targetBib.includes(BACKFILL_HEADER);
   return `${base}
 
-${needsHeader ? `${header}
+${needsHeader ? `${BACKFILL_HEADER}
 
 ` : ""}${block}
 `;
+}
+function mergeBibliographies(fork, main, branch) {
+  const sides = { main, "this PR": branch, "the commit where the two parted": fork };
+  const unclosed = Object.entries(sides).flatMap(([side, content]) => parseBib(content).unterminated.map((key) => `${key} has no closing brace in ${side}`));
+  if (unclosed.length > 0)
+    return { merged: main, conflicts: unclosed };
+  const outside = (content) => parseBib(content).entries.reduce((text, entry) => text.replace(entry.raw, ""), content.replace(BACKFILL_HEADER, "")).replace(/\s+/g, " ").trim();
+  const onMain = outside(branch) === outside(fork) || outside(branch) === outside(main);
+  const [start, other] = onMain ? [main, branch] : [branch, main];
+  const conflicts = [];
+  if (!onMain && outside(main) !== outside(fork))
+    conflicts.push("the text outside its entries");
+  const [forkBib, startBib, otherBib] = [fork, start, other].map(parseBib);
+  const textOf = (bib, key) => bib.byKey.get(key)?.map((entry) => entry.raw).join("\n");
+  const startKeys = new Set([...startBib.byKey.keys()].map((key) => key.toLowerCase()));
+  let merged = start;
+  const added = [];
+  const expected = new Map([...startBib.byKey.keys()].map((key) => [key, textOf(startBib, key)]));
+  for (const key of /* @__PURE__ */ new Set([...forkBib.byKey.keys(), ...otherBib.byKey.keys()])) {
+    const [before, mine, theirs] = [forkBib, startBib, otherBib].map((bib) => textOf(bib, key));
+    if (theirs === before || theirs === mine)
+      continue;
+    if (mine !== before || mine === void 0 && startKeys.has(key.toLowerCase())) {
+      conflicts.push(key);
+      continue;
+    }
+    expected.set(key, theirs);
+    if (mine === void 0)
+      added.push(...otherBib.byKey.get(key) ?? []);
+    else
+      merged = merged.replace(mine, () => theirs ?? "");
+  }
+  merged = appendBibEntries(merged, added);
+  const result = parseBib(merged);
+  for (const key of /* @__PURE__ */ new Set([...expected.keys(), ...result.byKey.keys()])) {
+    if (textOf(result, key) !== expected.get(key))
+      conflicts.push(key);
+  }
+  return { merged, conflicts };
 }
 function parseBibtexBibfiles(configYaml) {
   const lines = configYaml.split("\n");
@@ -48004,6 +48043,12 @@ function planCitationBackfill(input) {
         sourceByKey.set(key, [...list]);
     }
   }
+  const branchByKey = /* @__PURE__ */ new Map();
+  for (const file of bib.branch ?? []) {
+    for (const [key, list] of parseBib(file.content).byKey) {
+      branchByKey.set(key, [...branchByKey.get(key) ?? [], ...list]);
+    }
+  }
   const toAppend = [];
   const appended = /* @__PURE__ */ new Set();
   for (const doc of docs) {
@@ -48028,7 +48073,9 @@ function planCitationBackfill(input) {
       if (ledger?.has(key)) {
         continue;
       }
-      const sourceEntries = sourceByKey.get(key);
+      const own = branchByKey.get(key);
+      const fromBranch = own?.length === 1;
+      const sourceEntries = fromBranch ? own : sourceByKey.get(key);
       if (!sourceEntries || sourceEntries.length === 0) {
         push(plan.unresolved, doc.file, key);
         const near = nearestKey(key, targetKeysLower, sourceByKey);
@@ -48046,7 +48093,7 @@ function planCitationBackfill(input) {
         plan.errors.push(`${doc.file}:${line}: citation '${key}' differs only in case from '${collision}' already in the target bibliography \u2014 appending would create an ambiguous reference`);
         continue;
       }
-      if (mode === "backfill") {
+      if (mode === "backfill" || fromBranch) {
         toAppend.push(sourceEntries[0]);
         appended.add(key);
         ledger?.add(key);
@@ -51554,15 +51601,15 @@ function statusOf(error4) {
 function messageOf(error4) {
   return error4 instanceof Error ? error4.message : String(error4);
 }
-async function targetHasFile(client, target, path9) {
+async function targetHasFile(client, target, path10) {
   try {
-    await client.rest.repos.getContent({ owner: target.owner, repo: target.repo, path: path9 });
+    await client.rest.repos.getContent({ owner: target.owner, repo: target.repo, path: path10 });
     return true;
   } catch (error4) {
     const status = statusOf(error4);
     if (status === 404)
       return false;
-    throw new Error(`could not read ${path9} from ${target.owner}/${target.repo} (status ${status ?? "unknown"}): ${messageOf(error4)}`);
+    throw new Error(`could not read ${path10} from ${target.owner}/${target.repo} (status ${status ?? "unknown"}): ${messageOf(error4)}`);
   }
 }
 async function scopeChangedLectures(client, classified, target, docsFolder, logger) {
@@ -51590,28 +51637,28 @@ async function scopeChangedLectures(client, classified, target, docsFolder, logg
       };
     }
   }
-  const keep = async (path9, previousPath) => {
-    const decidingPath = previousPath ?? path9;
+  const keep = async (path10, previousPath) => {
+    const decidingPath = previousPath ?? path10;
     const statePath = stateFileFor(decidingPath, docsFolder);
-    const skip = (reason) => previousPath ? { path: path9, previousPath, statePath, reason } : { path: path9, statePath, reason };
+    const skip = (reason) => previousPath ? { path: path10, previousPath, statePath, reason } : { path: path10, statePath, reason };
     try {
       if (!await targetHasFile(client, target, statePath)) {
         skipped.push(skip("not-in-edition"));
-        logger.info(`${path9}: not synced \u2014 ${edition} has no ${statePath}`);
+        logger.info(`${path10}: not synced \u2014 ${edition} has no ${statePath}`);
         return false;
       }
       if (!await targetHasFile(client, target, decidingPath)) {
         skipped.push(skip("lecture-missing"));
-        logger.warning(`${path9}: not synced \u2014 ${edition} has ${statePath} but not ${decidingPath}, so the lecture is not translated from scratch. Restore the lecture or remove its state file.`);
+        logger.warning(`${path10}: not synced \u2014 ${edition} has ${statePath} but not ${decidingPath}, so the lecture is not translated from scratch. Restore the lecture or remove its state file.`);
         return false;
       }
     } catch (error4) {
-      const message = `Fetch failed (scope): ${path9}: ${messageOf(error4)}`;
+      const message = `Fetch failed (scope): ${path10}: ${messageOf(error4)}`;
       errors.push(message);
       logger.error(message);
       return false;
     }
-    inScope.push(path9);
+    inScope.push(path10);
     return true;
   };
   const changedMarkdownFiles = [];
@@ -51798,13 +51845,13 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
   const { owner, repo, baseSha } = params;
   const written = new Set(params.files.map((file) => file.path));
   const deletions = [];
-  for (const path9 of new Set(params.deletions)) {
-    if (written.has(path9))
+  for (const path10 of new Set(params.deletions)) {
+    if (written.has(path10))
       continue;
-    if (await existsAt(octokit, { owner, repo, path: path9, ref: baseSha }, logger, policy)) {
-      deletions.push(path9);
+    if (await existsAt(octokit, { owner, repo, path: path10, ref: baseSha }, logger, policy)) {
+      deletions.push(path10);
     } else {
-      logger.info(`${path9}: not in ${short(baseSha)}, so there is nothing to delete`);
+      logger.info(`${path10}: not in ${short(baseSha)}, so there is nothing to delete`);
     }
   }
   const tree = [
@@ -51814,7 +51861,8 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
       type: "blob",
       content: file.content
     })),
-    ...deletions.map((path9) => ({ path: path9, mode: "100644", type: "blob", sha: null }))
+    ...params.entries ?? [],
+    ...deletions.map((path10) => ({ path: path10, mode: "100644", type: "blob", sha: null }))
   ];
   if (tree.length === 0)
     return { unchanged: true };
@@ -51827,7 +51875,7 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
     repo,
     message: params.message,
     tree: created.data.sha,
-    parents: [baseSha]
+    parents: [...params.parents ?? [baseSha]]
   }), logger, policy);
   return { unchanged: false, sha: commit.data.sha, treeSha: created.data.sha };
 }
@@ -51836,12 +51884,12 @@ function rebaseCommitMessage(params) {
     `Rebase translations onto ${params.baseBranch} (${short(params.baseSha)}) after #${params.mergedPrNumber}`,
     "",
     ...params.files.map((file) => file.path),
-    ...params.deletions.map((path9) => `deleted: ${path9}`)
+    ...params.deletions.map((path10) => `deleted: ${path10}`)
   ];
   return lines.join("\n");
 }
 function nothingLeftComment(params) {
-  const declared = params.declaredFiles.map((path9) => `- \`${path9}\``).join("\n");
+  const declared = params.declaredFiles.map((path10) => `- \`${path10}\``).join("\n");
   return `\u{1F5C2}\uFE0F **Closed: nothing left to carry.** After #${params.mergedPrNumber} was merged, this PR's translation was rebuilt on \`${params.baseBranch}\` (\`${short(params.baseSha)}\`), and the rebuilt files are identical to what \`${params.baseBranch}\` already holds.
 
 The files this PR declares:
@@ -52272,7 +52320,7 @@ async function githubLectureSetSource(client, source, docsFolder, ref, read, log
   if (data.truncated) {
     throw new Error(`GitHub truncated the file list of ${source.owner}/${source.repo} at ${shortRef(ref)}, so the lecture set cannot be read whole`);
   }
-  const files = data.tree.filter((entry) => entry.type === "blob" && typeof entry.path === "string").map((entry) => entry.path).filter((path9) => path9.startsWith(prefix)).map((path9) => path9.slice(prefix.length));
+  const files = data.tree.filter((entry) => entry.type === "blob" && typeof entry.path === "string").map((entry) => entry.path).filter((path10) => path10.startsWith(prefix)).map((path10) => path10.slice(prefix.length));
   return {
     files,
     read: (file) => file === TOC_FILE ? withRetry(`Reading ${prefix}${file} from ${where}`, () => read(`${prefix}${file}`, ref), logger, retry) : read(`${prefix}${file}`, ref)
@@ -52340,12 +52388,12 @@ async function placeOnLectureSet(client, source, read, classified, docsFolder, s
     logger.error(message);
   };
   const places = /* @__PURE__ */ new Map();
-  const place = async (path9) => {
+  const place = async (path10) => {
     try {
-      const membership = await after.reader.membership(docsRelativePath(path9, docsFolder));
+      const membership = await after.reader.membership(docsRelativePath(path10, docsFolder));
       return membership === "outside" ? "outside" : "in";
     } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${failure(error4, sha)}, so whether it is in the lecture set is unknown. It was not synced.`);
+      recordError(`Fetch failed (lecture set): ${path10}: ${failure(error4, sha)}, so whether it is in the lecture set is unknown. It was not synced.`);
       return "error";
     }
   };
@@ -52385,18 +52433,18 @@ async function placeOnLectureSet(client, source, read, classified, docsFolder, s
       for (const doc of before.toc.documents) {
         if (after.toc.documents.includes(doc) || !after.files.has(doc))
           continue;
-        const path9 = `${prefix}${doc}`;
-        const known = places.get(path9);
+        const path10 = `${prefix}${doc}`;
+        const known = places.get(path10);
         if (known === "outside" || known === void 0 && await stillOutside(after, sha, doc)) {
-          tocRemoved.push(path9);
+          tocRemoved.push(path10);
         }
       }
       for (const doc of after.toc.documents) {
-        const path9 = `${prefix}${doc}`;
-        if (before.toc.documents.includes(doc) || changed.has(path9))
+        const path10 = `${prefix}${doc}`;
+        if (before.toc.documents.includes(doc) || changed.has(path10))
           continue;
         if (await stillOutside(before, parent, doc))
-          tocAdded.push(path9);
+          tocAdded.push(path10);
       }
     }
   }
@@ -52418,8 +52466,8 @@ async function placeOnLectureSet(client, source, read, classified, docsFolder, s
     }
     return where === "in";
   });
-  for (const path9 of tocRemoved) {
-    logger.info(`${path9}: taken out of ${tocPath} and kept in the docs folder \u2014 ${edition} keeps its translation, which sync no longer updates`);
+  for (const path10 of tocRemoved) {
+    logger.info(`${path10}: taken out of ${tocPath} and kept in the docs folder \u2014 ${edition} keeps its translation, which sync no longer updates`);
   }
   return {
     classified: { ...classified, changedMarkdownFiles, renamedMarkdownFiles },
@@ -52440,34 +52488,34 @@ async function findLectureSetGaps(client, target, docsFolder, input, logger) {
     errors.push(message);
     logger.error(message);
   };
-  for (const path9 of input.tocAdded) {
+  for (const path10 of input.tocAdded) {
     try {
       tocAdded.push({
-        path: path9,
-        inEdition: await targetHasFile(client, target, stateFileFor(path9, docsFolder))
+        path: path10,
+        inEdition: await targetHasFile(client, target, stateFileFor(path10, docsFolder))
       });
     } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${messageOf3(error4)}, so the catch-up for this lecture, which this PR adds to the ToC without delivering it, is unknown.`);
+      recordError(`Fetch failed (lecture set): ${path10}: ${messageOf3(error4)}, so the catch-up for this lecture, which this PR adds to the ToC without delivering it, is unknown.`);
     }
   }
   const delivered = new Set(input.delivered.map((lecture) => lecture.path));
   const includedBy = /* @__PURE__ */ new Map();
   for (const lecture of input.delivered) {
     for (const file of includesOf(lecture.content, docsRelativePath(lecture.path, docsFolder))) {
-      const path9 = `${prefix}${file}`;
-      if (delivered.has(path9) || input.sourceFiles && !input.sourceFiles.has(file))
+      const path10 = `${prefix}${file}`;
+      if (delivered.has(path10) || input.sourceFiles && !input.sourceFiles.has(file))
         continue;
-      includedBy.set(path9, [...includedBy.get(path9) ?? [], lecture.path]);
+      includedBy.set(path10, [...includedBy.get(path10) ?? [], lecture.path]);
     }
   }
-  for (const [path9, by] of includedBy) {
+  for (const [path10, by] of includedBy) {
     try {
-      if (!await targetHasFile(client, target, path9)) {
-        missingIncludes.push({ path: path9, includedBy: by });
-        logger.warning(`${path9}: ${by.join(", ")} ${by.length === 1 ? "includes" : "include"} it, and ${target.owner}/${target.repo} does not have it`);
+      if (!await targetHasFile(client, target, path10)) {
+        missingIncludes.push({ path: path10, includedBy: by });
+        logger.warning(`${path10}: ${by.join(", ")} ${by.length === 1 ? "includes" : "include"} it, and ${target.owner}/${target.repo} does not have it`);
       }
     } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${messageOf3(error4)}, so whether the edition has this file, which ${by.join(", ")} ${by.length === 1 ? "includes" : "include"}, is unknown.`);
+      recordError(`Fetch failed (lecture set): ${path10}: ${messageOf3(error4)}, so whether the edition has this file, which ${by.join(", ")} ${by.length === 1 ? "includes" : "include"}, is unknown.`);
     }
   }
   return { tocAdded, missingIncludes, errors };
@@ -52901,23 +52949,23 @@ function namesAnotherSource(blockSourceRepo, sourceRepo) {
 var LANGUAGE_CODE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
 var CLAUDE_MODEL_ID = /^claude-[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 var UNKNOWN_SOURCE_SHA = "unknown";
-function metadataPathProblems(field, path9, docsFolder) {
-  if (typeof path9 !== "string" || path9 === "")
+function metadataPathProblems(field, path10, docsFolder) {
+  if (typeof path10 !== "string" || path10 === "")
     return [`${field} is not a non-empty string`];
-  if (/[\u0000-\u001f\u007f\\]/.test(path9)) {
-    return [`${field} ${JSON.stringify(path9)} contains a control character or a backslash`];
+  if (/[\u0000-\u001f\u007f\\]/.test(path10)) {
+    return [`${field} ${JSON.stringify(path10)} contains a control character or a backslash`];
   }
-  if (path9.startsWith("/"))
-    return [`${field} ${JSON.stringify(path9)} is absolute`];
-  if (path9.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
-    return [`${field} ${JSON.stringify(path9)} is not in canonical form`];
+  if (path10.startsWith("/"))
+    return [`${field} ${JSON.stringify(path10)} is absolute`];
+  if (path10.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return [`${field} ${JSON.stringify(path10)} is not in canonical form`];
   }
-  if (path9.toLowerCase().startsWith(".github/")) {
-    return [`${field} ${JSON.stringify(path9)} is under .github/`];
+  if (path10.toLowerCase().startsWith(".github/")) {
+    return [`${field} ${JSON.stringify(path10)} is under .github/`];
   }
-  if (docsFolder !== "" && !path9.startsWith(docsFolder) && !path9.startsWith(STATE_FOLDER)) {
+  if (docsFolder !== "" && !path10.startsWith(docsFolder) && !path10.startsWith(STATE_FOLDER)) {
     return [
-      `${field} ${JSON.stringify(path9)} is outside the docs folder (${docsFolder}) and ${STATE_FOLDER}`
+      `${field} ${JSON.stringify(path10)} is outside the docs folder (${docsFolder}) and ${STATE_FOLDER}`
     ];
   }
   return [];
@@ -54821,16 +54869,16 @@ function updateHeadingMap(existingMap, sourceSections, targetSections, titleHead
   const processSections = (sourceSecs, targetSecs, parentPath = "", level = 0) => {
     sourceSecs.forEach((sourceSection, i) => {
       const sourceHeading = cleanHeading(sourceSection.heading);
-      const path9 = parentPath ? `${parentPath}${PATH_SEPARATOR}${sourceHeading}` : sourceHeading;
-      currentSourcePaths.add(path9);
+      const path10 = parentPath ? `${parentPath}${PATH_SEPARATOR}${sourceHeading}` : sourceHeading;
+      currentSourcePaths.add(path10);
       const targetSection = targetSecs[i];
       if (targetSection) {
         const targetHeading = cleanHeading(targetSection.heading);
-        updated.set(path9, targetHeading);
+        updated.set(path10, targetHeading);
         if (sourceSection.subsections.length > 0 && targetSection.subsections.length > 0) {
-          processSections(sourceSection.subsections, targetSection.subsections, path9, level + 1);
+          processSections(sourceSection.subsections, targetSection.subsections, path10, level + 1);
         } else if (sourceSection.subsections.length > 0) {
-          addSourceSubsections(sourceSection.subsections, path9);
+          addSourceSubsections(sourceSection.subsections, path10);
         }
       }
     });
@@ -54838,10 +54886,10 @@ function updateHeadingMap(existingMap, sourceSections, targetSections, titleHead
   const addSourceSubsections = (subsections, parentPath) => {
     for (const sub of subsections) {
       const subHeading = cleanHeading(sub.heading);
-      const path9 = `${parentPath}${PATH_SEPARATOR}${subHeading}`;
-      currentSourcePaths.add(path9);
+      const path10 = `${parentPath}${PATH_SEPARATOR}${subHeading}`;
+      currentSourcePaths.add(path10);
       if (sub.subsections.length > 0) {
-        addSourceSubsections(sub.subsections, path9);
+        addSourceSubsections(sub.subsections, path10);
       }
     }
   };
@@ -54877,8 +54925,8 @@ function serializeHeadingMap(map2, title) {
 }
 function lookupTargetHeading(sourceHeading, headingMap, parentPath) {
   const clean = MystParser.stripMystRoles(sourceHeading.replace(/^#+\s+/, "").trim());
-  const path9 = parentPath ? `${parentPath}${PATH_SEPARATOR}${clean}` : clean;
-  const translation = headingMap.get(path9);
+  const path10 = parentPath ? `${parentPath}${PATH_SEPARATOR}${clean}` : clean;
+  const translation = headingMap.get(path10);
   if (translation) {
     return translation;
   }
@@ -54886,7 +54934,7 @@ function lookupTargetHeading(sourceHeading, headingMap, parentPath) {
   if (simple) {
     return simple;
   }
-  const pathLower = path9.toLowerCase();
+  const pathLower = path10.toLowerCase();
   const cleanLower = clean.toLowerCase();
   for (const [key, value] of headingMap) {
     const keyLower = key.toLowerCase();
@@ -55860,8 +55908,8 @@ async function readGlossaryFile(file) {
 function formatGlossaryTerms(glossary, targetLanguage) {
   return glossary.terms.filter((t) => typeof t[targetLanguage] === "string" && t[targetLanguage] !== "").map((t) => `- "${t.en}" \u2192 "${t[targetLanguage]}"${t.context ? ` (${t.context})` : ""}`).join("\n");
 }
-function isDocsMarkdownPath(path9, docsFolder) {
-  return typeof path9 === "string" && path9.startsWith(docsFolder) && path9.endsWith(".md");
+function isDocsMarkdownPath(path10, docsFolder) {
+  return typeof path10 === "string" && path10.startsWith(docsFolder) && path10.endsWith(".md");
 }
 function isMovedOutOfDocs(file, docsFolder) {
   return file.status === "renamed" && isDocsMarkdownPath(file.previous_filename, docsFolder) && typeof file.filename === "string" && !file.filename.startsWith(docsFolder);
@@ -55869,7 +55917,7 @@ function isMovedOutOfDocs(file, docsFolder) {
 function findRenamesOut(files, docsFolder) {
   const renamesOut = { notMarkdown: [] };
   const toc = `${docsFolder}_toc.yml`;
-  const outside = (path9) => typeof path9 === "string" && !path9.startsWith(docsFolder);
+  const outside = (path10) => typeof path10 === "string" && !path10.startsWith(docsFolder);
   for (const file of files) {
     if (file.status !== "renamed" || typeof file.previous_filename !== "string")
       continue;
@@ -56120,6 +56168,7 @@ var SyncOrchestrator = class {
       before: beforeByPath.get(f.path) ?? "",
       after: f.content
     }));
+    docs.push(...bibliography.carried ?? []);
     if (docs.length === 0)
       return;
     const plan = planCitationBackfill({ docs, bib: bibliography, mode });
@@ -56485,60 +56534,6 @@ async function refreshStaleBranch(octokit, owner, repo, prNumber) {
   }
 }
 
-// dist/rebase-plan.js
-function planRebaseRead(reads) {
-  if (reads.onMain === "found") {
-    if (reads.atBaseline === void 0 || reads.atBaseline === "found")
-      return { action: "update" };
-    if (reads.sourceParent === "found")
-      return { action: "update" };
-    if (reads.atBaseline === "error")
-      return { action: "error", reason: "baseline-read" };
-    if (reads.sourceParent === void 0 || reads.sourceParent === "error") {
-      return { action: "error", reason: "source-parent-read" };
-    }
-    if (reads.onBranch === void 0 || reads.onBranch === "error") {
-      return { action: "error", reason: "branch-read" };
-    }
-    return reads.onBranch === "found" ? { action: "added-on-main-since-opened" } : { action: "update" };
-  }
-  if (reads.onMain === "error")
-    return { action: "error", reason: "main-read" };
-  if (reads.newPathOnMain === "found")
-    return { action: "update-at-new-path" };
-  if (reads.newPathOnMain === "error")
-    return { action: "error", reason: "main-read" };
-  if (reads.atBaseline === void 0)
-    return { action: "error", reason: "no-baseline" };
-  if (reads.atBaseline === "error")
-    return { action: "error", reason: "baseline-read" };
-  if (reads.onBranch === void 0 || reads.onBranch === "error") {
-    return { action: "error", reason: "branch-read" };
-  }
-  if (reads.atBaseline === "found") {
-    return reads.onBranch === "found" ? { action: "deleted-since-opened" } : { action: "drop" };
-  }
-  return reads.onBranch === "found" ? { action: "carry" } : { action: "translate-new" };
-}
-var RebaseReadError = class extends Error {
-  deletedSinceOpened;
-  addedOnMainSinceOpened;
-  unreadStates;
-  otherErrors;
-  failedReads;
-  heldBack;
-  constructor(message, deletedSinceOpened, addedOnMainSinceOpened = [], unreadStates = [], otherErrors = false, failedReads = [], heldBack = []) {
-    super(message);
-    this.deletedSinceOpened = deletedSinceOpened;
-    this.addedOnMainSinceOpened = addedOnMainSinceOpened;
-    this.unreadStates = unreadStates;
-    this.otherErrors = otherErrors;
-    this.failedReads = failedReads;
-    this.heldBack = heldBack;
-    this.name = "RebaseReadError";
-  }
-};
-
 // dist/sync-premise.js
 function recordedSourceSha(stateYaml) {
   let parsed;
@@ -56704,9 +56699,9 @@ function messageOf4(error4) {
 }
 function githubPremiseReader(octokit, source, edition) {
   return {
-    async readSource(path9, ref) {
+    async readSource(path10, ref) {
       try {
-        const { data } = await octokit.rest.repos.getContent({ ...source, path: path9, ref });
+        const { data } = await octokit.rest.repos.getContent({ ...source, path: path10, ref });
         if (!data || !("content" in data))
           return void 0;
         return Buffer.from(data.content, "base64").toString("utf-8");
@@ -56917,8 +56912,8 @@ async function checkSyncPremise(input, reader, logger) {
 function failureIssueTitle(prNumber, targetLanguage) {
   return `Translation sync failed for PR #${prNumber} (${targetLanguage})`;
 }
-function fileArgument(path9, docsFolder) {
-  return docsRelativePath(path9, docsFolder);
+function fileArgument(path10, docsFolder) {
+  return docsRelativePath(path10, docsFolder);
 }
 function failedLectureLine(lecture, docsFolder, stillOpen) {
   const arg = fileArgument(lecture.file, docsFolder);
@@ -57047,12 +57042,12 @@ function isResyncPull(metadata, headRef) {
   return metadata.mode === "resync" || metadata.mode === void 0 && isResyncBranch(headRef);
 }
 function resyncNotRebuiltComment(input) {
-  const lectures = input.overlapping.filter((path9) => path9.endsWith(".md")).map((path9) => `\`${fileArgument(path9, input.docsFolder)}\``);
+  const lectures = input.overlapping.filter((path10) => path10.endsWith(".md")).map((path10) => `\`${fileArgument(path10, input.docsFolder)}\``);
   const files = lectures.length > 0 ? ` (here: ${lectures.join(", ")})` : "";
   return [
     `\u26A0\uFE0F **Not rebased** after #${input.mergedPrNumber} was merged.`,
     "",
-    `#${input.mergedPrNumber} changed ${listOf(input.overlapping.map((path9) => `\`${path9}\``))}, which this PR changes too. This PR was made by \`translate forward\`, which regenerates a whole lecture, so there is no source change for the rebase to run again: its branch was left as it was, and nothing was translated.`,
+    `#${input.mergedPrNumber} changed ${listOf(input.overlapping.map((path10) => `\`${path10}\``))}, which this PR changes too. This PR was made by \`translate forward\`, which regenerates a whole lecture, so there is no source change for the rebase to run again: its branch was left as it was, and nothing was translated.`,
     "",
     `Resolve the conflicts by hand, or close this PR and regenerate the lecture with \`translate forward -f <file>\`${files}, run from a checkout of the source's default branch against the edition's current \`main\`, where \`<file>\` is the lecture's path inside the docs folder. \`translate forward\` regenerates the whole lecture, so on a lecture that has been natively reviewed, carry the changes in by hand instead.`
   ].join("\n");
@@ -57064,7 +57059,7 @@ function rebaseFailureComment(input) {
   const deleted = input.deletedSinceOpened ?? [];
   const added = input.addedOnMainSinceOpened ?? [];
   const held = [...deleted, ...added];
-  const lectures = input.overlapping.filter((path9) => path9.endsWith(".md") && !held.some((d) => d.path === path9 || d.editionPath === path9)).map((path9) => `\`${fileArgument(path9, input.docsFolder)}\``);
+  const lectures = input.overlapping.filter((path10) => path10.endsWith(".md") && !held.some((d) => d.path === path10 || d.editionPath === path10)).map((path10) => `\`${fileArgument(path10, input.docsFolder)}\``);
   const files = lectures.length > 0 ? ` (here: ${lectures.join(", ")})` : "";
   const lines = [
     `\u26A0\uFE0F **Automatic rebase failed** after #${input.mergedPrNumber} was merged.`,
@@ -57088,10 +57083,10 @@ function rebaseFailureComment(input) {
   const heldBack = input.heldBack ?? [];
   if (heldBack.length > 0) {
     lines.push(...formatRebasePremiseRecovery(heldBack, input.docsFolder, input.metadata?.targetLanguage ?? "<language>"), "");
-    const others = input.overlapping.filter((path9) => !heldBack.some((lecture) => lecture.file === path9 || lecture.previousPath === path9));
+    const others = input.overlapping.filter((path10) => !heldBack.some((lecture) => lecture.file === path10 || lecture.previousPath === path10));
     if (others.length > 0) {
       const one = others.length === 1;
-      lines.push(`The rest of this PR was left as it was too. Where it overlaps #${input.mergedPrNumber}, in ${listOf(others.map((path9) => `\`${path9}\``))}, its branch may now conflict with \`main\`: resolve ${one ? "that" : "those"} by hand on this branch, since the rebase does not rebuild this PR while ${heldBack.length === 1 ? "the lecture above stops" : "the lectures above stop"} it.`, "");
+      lines.push(`The rest of this PR was left as it was too. Where it overlaps #${input.mergedPrNumber}, in ${listOf(others.map((path10) => `\`${path10}\``))}, its branch may now conflict with \`main\`: resolve ${one ? "that" : "those"} by hand on this branch, since the rebase does not rebuild this PR while ${heldBack.length === 1 ? "the lecture above stops" : "the lectures above stop"} it.`, "");
     }
     if (unread.length === 0 && failedReads.length === 0 && !input.otherErrors) {
       return lines.slice(0, -1).join("\n");
@@ -57120,6 +57115,34 @@ function rebaseFailureComment(input) {
   }
   return lines.join("\n");
 }
+function mergeFailureComment(input) {
+  return [
+    `\u26A0\uFE0F **Not brought up to date** after #${input.mergedPrNumber} was merged.`,
+    "",
+    `Error: ${input.error}`,
+    "",
+    `This PR's branch was left as it was, and nothing was translated. If the error is a failed request, re-run the failed rebase workflow run. Otherwise merge \`${input.baseBranch}\` into this branch by hand, and in the bibliography keep both sides' entries. No lecture needs to be regenerated for this.`
+  ].join("\n");
+}
+function undeliveredLines(lectures, source, baseBranch) {
+  const named2 = lectures.map(({ path: path10, type: type2, previousPath, onMain }) => {
+    const notes = [
+      ...previousPath ? [`renamed from \`${previousPath}\``] : [],
+      ...type2 === "removed" ? [`to be deleted; \`${baseBranch}\` still has it`] : [],
+      ...onMain === false ? [`\`${baseBranch}\` does not have it either`] : []
+    ];
+    return `- \`${path10}\`${notes.length > 0 ? ` (${notes.join("; ")})` : ""}`;
+  });
+  const mayBeDone = lectures.some(({ type: type2, onMain }) => type2 !== "removed" && onMain !== false);
+  const { sourceRepo, sourcePR, targetLanguage } = source;
+  return [
+    "\u26A0\uFE0F **Not delivered by this PR.** It declares these lectures and its diff does not change them, so merging it does not deliver them:",
+    "",
+    ...named2,
+    "",
+    "A sync may have refused them" + (mayBeDone ? `, or \`${baseBranch}\` may already have the change. ` : ". ") + (sourcePR > 0 ? `If a sync refused one, how to recover it is in the failure issue for the source PR, ${sourceRepo}#${sourcePR}, if one was opened: look in ${sourceRepo} for \`${failureIssueTitle(sourcePR, targetLanguage)}\`.` : "")
+  ];
+}
 var MAX_LISTED_PROBLEMS = 20;
 var MAX_PROBLEM_LENGTH = 300;
 function invalidMetadataComment(mergedPrNumber, problems, workflowSource) {
@@ -57138,6 +57161,308 @@ function invalidMetadataComment(mergedPrNumber, problems, workflowSource) {
     ]
   ].join("\n");
 }
+
+// dist/toc-merge.js
+var import_child_process = require("child_process");
+var fs7 = __toESM(require("fs"), 1);
+var os2 = __toESM(require("os"), 1);
+var path7 = __toESM(require("path"), 1);
+function countEntries(node) {
+  if (typeof node !== "object" || node === null)
+    return 0;
+  return Object.entries(node).reduce((count, [key, value]) => count + (["file", "glob", "url"].includes(key) && typeof value === "string" ? 1 : countEntries(value)), 0);
+}
+function listed(toc, whose) {
+  try {
+    const entries = TOC_YML.entries(toc);
+    const unread = countEntries(load(toc)) - (entries.length - 1);
+    if (unread !== 0)
+      throw new Error(`${unread} of its entries are where the reader does not look`);
+    return entries.map(({ value }) => value.replace(/\.md$/, ""));
+  } catch (error4) {
+    const why = error4 instanceof Error ? error4.message.split("\n")[0] : String(error4);
+    throw new Error(`${whose} cannot be checked (${why})`);
+  }
+}
+function mergeLines(fork, main, branch) {
+  const dir = fs7.mkdtempSync(path7.join(os2.tmpdir(), "toc-merge-"));
+  try {
+    const files = Object.entries({ branch, fork, main }).map(([name, text]) => {
+      fs7.writeFileSync(path7.join(dir, name), text);
+      return name;
+    });
+    const git = (0, import_child_process.spawnSync)("git", ["merge-file", "-p", ...files], { cwd: dir, encoding: "utf8" });
+    if (git.status === 0)
+      return git.stdout;
+    if (git.status !== null && git.status <= 127)
+      throw new Error("they changed the same lines");
+    throw new Error(`git could not merge it (${git.error?.message ?? git.stderr.trim()})`);
+  } finally {
+    fs7.rmSync(dir, { recursive: true, force: true });
+  }
+}
+function mergeTocs(fork, main, branch) {
+  const merged = mergeLines(fork, main, branch);
+  const before = new Set(listed(fork, "the file where the two parted"));
+  const theirs = new Set(listed(main, "the default branch's file"));
+  const ours = new Set(listed(branch, "this PR's file"));
+  const got = listed(merged, "the merged file");
+  const wanted = new Set([...theirs, ...ours].filter((entry) => theirs.has(entry) && ours.has(entry) || !before.has(entry)));
+  const wrong = [
+    ...got.filter((entry, i) => got.indexOf(entry) < i).map((entry) => `lists ${entry} twice`),
+    ...got.filter((entry) => !wanted.has(entry)).map((entry) => `lists ${entry}, which one side removed or neither lists`),
+    ...[...wanted].filter((entry) => !got.includes(entry)).map((entry) => `does not list ${entry}`)
+  ];
+  if (wrong.length > 0)
+    throw new Error(`merged line by line, it ${wrong.join("; it ")}`);
+  return merged;
+}
+
+// dist/rebase-merge.js
+var NoLongerOpen = class extends Error {
+};
+var isBibliography = (path10) => path10.endsWith(".bib");
+var isToc = (path10) => path10.split("/").pop() === "_toc.yml";
+var PLAIN = "100644";
+var short2 = (sha) => sha.slice(0, 7);
+var named = (paths) => paths.map((path10) => `\`${path10}\``).join(", ");
+function planBranchMerge(fork, main, branch) {
+  const same = (a, b) => a?.sha === b?.sha && a?.mode === b?.mode;
+  const entries = [];
+  const mergeable = [];
+  const conflicts = [];
+  for (const path10 of /* @__PURE__ */ new Set([...fork.keys(), ...branch.keys()])) {
+    const [before, theirs, ours] = [fork.get(path10), main.get(path10), branch.get(path10)];
+    if (same(ours, before) || same(ours, theirs))
+      continue;
+    if (same(theirs, before)) {
+      entries.push(ours ? { path: path10, mode: ours.mode, type: ours.type, sha: ours.sha } : { path: path10, mode: "100644", type: "blob", sha: null });
+    } else if ((isBibliography(path10) || isToc(path10)) && theirs?.mode === PLAIN && ours?.mode === PLAIN) {
+      mergeable.push(path10);
+    } else {
+      conflicts.push(path10);
+    }
+  }
+  return { entries, mergeable, conflicts };
+}
+function undeliveredLectures(declared, changed, docsFolder, trees) {
+  const touched = new Set(changed.map((file) => file.filename));
+  for (const { status, previous_filename: old } of changed) {
+    if (status === "renamed" && old)
+      touched.add(old);
+  }
+  return declared.flatMap(({ path: path10, type: type2, previousPath }) => {
+    if (type2 === void 0 || !path10.endsWith(".md"))
+      return [];
+    if (touched.has(path10) || touched.has(stateFileFor(path10, docsFolder)))
+      return [];
+    const onMain = trees?.main.has(path10);
+    if (type2 === "removed")
+      return onMain ? [{ path: path10, type: type2, onMain }] : [];
+    if (onMain === false && trees?.fork.has(path10))
+      return [];
+    return [{ path: path10, type: type2, previousPath, onMain }];
+  });
+}
+async function mergeMain(octokit, params, checkOpen, seen, logger, policy) {
+  const { owner, repo, branch, baseBranch } = params;
+  const { git, repos } = octokit.rest;
+  const read = (what, call) => withRetry(`reading ${what}`, call, logger, policy).then(({ data }) => data);
+  const headOf = async (name) => (await read(name, () => git.getRef({ owner, repo, ref: `heads/${name}` }))).object.sha;
+  const treeOf = async (sha) => {
+    const { tree, truncated } = await read(`the files at ${short2(sha)}`, () => git.getTree({ owner, repo, tree_sha: sha, recursive: "1" }));
+    if (truncated)
+      throw new Error(`GitHub did not list every file at ${short2(sha)}`);
+    return new Map(tree.filter((file) => file.type !== "tree").map((file) => [file.path, file]));
+  };
+  const textOf = async (file) => {
+    if (!file)
+      return "";
+    const blob = await read(file.path, () => git.getBlob({ owner, repo, file_sha: file.sha }));
+    return Buffer.from(blob.content, "base64").toString("utf8");
+  };
+  const mainSha = await headOf(baseBranch);
+  const headSha = await headOf(branch);
+  const { merge_base_commit: forked } = await read(`where ${branch} left ${baseBranch}`, () => repos.compareCommitsWithBasehead({
+    owner,
+    repo,
+    basehead: `${mainSha}...${headSha}`,
+    per_page: 1
+  }));
+  const fork = await treeOf(forked.sha);
+  const main = await treeOf(mainSha);
+  seen.trees = { fork, main };
+  const head = await treeOf(headSha);
+  const { entries, mergeable, conflicts } = planBranchMerge(fork, main, head);
+  if (![...mergeable, ...conflicts].some(isBibliography))
+    return [];
+  if (conflicts.length > 0) {
+    throw new Error(`${baseBranch} and this PR have both changed ${named(conflicts)}`);
+  }
+  const files = [];
+  for (const path10 of mergeable) {
+    const texts = [
+      await textOf(fork.get(path10)),
+      await textOf(main.get(path10)),
+      await textOf(head.get(path10))
+    ];
+    if (isToc(path10)) {
+      try {
+        files.push({ path: path10, content: mergeTocs(...texts) });
+      } catch (error4) {
+        const why = error4 instanceof Error ? error4.message : String(error4);
+        throw new Error(`${baseBranch} and this PR have both changed \`${path10}\`: ${why}`);
+      }
+      continue;
+    }
+    const merge3 = mergeBibliographies(...texts);
+    if (merge3.conflicts.length > 0) {
+      throw new Error(`\`${path10}\` cannot be merged entry by entry with ${baseBranch}'s; to be settled by hand: ${merge3.conflicts.join(", ")}`);
+    }
+    files.push({ path: path10, content: merge3.merged });
+  }
+  const built = await buildCommit(octokit, {
+    owner,
+    repo,
+    baseSha: mainSha,
+    parents: [headSha, mainSha],
+    files,
+    entries,
+    deletions: [],
+    message: `Merge ${baseBranch} (${short2(mainSha)}) into ${branch} after #${params.mergedPrNumber}
+
+Both sides' changes are kept: ${mergeable.join(", ")}`
+  }, logger, policy);
+  if (built.unchanged)
+    throw new Error(`${baseBranch} already holds everything this PR changes`);
+  await checkOpen();
+  await git.updateRef({ owner, repo, ref: `heads/${branch}`, sha: built.sha, force: false });
+  return mergeable;
+}
+async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT_RETRY) {
+  const { owner, repo, pullNumber, baseBranch, mergedPrNumber } = params;
+  const comment = async (body) => {
+    try {
+      await octokit.rest.issues.createComment({ owner, repo, issue_number: pullNumber, body });
+    } catch {
+      logger.warning(`Could not post a comment on PR #${pullNumber}`);
+    }
+  };
+  const checkOpen = async () => {
+    const { data } = await withRetry(`reading PR #${pullNumber}`, () => octokit.rest.pulls.get({ owner, repo, pull_number: pullNumber }), logger, policy);
+    if (data.state !== "open")
+      throw new NoLongerOpen();
+    if (data.head.ref !== params.branch) {
+      throw new Error(`its head branch was ${params.branch} when the run began and is now ${data.head.ref}, which a re-run of the workflow will use`);
+    }
+  };
+  const seen = {};
+  const undelivered = () => {
+    if (!seen.changed)
+      return [];
+    const { metadata, docsFolder } = params;
+    const lectures = undeliveredLectures(metadata.files, seen.changed, docsFolder, seen.trees);
+    if (lectures.length === 0)
+      return [];
+    logger.warning(`PR #${pullNumber}: declares ${lectures.length} lecture(s) that its diff does not change, so merging it does not deliver them: ${lectures.map(({ path: path10 }) => path10).join(", ")}`);
+    return ["", ...undeliveredLines(lectures, metadata, baseBranch)];
+  };
+  let merged;
+  try {
+    await checkOpen();
+    const changed = await withRetry(`listing the files of PR #${pullNumber}`, () => octokit.paginate(octokit.rest.pulls.listFiles, {
+      owner,
+      repo,
+      pull_number: pullNumber,
+      per_page: 100
+    }), logger, policy);
+    seen.changed = changed;
+    const shared = changed.map((f) => f.filename).filter((path10) => params.mergedFiles.has(path10));
+    if (!shared.some(isBibliography)) {
+      if (shared.length > 0) {
+        logger.warning(`PR #${pullNumber}: also changes ${shared.join(", ")}, which its metadata does not declare, so the rebase leaves it alone. If GitHub shows a conflict there, merge ${baseBranch} into the branch by hand.`);
+      }
+      return "none";
+    }
+    merged = await mergeMain(octokit, params, checkOpen, seen, logger, policy);
+  } catch (error4) {
+    const closed = error4 instanceof NoLongerOpen || await checkOpen().then(() => false, (now) => now instanceof NoLongerOpen);
+    if (closed) {
+      logger.info(`PR #${pullNumber}: merged or closed since the run began; left alone.`);
+      return "closed";
+    }
+    const message = error4 instanceof Error ? error4.message : String(error4);
+    logger.error(`PR #${pullNumber}: could not merge ${baseBranch} into it \u2014 ${message}`);
+    const failure = mergeFailureComment({ mergedPrNumber, baseBranch, error: message });
+    await comment([failure, ...undelivered()].join("\n"));
+    return "failed";
+  }
+  if (merged.length === 0) {
+    logger.info(`PR #${pullNumber}: its bibliography does not conflict with ${baseBranch}.`);
+    return "none";
+  }
+  logger.info(`PR #${pullNumber}: merged ${baseBranch} into it, keeping both sides' changes to ${merged.join(", ")}. No lecture was rebuilt.`);
+  const tocs = merged.filter(isToc);
+  const done = `\u267B\uFE0F **Merged \`${baseBranch}\` into this branch** after #${mergedPrNumber} was merged.
+
+Both PRs change ${named(merged.filter(isBibliography))}. Both sides' entries are kept. ` + (tocs.length > 0 ? `\`${baseBranch}\` and this PR had both changed ${named(tocs)} too; it now has the changes of both. ` : "") + `The rest of what this PR changes is as it was, with no lecture rebuilt or translated, and \`${baseBranch}\`'s other changes since the branch last had it came in too.`;
+  await comment([done, ...undelivered()].join("\n"));
+  return "merged";
+}
+
+// dist/rebase-plan.js
+function planRebaseRead(reads) {
+  if (reads.onMain === "found") {
+    if (reads.atBaseline === void 0 || reads.atBaseline === "found")
+      return { action: "update" };
+    if (reads.sourceParent === "found")
+      return { action: "update" };
+    if (reads.atBaseline === "error")
+      return { action: "error", reason: "baseline-read" };
+    if (reads.sourceParent === void 0 || reads.sourceParent === "error") {
+      return { action: "error", reason: "source-parent-read" };
+    }
+    if (reads.onBranch === void 0 || reads.onBranch === "error") {
+      return { action: "error", reason: "branch-read" };
+    }
+    return reads.onBranch === "found" ? { action: "added-on-main-since-opened" } : { action: "update" };
+  }
+  if (reads.onMain === "error")
+    return { action: "error", reason: "main-read" };
+  if (reads.newPathOnMain === "found")
+    return { action: "update-at-new-path" };
+  if (reads.newPathOnMain === "error")
+    return { action: "error", reason: "main-read" };
+  if (reads.atBaseline === void 0)
+    return { action: "error", reason: "no-baseline" };
+  if (reads.atBaseline === "error")
+    return { action: "error", reason: "baseline-read" };
+  if (reads.onBranch === void 0 || reads.onBranch === "error") {
+    return { action: "error", reason: "branch-read" };
+  }
+  if (reads.atBaseline === "found") {
+    return reads.onBranch === "found" ? { action: "deleted-since-opened" } : { action: "drop" };
+  }
+  return reads.onBranch === "found" ? { action: "carry" } : { action: "translate-new" };
+}
+var RebaseReadError = class extends Error {
+  deletedSinceOpened;
+  addedOnMainSinceOpened;
+  unreadStates;
+  otherErrors;
+  failedReads;
+  heldBack;
+  constructor(message, deletedSinceOpened, addedOnMainSinceOpened = [], unreadStates = [], otherErrors = false, failedReads = [], heldBack = []) {
+    super(message);
+    this.deletedSinceOpened = deletedSinceOpened;
+    this.addedOnMainSinceOpened = addedOnMainSinceOpened;
+    this.unreadStates = unreadStates;
+    this.otherErrors = otherErrors;
+    this.failedReads = failedReads;
+    this.heldBack = heldBack;
+    this.name = "RebaseReadError";
+  }
+};
 
 // dist/action/review.js
 var core8 = __toESM(require_core(), 1);
@@ -57253,8 +57578,8 @@ async function runDeterministicDiffChecks(parser, pairs2, targetLanguage) {
 }
 
 // dist/review-verdict.js
-var fs7 = __toESM(require("fs"), 1);
-var path7 = __toESM(require("path"), 1);
+var fs8 = __toESM(require("fs"), 1);
+var path8 = __toESM(require("path"), 1);
 var REVIEW_VERDICT_MARKER = "translation-review-verdict";
 var REVIEW_VERDICT_SCHEMA_VERSION = 1;
 var DIFF_EVALUATION_UNPARSEABLE = "diff evaluation returned no parseable verdict";
@@ -57298,8 +57623,8 @@ function resolvePackageVersion() {
     return _cachedPackageVersion;
   if (typeof __dirname === "string") {
     try {
-      const pkgPath = path7.resolve(__dirname, "../package.json");
-      const pkg = JSON.parse(fs7.readFileSync(pkgPath, "utf-8"));
+      const pkgPath = path8.resolve(__dirname, "../package.json");
+      const pkg = JSON.parse(fs8.readFileSync(pkgPath, "utf-8"));
       if (pkg.name === "action-translation" && typeof pkg.version === "string") {
         _cachedPackageVersion = pkg.version;
         return _cachedPackageVersion;
@@ -57307,8 +57632,8 @@ function resolvePackageVersion() {
     } catch {
     }
     try {
-      const pkgPath = path7.resolve(__dirname, "../../package.json");
-      const pkg = JSON.parse(fs7.readFileSync(pkgPath, "utf-8"));
+      const pkgPath = path8.resolve(__dirname, "../../package.json");
+      const pkg = JSON.parse(fs8.readFileSync(pkgPath, "utf-8"));
       if (pkg.name === "action-translation" && typeof pkg.version === "string") {
         _cachedPackageVersion = pkg.version;
         return _cachedPackageVersion;
@@ -57468,15 +57793,15 @@ function reattributeFindings(findings, files) {
   const namedHolds = (filename, span) => holds(filename, span) || (texts.get(filename)?.unspaced ?? []).some((text) => text.includes(withoutSpaces(span)));
   const reattributed = [];
   const result = findings.map((finding, index) => {
-    const named = finding.file;
-    if (named === null || !texts.get(named)?.bothSides)
+    const named2 = finding.file;
+    if (named2 === null || !texts.get(named2)?.bothSides)
       return finding;
     const spans = quotedSpans(finding.description);
     if (spans.length === 0)
       return finding;
-    if (spans.some((span) => namedHolds(named, span)))
+    if (spans.some((span) => namedHolds(named2, span)))
       return finding;
-    const others = [...texts.keys()].filter((filename) => filename !== named);
+    const others = [...texts.keys()].filter((filename) => filename !== named2);
     const found = [];
     let nowhere = 0;
     let destination;
@@ -57500,7 +57825,7 @@ function reattributeFindings(findings, files) {
       return finding;
     if (nowhere > 1 || nowhere === 1 && found.length < 2)
       return finding;
-    reattributed.push({ index, from: named, to: destination });
+    reattributed.push({ index, from: named2, to: destination });
     return { ...finding, file: destination, location: null };
   });
   return { findings: result, reattributed };
@@ -57669,20 +57994,20 @@ function unparseableDiffQuality(attempts) {
   };
 }
 var FileContentOmittedError = class extends Error {
-  constructor(side, path9, ref, size) {
-    super(`Could not read ${side} ${path9} @ ${ref.substring(0, 7)}: the contents API returned no content for this ${size}-byte file (GitHub omits the content of a file over 1 MB) \u2014 failing the review rather than reviewing the PR without this file`);
+  constructor(side, path10, ref, size) {
+    super(`Could not read ${side} ${path10} @ ${ref.substring(0, 7)}: the contents API returned no content for this ${size}-byte file (GitHub omits the content of a file over 1 MB) \u2014 failing the review rather than reviewing the PR without this file`);
     this.name = "FileContentOmittedError";
   }
 };
-function sourceReadError(path9, ref, error4) {
+function sourceReadError(path10, ref, error4) {
   if (error4 instanceof FileContentOmittedError)
     return error4;
   const message = error4 instanceof Error ? error4.message : String(error4);
-  return new Error(`Could not read source ${path9} @ ${ref.substring(0, 7)}: ${message} \u2014 failing the review rather than reviewing the PR without this file`, { cause: error4 });
+  return new Error(`Could not read source ${path10} @ ${ref.substring(0, 7)}: ${message} \u2014 failing the review rather than reviewing the PR without this file`, { cause: error4 });
 }
-function decodeFileContent(data, side, path9, ref) {
+function decodeFileContent(data, side, path10, ref) {
   if (data.content === "" && typeof data.size === "number" && data.size > 0) {
-    throw new FileContentOmittedError(side, path9, ref, data.size);
+    throw new FileContentOmittedError(side, path10, ref, data.size);
   }
   return Buffer.from(data.content, "base64").toString("utf-8");
 }
@@ -59082,13 +59407,13 @@ function detectTargetLanguage(repoName) {
 }
 
 // dist/runtime-paths.js
-var path8 = __toESM(require("path"), 1);
+var path9 = __toESM(require("path"), 1);
 var import_url = require("url");
 function getModuleDir() {
-  return path8.dirname((0, import_url.fileURLToPath)(__importMetaUrl));
+  return path9.dirname((0, import_url.fileURLToPath)(__importMetaUrl));
 }
 function getBuiltInGlossaryDir() {
-  return path8.join(getModuleDir(), "..", "glossary");
+  return path9.join(getModuleDir(), "..", "glossary");
 }
 
 // dist/index.js
@@ -59166,6 +59491,7 @@ async function runRebase() {
   core9.info(`Found ${siblingPRs.length} open translation PR(s). Checking for file overlaps...`);
   let rebasedCount = 0;
   let refreshedCount = 0;
+  let mergedCount = 0;
   let closedCount = 0;
   let skippedCount = 0;
   let errorCount = 0;
@@ -59204,6 +59530,27 @@ async function runRebase() {
       const prFilePaths = metadata.files.map((f) => f.path);
       overlapping = prFilePaths.filter((p) => mergedFilePaths.has(p));
       if (overlapping.length === 0) {
+        if (!isResyncPull(metadata, pr.head.ref)) {
+          const outcome2 = await mergeSharedBibliography(octokit, {
+            owner,
+            repo,
+            pullNumber: pr.number,
+            branch: pr.head.ref,
+            baseBranch: defaultBranch,
+            metadata,
+            docsFolder: inputs.docsFolder,
+            mergedPrNumber,
+            mergedFiles: mergedFilePaths
+          }, coreLogger);
+          if (outcome2 === "merged")
+            mergedCount++;
+          if (outcome2 === "failed")
+            errorCount++;
+          if (outcome2 === "closed")
+            skippedCount++;
+          if (outcome2 !== "none")
+            continue;
+        }
         if (!inputs.rebaseStaleSiblings) {
           core9.info(`PR #${pr.number}: No file overlap with merged PR \u2014 skipping.`);
           skippedCount++;
@@ -59310,8 +59657,9 @@ The translation content is preserved; only unchanged sections were updated to ma
     }
   }
   const refreshedNote = inputs.rebaseStaleSiblings ? `, ${refreshedCount} refreshed` : "";
+  const mergedNote = mergedCount > 0 ? `, ${mergedCount} merged with ${defaultBranch}` : "";
   const closedNote = closedCount > 0 ? `, ${closedCount} closed (nothing left to carry)` : "";
-  const summary2 = `\u267B\uFE0F Rebase complete: ${rebasedCount} rebased${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
+  const summary2 = `\u267B\uFE0F Rebase complete: ${rebasedCount} rebased${mergedNote}${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
   if (errorCount > 0) {
     core9.setFailed(summary2);
   } else {
@@ -59338,15 +59686,15 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
   const addedOnMainSinceOpened = [];
   const failedReads = [];
   const baselineReads = /* @__PURE__ */ new Map();
-  const readSourceAtCommit = async (path9) => {
-    const read = await readEditionFile(octokit, sourceOwner, sourceRepoName, path9, sourceCommitSha);
+  const readSourceAtCommit = async (path10) => {
+    const read = await readEditionFile(octokit, sourceOwner, sourceRepoName, path10, sourceCommitSha);
     if (read.status === "found")
       return read.content;
-    const name = `${path9} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}`;
+    const name = `${path10} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}`;
     if (read.status === "missing") {
       throw new Error(`${name} answered "not found", though this PR's metadata says it carries that file. Either the source commit lacks it, or the commit or the source repository cannot be read with this token. The PR was not rebuilt without the file`);
     }
-    failedReads.push({ file: path9, read: name, status: read.message });
+    failedReads.push({ file: path10, read: name, status: read.message });
     throw new Error(`Could not read ${name} (${read.message})`);
   };
   for (const file of metadata.files) {
@@ -59456,8 +59804,8 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
         };
         switch (plan.reason) {
           case "main-read": {
-            const [path9, read] = onMain.status === "error" ? [editionPath2, onMain] : [file.path, newOnMain];
-            throw failedRead(`${path9} from ${owner}/${repo} at ${baseSha.slice(0, 7)}`, read);
+            const [path10, read] = onMain.status === "error" ? [editionPath2, onMain] : [file.path, newOnMain];
+            throw failedRead(`${path10} from ${owner}/${repo} at ${baseSha.slice(0, 7)}`, read);
           }
           case "baseline-read":
             throw failedRead(`${editionPath2} at this PR's baseline ${metadata.targetBaseSha?.slice(0, 7)}`, atBaseline);
@@ -59630,7 +59978,10 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
     // The source at the commit this PR translates, as sync mode reads it.
     { owner: sourceOwner, repo: sourceRepoName, ref: sourceCommitSha },
     { owner, repo, ref: baseSha },
-    inputs.docsFolder
+    inputs.docsFolder,
+    // The lectures the PR adds are committed as its branch has them, so
+    // the entries they cite go with them, in the branch's own text (#368).
+    { branch: pr.head.ref, carried }
   );
   const result = await orchestrator.processFiles(filesToSync, glossary, rebaseCache, bibliography);
   if (result.errors.length > 0) {
@@ -60351,7 +60702,7 @@ async function createFailureIssue(octokit, prNumber, targetLanguage, targetRepo,
   }
 }
 run();
-async function fetchBibliographies(octokit, source, target, docsFolder) {
+async function fetchBibliographies(octokit, source, target, docsFolder, rebase) {
   const configPath = `${docsFolder}_config.yml`;
   let configYaml;
   try {
@@ -60379,8 +60730,18 @@ async function fetchBibliographies(octokit, source, target, docsFolder) {
   }
   const targets = [];
   const sources = [];
+  const branch = [];
   for (const rel of bibPaths) {
     const repoPath = `${docsFolder}${rel}`;
+    if (rebase) {
+      const read = await readEditionFile(octokit, target.owner, target.repo, repoPath, rebase.branch);
+      if (read.status === "error") {
+        const what = `${repoPath} on ${rebase.branch}`;
+        throw new RebaseReadError(`Could not read ${what} (${read.message}); branch left untouched`, [], [], [], false, [{ file: repoPath, read: what, status: read.message }]);
+      }
+      if (read.status === "found")
+        branch.push({ path: repoPath, content: read.content });
+    }
     try {
       const { data } = await octokit.rest.repos.getContent({
         owner: target.owner,
@@ -60420,7 +60781,14 @@ async function fetchBibliographies(octokit, source, target, docsFolder) {
     }
   }
   core9.info(`Bibliography: ${targets.length} target file(s), ${sources.length} source file(s) available for backfill`);
-  return { targets, sources };
+  return {
+    targets,
+    sources,
+    branch,
+    // A carried lecture is new to the edition, so every key it cites is one
+    // the PR introduces. State files are carried beside them; they cite nothing.
+    carried: rebase?.carried.filter((file) => file.path.endsWith(".md")).map((file) => ({ file: file.path, before: "", after: file.content }))
+  };
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

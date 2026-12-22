@@ -124,11 +124,13 @@ src/
 ├── structural-parity.ts # Deterministic directive/anchor parity guard on every write path
 ├── whole-document.ts    # Whole-document response repairs in code: the code-fence unwrap (#363), the head region taken from the source (#326); checkWrittenDocument, every write path's check (parity, #288's front-matter rule, and no fence left open that the source closes)
 ├── verbatim-directives.ts # Per-language verbatim directive families (ml exercise blocks), restored in code on every write path
-├── bibliography.ts      # Citation-key extraction + bibliography backfill for shared .bib assets (#117)
+├── bibliography.ts      # Citation-key extraction + bibliography backfill for shared .bib assets (#117), a rebased PR's carried lectures and its branch's own entries included (#368)
 ├── review-verdict.ts    # Verdict v2 block: build/parse/sanitize + recommendation logic
 ├── diff-checks.ts       # Deterministic halves of the four review diffChecks (#148)
 ├── rebase-siblings.ts   # Stale-sibling branch refresh for rebase mode (#123)
 ├── rebase-plan.ts       # What rebase does with a lecture, from main, the PR's baseline and its branch: update, carry, translate as new, or fail (#389, #351, #467)
+├── rebase-merge.ts      # A sibling that conflicts on the bibliography alone: main merged into its branch, .bib files by entry, instead of a rebuild; its comment names the lectures the PR declares and does not change (#368)
+├── toc-merge.ts         # That merge's _toc.yml: `git merge-file`, checked as a ToC before it is used (#368)
 ├── git-commit.ts       # Rebase mode's branch write: one Git Data API commit on a pinned base, one ref move (#280)
 ├── inputs.ts            # Action input validation + resync trigger
 └── types.ts             # TypeScript type definitions
