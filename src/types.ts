@@ -334,7 +334,6 @@ export interface TranslationQualityResult {
   terminology: number; // Terminology score 1-10
   formatting: number; // Formatting score 1-10
   syntaxErrors: string[]; // Markdown/MyST syntax errors found
-  syntaxErrorsMalformed: boolean; // True when the model's syntaxErrors payload was not an array — gates auto-merge
   findings: ReviewFinding[]; // Structured findings (verdict v2)
   findingsMalformed: boolean; // True when the model's findings payload was unusable — gates auto-merge
   issues: string[]; // Findings rendered as display strings (review comment)

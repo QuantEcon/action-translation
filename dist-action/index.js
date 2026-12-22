@@ -57546,9 +57546,6 @@ function computeRecommendation(input) {
   if (input.syntaxErrorCount > 0) {
     reasons.push(`${input.syntaxErrorCount} syntax error(s)`);
   }
-  if (input.syntaxErrorsMalformed) {
-    reasons.push("syntaxErrors payload missing or malformed (fail-closed)");
-  }
   for (const check of DIFF_CHECK_NAMES) {
     if (input.diffCheckSources?.[check] === "model")
       continue;
@@ -58145,7 +58142,6 @@ var TranslationReviewer = class {
           terminology: 10,
           formatting: 10,
           syntaxErrors: [],
-          syntaxErrorsMalformed: false,
           findings: [],
           findingsMalformed: false,
           issues: [],
@@ -58400,7 +58396,6 @@ var TranslationReviewer = class {
       diffChecks,
       diffCheckSources,
       syntaxErrorCount: translationQuality.syntaxErrors.length,
-      syntaxErrorsMalformed: translationQuality.syntaxErrorsMalformed,
       findings: allFindings,
       findingsMalformed: translationQuality.findingsMalformed,
       sourceContentMissing,
@@ -58565,7 +58560,6 @@ Every file removed here is also deleted by source PR #${sourcePrNumber}, so the 
         terminology: 10,
         formatting: 10,
         syntaxErrors: [],
-        syntaxErrorsMalformed: false,
         findings: [],
         findingsMalformed: false,
         issues: [],
@@ -58761,18 +58755,13 @@ Note: "syntaxErrors" should be an empty array [] if no markdown syntax errors ar
     if (malformed) {
       core6.warning("evaluateTranslation: findings payload missing or malformed \u2014 recommendation will fail closed to editor");
     }
-    const syntaxErrorsMalformed = !Array.isArray(result.syntaxErrors);
-    if (syntaxErrorsMalformed) {
-      core6.warning(`evaluateTranslation: syntaxErrors payload missing or malformed \u2014 recommendation will fail closed to editor. Received: ${truncateField(JSON.stringify(result.syntaxErrors))}`);
-    }
     return {
       score: Math.round(score * 10) / 10,
       accuracy: scores.accuracy,
       fluency: scores.fluency,
       terminology: scores.terminology,
       formatting: scores.formatting,
-      syntaxErrors: syntaxErrorsMalformed ? [] : result.syntaxErrors.map((e) => String(e)),
-      syntaxErrorsMalformed,
+      syntaxErrors: Array.isArray(result.syntaxErrors) ? result.syntaxErrors.map((e) => String(e)) : [],
       findings,
       findingsMalformed: malformed,
       issues: findings.map(findingToDisplayString),

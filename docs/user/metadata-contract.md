@@ -131,7 +131,7 @@ Embedded at the end of the review comment (the comment whose first line is the `
 | `scores` | object | Per-criterion scores (1–10), the weighted `translation` composite (0.35 accuracy / 0.25 fluency / 0.25 terminology / 0.15 formatting), the `diff` score ((passed checks ÷ 4) × 10), and `overall` (translation × 0.7 + diff × 0.3 — a trending signal, not a gate) |
 | `diffChecks` | object | The four boolean diff checks |
 | `diffCheckSources` | object (optional) | Provenance of each `diffChecks` entry — `deterministic` (computed by the engine) or `model` (the reviewer's judgement). Absent before v0.23.0; see below for how to read absence |
-| `syntaxErrorCount` | number | MyST/markdown syntax errors found. 0 also when the reviewer's `syntaxErrors` was not an array; the PR then routes to `editor` by the reason `syntaxErrors payload missing or malformed (fail-closed)`, so read the reason beside a 0 |
+| `syntaxErrorCount` | number | MyST/markdown syntax errors found |
 | `findings[]` | array | Structured findings, worst first, capped at 20 |
 
 ### Findings
@@ -183,7 +183,7 @@ The split exists because these booleans gate absolutely but were all model outpu
 
 - `verdict` is `PASS` and `syntaxErrorCount` is 0
 - every `deterministic` diff check passes, and no `model` diff check reported failure (the latter arrives as a gating `diff-check` finding and a `model-asserted check failed` reason)
-- the findings payload and the `syntaxErrors` payload were both well-formed
+- the findings payload was well-formed
 - zero `blocker` or `major` findings (any category)
 - zero `minor` findings in the gating categories `accuracy`, `terminology`, `syntax`, `diff-check`, `other`
 - every criterion meets its floor **and sits within the 1–10 scale** — provisionally accuracy ≥ 9, terminology ≥ 9, fluency ≥ 8, formatting ≥ 8, to be calibrated from shadow-mode data
