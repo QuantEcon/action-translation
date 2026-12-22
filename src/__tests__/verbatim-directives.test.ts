@@ -134,6 +134,16 @@ describe('plain fences around the exercise family (#170)', () => {
     expect(extractVerbatimBlocks(doc).map((block) => block.start)).toEqual([5]);
   });
 
+  // MyST reads colons without a directive as a div and parses what is in it, to
+  // the end of the page when nothing closes it.
+  it.each([
+    ['a named div', `::: note\n${EXERCISE}:::\n\n${EXERCISE}`, 2],
+    ['a bare div', `:::\n${EXERCISE}:::\n\n${EXERCISE}`, 2],
+    ['colons before text that nothing closes', `::: ordinary prose\n\n${EXERCISE}`, 1],
+  ])('finds an exercise in %s', (_name, doc, count) => {
+    expect(kinds(doc)).toEqual(Array(count).fill('exercise'));
+  });
+
   // CommonMark: a backtick fence has no backtick in its info string, so this
   // line is inline code in a paragraph.
   it('does not take a line of inline code for an opener', () => {

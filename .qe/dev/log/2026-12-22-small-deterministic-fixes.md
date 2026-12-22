@@ -48,10 +48,17 @@ The one re-review of those fixes found no must-fix or should-fix, only nits: the
 shows where it cut a long line and never splits a character, a lone carriage return ends the
 command's line too, and the FAQ says that nothing is translated on an open PR.
 
-**Tests.** 3,437 across 92 suites (3,331 at `9ec6a5c`). Every new guard was mutated, and a test
+**Copilot's automatic review** (2026-12-23, at `663a9ff`) left one thread, on `::: text`. MyST
+reads colons without a directive as a div and parses what is in it (`render_colon_fence` in
+MyST-Parser), and the walk took it for code, so an exercise in one was not seen. `main` saw it,
+and lost the one after the div instead. Both are seen now. No lecture in the source series uses
+that form.
+
+**Tests.** 3,440 across 92 suites (3,331 at `9ec6a5c`). Every new guard was mutated, and a test
 caught each mutation.
 
 **Not done.**
 - A supported language with no edition for that source (`\translate-resync ja`) still leaves
   every run quiet: no run can tell that no other one will answer.
-- Nothing here has run on GitHub.
+- On GitHub, only the refusal of a mistyped language has run (the live test of 2026-12-23, on
+  the test lane).

@@ -55641,7 +55641,7 @@ function extractVerbatimBlocks(content) {
     if (!rawDirective && marker[0] === "`" && rest.includes("`"))
       continue;
     const directive = rawDirective ? rawDirective.toLowerCase() : null;
-    const literal = !directive || !PROSE_DIRECTIVES.has(directive);
+    const literal = directive ? !PROSE_DIRECTIVES.has(directive) : marker[0] !== ":";
     if (!region && directive) {
       if (SIMPLE_DIRECTIVES.has(directive)) {
         region = { kind: directive, start: i, depth: stack.length, endName: null };
