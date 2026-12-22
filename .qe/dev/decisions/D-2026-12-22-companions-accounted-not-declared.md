@@ -70,6 +70,14 @@ PR body now warns under the failed files, per ToC, naming each entry to change b
 merging, and the failure issue repeats it. Repairing the entry in the PR itself is left to
 #259's third box, with the rest of the ToC rule.
 
+**A rename is new to the edition only when both its names are absent.** Translation reads the
+old path, so `isNewFile` means "no old copy". For the ToC, the body, the metadata and the
+failure issue, a rename with no old copy is new only if the edition answers 404 for the new
+path too; one the edition has under the new name (a resync after the rename was delivered)
+keeps its entry and is recovered at the new name. When that read fails, the run cannot tell,
+so the entry stays and no warning asks for a change: an instruction that could break a correct
+ToC is worse than none. Translation is unchanged.
+
 **The metadata's `reason` is the clause alone.** The first line of a translation error is in
 the body and the failure issue. Carrying it in the metadata too cost about 615 characters a
 file, so about 105 failures passed GitHub's 65,536-character body limit and the PR could not

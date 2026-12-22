@@ -97,3 +97,40 @@ surviving (it stripped the indent from the first sorted line); the rerun reads j
 treated as a lecture the edition has, so the ToC warning names the old name to change back to
 even if the edition lacks it.
 
+## Re-review (#502, at `4fb55b2`)
+
+Should-fix first, no must-fix. Each fix has a test that fails at `4fb55b2`.
+
+- **A lecture the edition has could count as new.** A rename's `isNewFile` is "no old copy",
+  and only the old path was read, so a rename the edition already had under its new name (a
+  resync after the rename was delivered) lost its ToC entry when it failed or was held back.
+  The body, the metadata and the failure issue called it new, and the issue offered `translate
+  init -f`, which overwrites. A rename whose old-path read failed while the edition had the new
+  name got a warning to change a correct entry back. Now a rename with no old copy, or whose
+  fetch failed, reads the new path, and it is new only on a 404 there
+  (`FileToSync.newPathInEdition`, `isNewToEdition`). When the edition has the new path, or the
+  read fails, the entry stays and no warning is given. Translation still reads `targetContent`.
+- **The failure issue listed entries that were not removed.** It paired each failed new file
+  with each filtered ToC above it. The orchestrator now records the entries it drops
+  (`droppedTocEntries`), and the issue lists those. The PR body names only the ToCs, not
+  pairs, so it was left as it is.
+- **The ToC's `root`** was left out of `renamedTocEntries`, so a failed rename of the root got
+  no warning. It counts now.
+- **Guards**: new bundle runs of six failed renames (one new, five the edition may have under
+  the new name), new lectures beside two ToCs (one listed in neither), a failed new lecture with
+  no PR opened, and an existing lecture held back beside a ToC change.
+
+**Breaks**: 44 run (the 29 from the follow-up, with N3a retargeted to the dropped entries, and 15
+against this round's code and the reviewer's list). 40 are killed. Four survive: the write filter
+alone, the delete filter alone, dropping `result.errors.push(...delivery.errors)`, and giving
+`renamedTocEntries` the source files in place of the commit's.
+- The first three need a record error, and none is reachable. A file ending in no state needs a
+  stage that drops a file without a reason, or a sent file the orchestrator neither processes nor
+  fails (no processor returns early). An unaccounted path needs the orchestrator to write a
+  file's paths before its parity check.
+- The fourth: a committed ToC differs from the source's only in translated captions, which list
+  no files, and in entries dropped for new failed files, which the warning skips. A sent ToC is
+  always committed: `processTocFile` throws only on empty content, which lists nothing.
+
+**Tests**: 3,394 → 3,402 across 93 suites.
+
