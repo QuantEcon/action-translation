@@ -576,6 +576,40 @@ describe('rebase mode, a new lecture the PR did not deliver (#259)', () => {
     expect(log.refUpdates).toHaveLength(1);
   });
 
+  it('leaves the entry of a failed file the edition had to the source, and reads nothing for it', () => {
+    // A failed rename of a lecture the edition has: not new, so its entry is
+    // the source's, as sync shipped it, and the PR body warns about it.
+    const withRename = {
+      ...PARTIAL,
+      failed: [
+        ...PARTIAL.failed,
+        {
+          path: 'lectures/b-new.md',
+          type: 'renamed',
+          previousPath: 'lectures/b.md',
+          reason: 'its translation failed',
+        },
+      ],
+    };
+    const run = runRebase(
+      'undelivered-rename',
+      partial({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor(withRename),
+          },
+        ],
+        source: { [`lectures/_toc.yml@${SOURCE_SHA}`]: `${TOC_WITH_NEW}  - file: b-new\n` },
+      })
+    );
+    const log = checkedLog(run, 0);
+
+    expect(log.requests.filter((line) => line.includes('lectures/b-new.md'))).toEqual([]);
+    expect(tocInTree(log)).toBe(`${TOC_AFTER}  - file: b-new\n`);
+  });
+
   it('keeps its entry when main has the lecture by now', () => {
     const run = runRebase(
       'undelivered-new-on-main',

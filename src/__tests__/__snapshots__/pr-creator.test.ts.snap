@@ -55,7 +55,7 @@ This PR contains automated translations from [QuantEcon/lecture-python](https://
 
 ### ⚠️ Files Failed
 
-This PR is partial: the file below was **not delivered**. It leaves that file as the edition has it, and does not advance its state file. The new file's entry has been removed from \`lectures/_toc.yml\` so the target build stays green; it returns with the file once it is delivered. The error details and recovery steps are in the failure issue this run opens on the source PR, \`Translation sync failed for PR #42 (zh-cn)\`: read it before merging.
+This PR is partial: the file below was **not delivered**. It leaves that file as the edition has it, and does not advance its state file. The new file's entry has been removed from \`lectures/_toc.yml\` so the target build stays green. A later sync puts it back only if it changes that ToC again, so once the file is in the edition, add its entry back by hand, where the source's ToC lists it. The error details and recovery steps are in the failure issue this run opens on the source PR, \`Translation sync failed for PR #42 (zh-cn)\`: read it before merging.
 
 - ❌ \`lectures/new_lecture.md\` (new to the edition): its translation failed
 

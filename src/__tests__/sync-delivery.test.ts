@@ -20,9 +20,11 @@ import {
   heldBackBy,
   NOT_DELIVERED_REASONS,
   NOTHING_TO_CHANGE_REASONS,
+  renamedTocEntries,
   RunFile,
   runFileOf,
   runFilesOf,
+  tocStem,
 } from '../sync-delivery.js';
 import { classifyChangedFiles, FileToSync } from '../sync-orchestrator.js';
 import { buildPrBody, parseTranslationSyncMetadata, PrCreatorConfig } from '../pr-creator.js';
@@ -478,5 +480,53 @@ describe('the record helpers', () => {
     expect(heldBackBy([a], [], 'why')).toEqual([
       { file: { path: 'lectures/a.md', type: 'markdown' }, reason: 'why' },
     ]);
+  });
+});
+
+describe('the ToC entries of failed renames (#259)', () => {
+  const rename = (path: string, previousPath: string, isNew = false) => ({
+    path,
+    type: 'renamed' as const,
+    previousPath,
+    isNew,
+    reason: 'its translation failed',
+  });
+  const TOC = 'format: jb-book\nroot: intro\nchapters:\n  - file: a-new\n  - file: sub/b-new.md\n';
+
+  it('finds each failed rename of a lecture the edition has that the ToC lists by its new name', () => {
+    expect(
+      renamedTocEntries(
+        [
+          rename('lectures/a-new.md', 'lectures/a.md'),
+          rename('lectures/sub/b-new.md', 'lectures/sub/b.md'),
+          // Not listed: a fragment, which a lecture includes.
+          rename('lectures/frag-new.md', 'lectures/frag.md'),
+          // New to the edition: its entry was left out instead (#156).
+          rename('lectures/n-new.md', 'lectures/n.md', true),
+          { path: 'lectures/x.md', type: 'markdown', isNew: false, reason: 'r' },
+        ],
+        [
+          { path: 'lectures/_toc.yml', content: TOC },
+          { path: 'lectures/a-new.md', content: 'not a ToC' },
+        ]
+      )
+    ).toEqual([
+      { toc: 'lectures/_toc.yml', listed: 'a-new', edition: 'a' },
+      { toc: 'lectures/_toc.yml', listed: 'sub/b-new', edition: 'sub/b' },
+    ]);
+  });
+
+  it('takes a ToC it cannot parse to list the rename', () => {
+    expect(
+      renamedTocEntries(
+        [rename('lectures/a-new.md', 'lectures/a.md')],
+        [{ path: 'lectures/_toc.yml', content: 'chapters: [unclosed' }]
+      )
+    ).toEqual([{ toc: 'lectures/_toc.yml', listed: 'a-new', edition: 'a' }]);
+  });
+
+  it('names a path as a ToC in its folder does', () => {
+    expect(tocStem('lectures/sub/b.md', 'lectures')).toBe('sub/b');
+    expect(tocStem('b.md', '.')).toBe('b');
   });
 });

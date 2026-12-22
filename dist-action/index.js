@@ -1354,14 +1354,14 @@ var require_util = __commonJS({
         }
         const port = url.port != null ? url.port : url.protocol === "https:" ? 443 : 80;
         let origin = url.origin != null ? url.origin : `${url.protocol || ""}//${url.hostname || ""}:${port}`;
-        let path9 = url.path != null ? url.path : `${url.pathname || ""}${url.search || ""}`;
+        let path11 = url.path != null ? url.path : `${url.pathname || ""}${url.search || ""}`;
         if (origin[origin.length - 1] === "/") {
           origin = origin.slice(0, origin.length - 1);
         }
-        if (path9 && path9[0] !== "/") {
-          path9 = `/${path9}`;
+        if (path11 && path11[0] !== "/") {
+          path11 = `/${path11}`;
         }
-        return new URL(`${origin}${path9}`);
+        return new URL(`${origin}${path11}`);
       }
       if (!isHttpOrHttpsPrefixed(url.origin || url.protocol)) {
         throw new InvalidArgumentError("Invalid URL protocol: the URL must start with `http:` or `https:`.");
@@ -1812,39 +1812,39 @@ var require_diagnostics = __commonJS({
       });
       diagnosticsChannel.channel("undici:client:sendHeaders").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin }
+          request: { method, path: path11, origin }
         } = evt;
-        debuglog("sending request to %s %s/%s", method, origin, path9);
+        debuglog("sending request to %s %s/%s", method, origin, path11);
       });
       diagnosticsChannel.channel("undici:request:headers").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin },
+          request: { method, path: path11, origin },
           response: { statusCode }
         } = evt;
         debuglog(
           "received response to %s %s/%s - HTTP %d",
           method,
           origin,
-          path9,
+          path11,
           statusCode
         );
       });
       diagnosticsChannel.channel("undici:request:trailers").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin }
+          request: { method, path: path11, origin }
         } = evt;
-        debuglog("trailers received from %s %s/%s", method, origin, path9);
+        debuglog("trailers received from %s %s/%s", method, origin, path11);
       });
       diagnosticsChannel.channel("undici:request:error").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin },
+          request: { method, path: path11, origin },
           error: error4
         } = evt;
         debuglog(
           "request to %s %s/%s errored - %s",
           method,
           origin,
-          path9,
+          path11,
           error4.message
         );
       });
@@ -1893,9 +1893,9 @@ var require_diagnostics = __commonJS({
         });
         diagnosticsChannel.channel("undici:client:sendHeaders").subscribe((evt) => {
           const {
-            request: { method, path: path9, origin }
+            request: { method, path: path11, origin }
           } = evt;
-          debuglog("sending request to %s %s/%s", method, origin, path9);
+          debuglog("sending request to %s %s/%s", method, origin, path11);
         });
       }
       diagnosticsChannel.channel("undici:websocket:open").subscribe((evt) => {
@@ -1958,7 +1958,7 @@ var require_request = __commonJS({
     var kHandler = /* @__PURE__ */ Symbol("handler");
     var Request = class {
       constructor(origin, {
-        path: path9,
+        path: path11,
         method,
         body,
         headers,
@@ -1973,11 +1973,11 @@ var require_request = __commonJS({
         expectContinue,
         servername
       }, handler2) {
-        if (typeof path9 !== "string") {
+        if (typeof path11 !== "string") {
           throw new InvalidArgumentError("path must be a string");
-        } else if (path9[0] !== "/" && !(path9.startsWith("http://") || path9.startsWith("https://")) && method !== "CONNECT") {
+        } else if (path11[0] !== "/" && !(path11.startsWith("http://") || path11.startsWith("https://")) && method !== "CONNECT") {
           throw new InvalidArgumentError("path must be an absolute URL or start with a slash");
-        } else if (invalidPathRegex.test(path9)) {
+        } else if (invalidPathRegex.test(path11)) {
           throw new InvalidArgumentError("invalid request path");
         }
         if (typeof method !== "string") {
@@ -2043,7 +2043,7 @@ var require_request = __commonJS({
         this.completed = false;
         this.aborted = false;
         this.upgrade = upgrade || null;
-        this.path = query ? buildURL(path9, query) : path9;
+        this.path = query ? buildURL(path11, query) : path11;
         this.origin = origin;
         this.idempotent = idempotent == null ? method === "HEAD" || method === "GET" : idempotent;
         this.blocking = blocking == null ? false : blocking;
@@ -6736,7 +6736,7 @@ var require_client_h1 = __commonJS({
       return method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && method !== "TRACE" && method !== "CONNECT";
     }
     function writeH1(client, request2) {
-      const { method, path: path9, host, upgrade, blocking, reset } = request2;
+      const { method, path: path11, host, upgrade, blocking, reset } = request2;
       let { body, headers, contentLength } = request2;
       const expectsPayload = method === "PUT" || method === "POST" || method === "PATCH" || method === "QUERY" || method === "PROPFIND" || method === "PROPPATCH";
       if (util2.isFormDataLike(body)) {
@@ -6817,7 +6817,7 @@ var require_client_h1 = __commonJS({
       if (blocking) {
         socket[kBlocking] = true;
       }
-      let header = `${method} ${path9} HTTP/1.1\r
+      let header = `${method} ${path11} HTTP/1.1\r
 `;
       if (typeof host === "string") {
         header += `host: ${host}\r
@@ -7346,7 +7346,7 @@ var require_client_h2 = __commonJS({
     }
     function writeH2(client, request2) {
       const session = client[kHTTP2Session];
-      const { method, path: path9, host, upgrade, expectContinue, signal, headers: reqHeaders } = request2;
+      const { method, path: path11, host, upgrade, expectContinue, signal, headers: reqHeaders } = request2;
       let { body } = request2;
       if (upgrade) {
         util2.errorRequest(client, request2, new Error("Upgrade not supported for H2"));
@@ -7443,7 +7443,7 @@ var require_client_h2 = __commonJS({
         });
         return true;
       }
-      headers[HTTP2_HEADER_PATH] = path9;
+      headers[HTTP2_HEADER_PATH] = path11;
       headers[HTTP2_HEADER_SCHEME] = "https";
       const expectsPayload = method === "PUT" || method === "POST" || method === "PATCH";
       if (body && typeof body.read === "function") {
@@ -7796,9 +7796,9 @@ var require_redirect_handler = __commonJS({
           return this.handler.onHeaders(statusCode, headers, resume, statusText);
         }
         const { origin, pathname, search } = util2.parseURL(new URL(this.location, this.opts.origin && new URL(this.opts.path, this.opts.origin)));
-        const path9 = search ? `${pathname}${search}` : pathname;
+        const path11 = search ? `${pathname}${search}` : pathname;
         this.opts.headers = cleanRequestHeaders(this.opts.headers, statusCode === 303, this.opts.origin !== origin);
-        this.opts.path = path9;
+        this.opts.path = path11;
         this.opts.origin = origin;
         this.opts.maxRedirections = 0;
         this.opts.query = null;
@@ -9037,10 +9037,10 @@ var require_proxy_agent = __commonJS({
         };
         const {
           origin,
-          path: path9 = "/",
+          path: path11 = "/",
           headers = {}
         } = opts;
-        opts.path = origin + path9;
+        opts.path = origin + path11;
         if (!("host" in headers) && !("Host" in headers)) {
           const { host } = new URL2(origin);
           headers.host = host;
@@ -11012,20 +11012,20 @@ var require_mock_utils = __commonJS({
       }
       return true;
     }
-    function safeUrl(path9) {
-      if (typeof path9 !== "string") {
-        return path9;
+    function safeUrl(path11) {
+      if (typeof path11 !== "string") {
+        return path11;
       }
-      const pathSegments = path9.split("?");
+      const pathSegments = path11.split("?");
       if (pathSegments.length !== 2) {
-        return path9;
+        return path11;
       }
       const qp = new URLSearchParams(pathSegments.pop());
       qp.sort();
       return [...pathSegments, qp.toString()].join("?");
     }
-    function matchKey(mockDispatch2, { path: path9, method, body, headers }) {
-      const pathMatch = matchValue(mockDispatch2.path, path9);
+    function matchKey(mockDispatch2, { path: path11, method, body, headers }) {
+      const pathMatch = matchValue(mockDispatch2.path, path11);
       const methodMatch = matchValue(mockDispatch2.method, method);
       const bodyMatch = typeof mockDispatch2.body !== "undefined" ? matchValue(mockDispatch2.body, body) : true;
       const headersMatch = matchHeaders(mockDispatch2, headers);
@@ -11047,7 +11047,7 @@ var require_mock_utils = __commonJS({
     function getMockDispatch(mockDispatches, key) {
       const basePath = key.query ? buildURL(key.path, key.query) : key.path;
       const resolvedPath = typeof basePath === "string" ? safeUrl(basePath) : basePath;
-      let matchedMockDispatches = mockDispatches.filter(({ consumed }) => !consumed).filter(({ path: path9 }) => matchValue(safeUrl(path9), resolvedPath));
+      let matchedMockDispatches = mockDispatches.filter(({ consumed }) => !consumed).filter(({ path: path11 }) => matchValue(safeUrl(path11), resolvedPath));
       if (matchedMockDispatches.length === 0) {
         throw new MockNotMatchedError(`Mock dispatch not matched for path '${resolvedPath}'`);
       }
@@ -11085,9 +11085,9 @@ var require_mock_utils = __commonJS({
       }
     }
     function buildKey(opts) {
-      const { path: path9, method, body, headers, query } = opts;
+      const { path: path11, method, body, headers, query } = opts;
       return {
-        path: path9,
+        path: path11,
         method,
         body,
         headers,
@@ -11550,10 +11550,10 @@ var require_pending_interceptors_formatter = __commonJS({
       }
       format(pendingInterceptors) {
         const withPrettyHeaders = pendingInterceptors.map(
-          ({ method, path: path9, data: { statusCode }, persist, times, timesInvoked, origin }) => ({
+          ({ method, path: path11, data: { statusCode }, persist, times, timesInvoked, origin }) => ({
             Method: method,
             Origin: origin,
-            Path: path9,
+            Path: path11,
             "Status code": statusCode,
             Persistent: persist ? PERSISTENT : NOT_PERSISTENT,
             Invocations: timesInvoked,
@@ -16432,9 +16432,9 @@ var require_util6 = __commonJS({
         }
       }
     }
-    function validateCookiePath(path9) {
-      for (let i = 0; i < path9.length; ++i) {
-        const code = path9.charCodeAt(i);
+    function validateCookiePath(path11) {
+      for (let i = 0; i < path11.length; ++i) {
+        const code = path11.charCodeAt(i);
         if (code < 32 || // exclude CTLs (0-31)
         code > 126 || // exclude DEL and non-ascii
         code === 59) {
@@ -19354,11 +19354,11 @@ var require_undici = __commonJS({
           if (typeof opts.path !== "string") {
             throw new InvalidArgumentError("invalid opts.path");
           }
-          let path9 = opts.path;
+          let path11 = opts.path;
           if (!opts.path.startsWith("/")) {
-            path9 = `/${path9}`;
+            path11 = `/${path11}`;
           }
-          url = new URL(util2.parseOrigin(url).origin + path9);
+          url = new URL(util2.parseOrigin(url).origin + path11);
         } else {
           if (!opts) {
             opts = typeof url === "object" ? url : {};
@@ -20661,7 +20661,7 @@ var require_path_utils = __commonJS({
     exports2.toPosixPath = toPosixPath;
     exports2.toWin32Path = toWin32Path;
     exports2.toPlatformPath = toPlatformPath;
-    var path9 = __importStar(require("path"));
+    var path11 = __importStar(require("path"));
     function toPosixPath(pth) {
       return pth.replace(/[\\]/g, "/");
     }
@@ -20669,7 +20669,7 @@ var require_path_utils = __commonJS({
       return pth.replace(/[/]/g, "\\");
     }
     function toPlatformPath(pth) {
-      return pth.replace(/[/\\]/g, path9.sep);
+      return pth.replace(/[/\\]/g, path11.sep);
     }
   }
 });
@@ -20752,7 +20752,7 @@ var require_io_util = __commonJS({
     exports2.tryGetExecutablePath = tryGetExecutablePath;
     exports2.getCmdPath = getCmdPath;
     var fs8 = __importStar(require("fs"));
-    var path9 = __importStar(require("path"));
+    var path11 = __importStar(require("path"));
     _a2 = fs8.promises, exports2.chmod = _a2.chmod, exports2.copyFile = _a2.copyFile, exports2.lstat = _a2.lstat, exports2.mkdir = _a2.mkdir, exports2.open = _a2.open, exports2.readdir = _a2.readdir, exports2.rename = _a2.rename, exports2.rm = _a2.rm, exports2.rmdir = _a2.rmdir, exports2.stat = _a2.stat, exports2.symlink = _a2.symlink, exports2.unlink = _a2.unlink;
     exports2.IS_WINDOWS = process.platform === "win32";
     function readlink(fsPath) {
@@ -20807,7 +20807,7 @@ var require_io_util = __commonJS({
         }
         if (stats && stats.isFile()) {
           if (exports2.IS_WINDOWS) {
-            const upperExt = path9.extname(filePath).toUpperCase();
+            const upperExt = path11.extname(filePath).toUpperCase();
             if (extensions.some((validExt) => validExt.toUpperCase() === upperExt)) {
               return filePath;
             }
@@ -20831,11 +20831,11 @@ var require_io_util = __commonJS({
           if (stats && stats.isFile()) {
             if (exports2.IS_WINDOWS) {
               try {
-                const directory = path9.dirname(filePath);
-                const upperName = path9.basename(filePath).toUpperCase();
+                const directory = path11.dirname(filePath);
+                const upperName = path11.basename(filePath).toUpperCase();
                 for (const actualName of yield (0, exports2.readdir)(directory)) {
                   if (upperName === actualName.toUpperCase()) {
-                    filePath = path9.join(directory, actualName);
+                    filePath = path11.join(directory, actualName);
                     break;
                   }
                 }
@@ -20947,7 +20947,7 @@ var require_io = __commonJS({
     exports2.which = which;
     exports2.findInPath = findInPath;
     var assert_1 = require("assert");
-    var path9 = __importStar(require("path"));
+    var path11 = __importStar(require("path"));
     var ioUtil = __importStar(require_io_util());
     function cp2(source_1, dest_1) {
       return __awaiter(this, arguments, void 0, function* (source, dest, options = {}) {
@@ -20956,7 +20956,7 @@ var require_io = __commonJS({
         if (destStat && destStat.isFile() && !force) {
           return;
         }
-        const newDest = destStat && destStat.isDirectory() && copySourceDirectory ? path9.join(dest, path9.basename(source)) : dest;
+        const newDest = destStat && destStat.isDirectory() && copySourceDirectory ? path11.join(dest, path11.basename(source)) : dest;
         if (!(yield ioUtil.exists(source))) {
           throw new Error(`no such file or directory: ${source}`);
         }
@@ -20968,7 +20968,7 @@ var require_io = __commonJS({
             yield cpDirRecursive(source, newDest, 0, force);
           }
         } else {
-          if (path9.relative(source, newDest) === "") {
+          if (path11.relative(source, newDest) === "") {
             throw new Error(`'${newDest}' and '${source}' are the same file`);
           }
           yield copyFile(source, newDest, force);
@@ -20980,7 +20980,7 @@ var require_io = __commonJS({
         if (yield ioUtil.exists(dest)) {
           let destExists = true;
           if (yield ioUtil.isDirectory(dest)) {
-            dest = path9.join(dest, path9.basename(source));
+            dest = path11.join(dest, path11.basename(source));
             destExists = yield ioUtil.exists(dest);
           }
           if (destExists) {
@@ -20991,7 +20991,7 @@ var require_io = __commonJS({
             }
           }
         }
-        yield mkdirP(path9.dirname(dest));
+        yield mkdirP(path11.dirname(dest));
         yield ioUtil.rename(source, dest);
       });
     }
@@ -21050,7 +21050,7 @@ var require_io = __commonJS({
         }
         const extensions = [];
         if (ioUtil.IS_WINDOWS && process.env["PATHEXT"]) {
-          for (const extension of process.env["PATHEXT"].split(path9.delimiter)) {
+          for (const extension of process.env["PATHEXT"].split(path11.delimiter)) {
             if (extension) {
               extensions.push(extension);
             }
@@ -21063,12 +21063,12 @@ var require_io = __commonJS({
           }
           return [];
         }
-        if (tool.includes(path9.sep)) {
+        if (tool.includes(path11.sep)) {
           return [];
         }
         const directories = [];
         if (process.env.PATH) {
-          for (const p of process.env.PATH.split(path9.delimiter)) {
+          for (const p of process.env.PATH.split(path11.delimiter)) {
             if (p) {
               directories.push(p);
             }
@@ -21076,7 +21076,7 @@ var require_io = __commonJS({
         }
         const matches = [];
         for (const directory of directories) {
-          const filePath = yield ioUtil.tryGetExecutablePath(path9.join(directory, tool), extensions);
+          const filePath = yield ioUtil.tryGetExecutablePath(path11.join(directory, tool), extensions);
           if (filePath) {
             matches.push(filePath);
           }
@@ -21206,7 +21206,7 @@ var require_toolrunner = __commonJS({
     var os2 = __importStar(require("os"));
     var events = __importStar(require("events"));
     var child = __importStar(require("child_process"));
-    var path9 = __importStar(require("path"));
+    var path11 = __importStar(require("path"));
     var io = __importStar(require_io());
     var ioUtil = __importStar(require_io_util());
     var timers_1 = require("timers");
@@ -21421,7 +21421,7 @@ var require_toolrunner = __commonJS({
       exec() {
         return __awaiter(this, void 0, void 0, function* () {
           if (!ioUtil.isRooted(this.toolPath) && (this.toolPath.includes("/") || IS_WINDOWS && this.toolPath.includes("\\"))) {
-            this.toolPath = path9.resolve(process.cwd(), this.options.cwd || process.cwd(), this.toolPath);
+            this.toolPath = path11.resolve(process.cwd(), this.options.cwd || process.cwd(), this.toolPath);
           }
           this.toolPath = yield io.which(this.toolPath, true);
           return new Promise((resolve4, reject) => __awaiter(this, void 0, void 0, function* () {
@@ -21974,7 +21974,7 @@ var require_core = __commonJS({
     var file_command_1 = require_file_command();
     var utils_1 = require_utils();
     var os2 = __importStar(require("os"));
-    var path9 = __importStar(require("path"));
+    var path11 = __importStar(require("path"));
     var oidc_utils_1 = require_oidc_utils();
     var ExitCode;
     (function(ExitCode2) {
@@ -22000,7 +22000,7 @@ var require_core = __commonJS({
       } else {
         (0, command_1.issueCommand)("add-path", {}, inputPath);
       }
-      process.env["PATH"] = `${inputPath}${path9.delimiter}${process.env["PATH"]}`;
+      process.env["PATH"] = `${inputPath}${path11.delimiter}${process.env["PATH"]}`;
     }
     function getInput2(name, options) {
       const val = process.env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`] || "";
@@ -22137,8 +22137,8 @@ var require_context = __commonJS({
           if ((0, fs_1.existsSync)(process.env.GITHUB_EVENT_PATH)) {
             this.payload = JSON.parse((0, fs_1.readFileSync)(process.env.GITHUB_EVENT_PATH, { encoding: "utf8" }));
           } else {
-            const path9 = process.env.GITHUB_EVENT_PATH;
-            process.stdout.write(`GITHUB_EVENT_PATH ${path9} does not exist${os_1.EOL}`);
+            const path11 = process.env.GITHUB_EVENT_PATH;
+            process.stdout.write(`GITHUB_EVENT_PATH ${path11} does not exist${os_1.EOL}`);
           }
         }
         this.eventName = process.env.GITHUB_EVENT_NAME;
@@ -27742,14 +27742,14 @@ function redactSensitive(body) {
   }
   return null;
 }
-async function checkCredentialsFileSafety(path9, onWarn = (m) => console.warn(`anthropic-sdk: ${m}`)) {
+async function checkCredentialsFileSafety(path11, onWarn = (m) => console.warn(`anthropic-sdk: ${m}`)) {
   if (typeof process === "undefined" || process.platform === "win32")
     return;
   const { fs: fs8 } = await Promise.resolve().then(() => (init_node(), node_exports));
-  let resolved = path9;
+  let resolved = path11;
   let st;
   try {
-    resolved = await fs8.promises.realpath(path9);
+    resolved = await fs8.promises.realpath(path11);
     st = await fs8.promises.stat(resolved);
   } catch {
     return;
@@ -27766,8 +27766,8 @@ async function checkCredentialsFileSafety(path9, onWarn = (m) => console.warn(`a
   }
 }
 async function writeCredentialsFileAtomic(targetPath, data) {
-  const { fs: fs8, path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-  const dir = path9.dirname(targetPath);
+  const { fs: fs8, path: path11 } = await Promise.resolve().then(() => (init_node(), node_exports));
+  const dir = path11.dirname(targetPath);
   await fs8.promises.mkdir(dir, { recursive: true, mode: 448 });
   const tmpPath = `${targetPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
@@ -28187,8 +28187,8 @@ var init_credentials = __esm({
         return null;
       }
       validateProfileName(profileName);
-      const { fs: fs8, path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      const configPath = path9.join(rootConfigPath, "configs", `${profileName}.json`);
+      const { fs: fs8, path: path11 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      const configPath = path11.join(rootConfigPath, "configs", `${profileName}.json`);
       let configRaw;
       try {
         configRaw = await fs8.promises.readFile(configPath, "utf-8");
@@ -28272,14 +28272,14 @@ var init_credentials = __esm({
         return null;
       }
       validateProfileName(profileName);
-      const { path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      return path9.join(rootConfigPath, "credentials", `${profileName}.json`);
+      const { path: path11 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      return path11.join(rootConfigPath, "credentials", `${profileName}.json`);
     };
     getRootConfigPath = async () => {
       if (!supportsLocalConfigFiles()) {
         return null;
       }
-      const { path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      const { path: path11 } = await Promise.resolve().then(() => (init_node(), node_exports));
       const configDir = readEnv("ANTHROPIC_CONFIG_DIR");
       if (configDir) {
         return configDir;
@@ -28288,21 +28288,21 @@ var init_credentials = __esm({
       if (os2 === "Windows") {
         const appData = readEnv("APPDATA");
         if (appData) {
-          return path9.join(appData, "Anthropic");
+          return path11.join(appData, "Anthropic");
         }
         const userProfile = readEnv("USERPROFILE");
         if (userProfile) {
-          return path9.join(userProfile, "AppData", "Roaming", "Anthropic");
+          return path11.join(userProfile, "AppData", "Roaming", "Anthropic");
         }
         return null;
       }
       const xdgConfigHome = readEnv("XDG_CONFIG_HOME");
       if (xdgConfigHome) {
-        return path9.join(xdgConfigHome, "anthropic");
+        return path11.join(xdgConfigHome, "anthropic");
       }
       const home = readEnv("HOME");
       if (home) {
-        return path9.join(home, ".config", "anthropic");
+        return path11.join(home, ".config", "anthropic");
       }
       return null;
     };
@@ -28319,8 +28319,8 @@ var init_credentials = __esm({
       if (profileName) {
         return profileName;
       }
-      const { fs: fs8, path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      const filePath = path9.join(rootConfigPath, "active_config");
+      const { fs: fs8, path: path11 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      const filePath = path11.join(rootConfigPath, "active_config");
       try {
         return (await fs8.promises.readFile(filePath, "utf-8")).trim() || "default";
       } catch (err) {
@@ -28334,21 +28334,21 @@ var init_credentials = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/lib/credentials/identity-token.mjs
-function identityTokenFromFile(path9) {
-  if (!path9) {
+function identityTokenFromFile(path11) {
+  if (!path11) {
     throw new AnthropicError("Identity token file path is empty");
   }
   return async () => {
     const { fs: fs8 } = await Promise.resolve().then(() => (init_node(), node_exports));
     let content;
     try {
-      content = await fs8.promises.readFile(path9, "utf-8");
+      content = await fs8.promises.readFile(path11, "utf-8");
     } catch (err) {
-      throw new AnthropicError(`Failed to read identity token file at ${path9}: ${err}`);
+      throw new AnthropicError(`Failed to read identity token file at ${path11}: ${err}`);
     }
     const token = content.trim();
     if (!token) {
-      throw new AnthropicError(`Identity token file at ${path9} is empty`);
+      throw new AnthropicError(`Identity token file at ${path11} is empty`);
     }
     return token;
   };
@@ -29675,12 +29675,12 @@ var init_path = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/path.mjs"() {
     init_error();
     EMPTY = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.create(null));
-    createPathTagFunction = (pathEncoder = encodeURIPath) => function path9(statics, ...params) {
+    createPathTagFunction = (pathEncoder = encodeURIPath) => function path11(statics, ...params) {
       if (statics.length === 1)
         return statics[0];
       let postPath = false;
       const invalidSegments = [];
-      const path10 = statics.reduce((previousValue, currentValue, index) => {
+      const path12 = statics.reduce((previousValue, currentValue, index) => {
         if (/[?#]/.test(currentValue)) {
           postPath = true;
         }
@@ -29697,7 +29697,7 @@ var init_path = __esm({
         }
         return previousValue + currentValue + (index === params.length ? "" : encoded);
       }, "");
-      const pathOnly = path10.split(/[?#]/, 1)[0];
+      const pathOnly = path12.split(/[?#]/, 1)[0];
       const invalidSegmentPattern = /(?<=^|\/)(?:\.|%2e){1,2}(?=\/|$)/gi;
       let match;
       while ((match = invalidSegmentPattern.exec(pathOnly)) !== null) {
@@ -29718,10 +29718,10 @@ var init_path = __esm({
         }, "");
         throw new AnthropicError(`Path parameters result in path with invalid segments:
 ${invalidSegments.map((e) => e.error).join("\n")}
-${path10}
+${path12}
 ${underline}`);
       }
-      return path10;
+      return path12;
     };
     path2 = /* @__PURE__ */ createPathTagFunction(encodeURIPath);
   }
@@ -46875,9 +46875,9 @@ var init_client = __esm({
         makeStatusError(status, error4, message, headers) {
           return APIError.generate(status, error4, message, headers);
         }
-        buildURL(path9, query, defaultBaseURL) {
+        buildURL(path11, query, defaultBaseURL) {
           const baseURL = !__classPrivateFieldGet(this, _BaseAnthropic_instances, "m", _BaseAnthropic_baseURLOverridden).call(this) && defaultBaseURL || this.baseURL;
-          const url = isAbsoluteURL(path9) ? new URL(path9) : new URL(baseURL + (baseURL.endsWith("/") && path9.startsWith("/") ? path9.slice(1) : path9));
+          const url = isAbsoluteURL(path11) ? new URL(path11) : new URL(baseURL + (baseURL.endsWith("/") && path11.startsWith("/") ? path11.slice(1) : path11));
           const defaultQuery = this.defaultQuery();
           const pathQuery = Object.fromEntries(url.searchParams);
           if (!isEmptyObj(defaultQuery) || !isEmptyObj(pathQuery)) {
@@ -46949,24 +46949,24 @@ var init_client = __esm({
         backendMiddleware() {
           return [];
         }
-        get(path9, opts) {
-          return this.methodRequest("get", path9, opts);
+        get(path11, opts) {
+          return this.methodRequest("get", path11, opts);
         }
-        post(path9, opts) {
-          return this.methodRequest("post", path9, opts);
+        post(path11, opts) {
+          return this.methodRequest("post", path11, opts);
         }
-        patch(path9, opts) {
-          return this.methodRequest("patch", path9, opts);
+        patch(path11, opts) {
+          return this.methodRequest("patch", path11, opts);
         }
-        put(path9, opts) {
-          return this.methodRequest("put", path9, opts);
+        put(path11, opts) {
+          return this.methodRequest("put", path11, opts);
         }
-        delete(path9, opts) {
-          return this.methodRequest("delete", path9, opts);
+        delete(path11, opts) {
+          return this.methodRequest("delete", path11, opts);
         }
-        methodRequest(method, path9, opts) {
+        methodRequest(method, path11, opts) {
           return this.request(Promise.resolve(opts).then((opts2) => {
-            return { method, path: path9, ...opts2 };
+            return { method, path: path11, ...opts2 };
           }));
         }
         request(options, remainingRetries = null) {
@@ -47087,8 +47087,8 @@ var init_client = __esm({
           armAbandonmentBackstop(response.body ?? response, controller);
           return { response, options, controller, requestLogID, retryOfRequestLogID, startTime };
         }
-        getAPIList(path9, Page2, opts) {
-          return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path9, ...opts2 })) : { method: "get", path: path9, ...opts });
+        getAPIList(path11, Page2, opts) {
+          return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path11, ...opts2 })) : { method: "get", path: path11, ...opts });
         }
         requestAPIList(Page2, options) {
           const request2 = this.makeRequest(options, null, void 0);
@@ -47206,14 +47206,14 @@ var init_client = __esm({
         }
         async buildRequest(inputOptions, { retryCount = 0 } = {}) {
           const options = { ...inputOptions };
-          const { method, path: path9, query, defaultBaseURL } = options;
+          const { method, path: path11, query, defaultBaseURL } = options;
           if (this._authState.resolution) {
             await this._authState.resolution;
           }
           if (!this._baseURLIsExplicit && this._authState.baseURL && this.baseURL !== this._authState.baseURL) {
             this.baseURL = this._authState.baseURL;
           }
-          const url = this.buildURL(path9, query, defaultBaseURL);
+          const url = this.buildURL(path11, query, defaultBaseURL);
           if ("timeout" in options)
             validatePositiveInteger("timeout", options.timeout);
           options.timeout = options.timeout ?? this.timeout;
@@ -51554,15 +51554,15 @@ function statusOf(error4) {
 function messageOf(error4) {
   return error4 instanceof Error ? error4.message : String(error4);
 }
-async function targetHasFile(client, target, path9) {
+async function targetHasFile(client, target, path11) {
   try {
-    await client.rest.repos.getContent({ owner: target.owner, repo: target.repo, path: path9 });
+    await client.rest.repos.getContent({ owner: target.owner, repo: target.repo, path: path11 });
     return true;
   } catch (error4) {
     const status = statusOf(error4);
     if (status === 404)
       return false;
-    throw new Error(`could not read ${path9} from ${target.owner}/${target.repo} (status ${status ?? "unknown"}): ${messageOf(error4)}`);
+    throw new Error(`could not read ${path11} from ${target.owner}/${target.repo} (status ${status ?? "unknown"}): ${messageOf(error4)}`);
   }
 }
 async function scopeChangedLectures(client, classified, target, docsFolder, logger) {
@@ -51590,28 +51590,28 @@ async function scopeChangedLectures(client, classified, target, docsFolder, logg
       };
     }
   }
-  const keep = async (path9, previousPath) => {
-    const decidingPath = previousPath ?? path9;
+  const keep = async (path11, previousPath) => {
+    const decidingPath = previousPath ?? path11;
     const statePath = stateFileFor(decidingPath, docsFolder);
-    const skip = (reason) => previousPath ? { path: path9, previousPath, statePath, reason } : { path: path9, statePath, reason };
+    const skip = (reason) => previousPath ? { path: path11, previousPath, statePath, reason } : { path: path11, statePath, reason };
     try {
       if (!await targetHasFile(client, target, statePath)) {
         skipped.push(skip("not-in-edition"));
-        logger.info(`${path9}: not synced \u2014 ${edition} has no ${statePath}`);
+        logger.info(`${path11}: not synced \u2014 ${edition} has no ${statePath}`);
         return false;
       }
       if (!await targetHasFile(client, target, decidingPath)) {
         skipped.push(skip("lecture-missing"));
-        logger.warning(`${path9}: not synced \u2014 ${edition} has ${statePath} but not ${decidingPath}, so the lecture is not translated from scratch. Restore the lecture or remove its state file.`);
+        logger.warning(`${path11}: not synced \u2014 ${edition} has ${statePath} but not ${decidingPath}, so the lecture is not translated from scratch. Restore the lecture or remove its state file.`);
         return false;
       }
     } catch (error4) {
-      const message = `Fetch failed (scope): ${path9}: ${messageOf(error4)}`;
+      const message = `Fetch failed (scope): ${path11}: ${messageOf(error4)}`;
       errors.push(message);
       logger.error(message);
       return false;
     }
-    inScope.push(path9);
+    inScope.push(path11);
     return true;
   };
   const changedMarkdownFiles = [];
@@ -51798,13 +51798,13 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
   const { owner, repo, baseSha } = params;
   const written = new Set(params.files.map((file) => file.path));
   const deletions = [];
-  for (const path9 of new Set(params.deletions)) {
-    if (written.has(path9))
+  for (const path11 of new Set(params.deletions)) {
+    if (written.has(path11))
       continue;
-    if (await existsAt(octokit, { owner, repo, path: path9, ref: baseSha }, logger, policy)) {
-      deletions.push(path9);
+    if (await existsAt(octokit, { owner, repo, path: path11, ref: baseSha }, logger, policy)) {
+      deletions.push(path11);
     } else {
-      logger.info(`${path9}: not in ${short(baseSha)}, so there is nothing to delete`);
+      logger.info(`${path11}: not in ${short(baseSha)}, so there is nothing to delete`);
     }
   }
   const tree = [
@@ -51814,7 +51814,7 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
       type: "blob",
       content: file.content
     })),
-    ...deletions.map((path9) => ({ path: path9, mode: "100644", type: "blob", sha: null }))
+    ...deletions.map((path11) => ({ path: path11, mode: "100644", type: "blob", sha: null }))
   ];
   if (tree.length === 0)
     return { unchanged: true };
@@ -51836,12 +51836,12 @@ function rebaseCommitMessage(params) {
     `Rebase translations onto ${params.baseBranch} (${short(params.baseSha)}) after #${params.mergedPrNumber}`,
     "",
     ...params.files.map((file) => file.path),
-    ...params.deletions.map((path9) => `deleted: ${path9}`)
+    ...params.deletions.map((path11) => `deleted: ${path11}`)
   ];
   return lines.join("\n");
 }
 function nothingLeftComment(params) {
-  const declared = params.declaredFiles.map((path9) => `- \`${path9}\``).join("\n");
+  const declared = params.declaredFiles.map((path11) => `- \`${path11}\``).join("\n");
   return `\u{1F5C2}\uFE0F **Closed: nothing left to carry.** After #${params.mergedPrNumber} was merged, this PR's translation was rebuilt on \`${params.baseBranch}\` (\`${short(params.baseSha)}\`), and the rebuilt files are identical to what \`${params.baseBranch}\` already holds.
 
 The files this PR declares:
@@ -52272,7 +52272,7 @@ async function githubLectureSetSource(client, source, docsFolder, ref, read, log
   if (data.truncated) {
     throw new Error(`GitHub truncated the file list of ${source.owner}/${source.repo} at ${shortRef(ref)}, so the lecture set cannot be read whole`);
   }
-  const files = data.tree.filter((entry) => entry.type === "blob" && typeof entry.path === "string").map((entry) => entry.path).filter((path9) => path9.startsWith(prefix)).map((path9) => path9.slice(prefix.length));
+  const files = data.tree.filter((entry) => entry.type === "blob" && typeof entry.path === "string").map((entry) => entry.path).filter((path11) => path11.startsWith(prefix)).map((path11) => path11.slice(prefix.length));
   return {
     files,
     read: (file) => file === TOC_FILE ? withRetry(`Reading ${prefix}${file} from ${where}`, () => read(`${prefix}${file}`, ref), logger, retry) : read(`${prefix}${file}`, ref)
@@ -52340,12 +52340,12 @@ async function placeOnLectureSet(client, source, read, classified, docsFolder, s
     logger.error(message);
   };
   const places = /* @__PURE__ */ new Map();
-  const place = async (path9) => {
+  const place = async (path11) => {
     try {
-      const membership = await after.reader.membership(docsRelativePath(path9, docsFolder));
+      const membership = await after.reader.membership(docsRelativePath(path11, docsFolder));
       return membership === "outside" ? "outside" : "in";
     } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${failure(error4, sha)}, so whether it is in the lecture set is unknown. It was not synced.`);
+      recordError(`Fetch failed (lecture set): ${path11}: ${failure(error4, sha)}, so whether it is in the lecture set is unknown. It was not synced.`);
       return "error";
     }
   };
@@ -52385,18 +52385,18 @@ async function placeOnLectureSet(client, source, read, classified, docsFolder, s
       for (const doc of before.toc.documents) {
         if (after.toc.documents.includes(doc) || !after.files.has(doc))
           continue;
-        const path9 = `${prefix}${doc}`;
-        const known = places.get(path9);
+        const path11 = `${prefix}${doc}`;
+        const known = places.get(path11);
         if (known === "outside" || known === void 0 && await stillOutside(after, sha, doc)) {
-          tocRemoved.push(path9);
+          tocRemoved.push(path11);
         }
       }
       for (const doc of after.toc.documents) {
-        const path9 = `${prefix}${doc}`;
-        if (before.toc.documents.includes(doc) || changed.has(path9))
+        const path11 = `${prefix}${doc}`;
+        if (before.toc.documents.includes(doc) || changed.has(path11))
           continue;
         if (await stillOutside(before, parent, doc))
-          tocAdded.push(path9);
+          tocAdded.push(path11);
       }
     }
   }
@@ -52418,8 +52418,8 @@ async function placeOnLectureSet(client, source, read, classified, docsFolder, s
     }
     return where === "in";
   });
-  for (const path9 of tocRemoved) {
-    logger.info(`${path9}: taken out of ${tocPath} and kept in the docs folder \u2014 ${edition} keeps its translation, which sync no longer updates`);
+  for (const path11 of tocRemoved) {
+    logger.info(`${path11}: taken out of ${tocPath} and kept in the docs folder \u2014 ${edition} keeps its translation, which sync no longer updates`);
   }
   return {
     classified: { ...classified, changedMarkdownFiles, renamedMarkdownFiles },
@@ -52440,34 +52440,34 @@ async function findLectureSetGaps(client, target, docsFolder, input, logger) {
     errors.push(message);
     logger.error(message);
   };
-  for (const path9 of input.tocAdded) {
+  for (const path11 of input.tocAdded) {
     try {
       tocAdded.push({
-        path: path9,
-        inEdition: await targetHasFile(client, target, stateFileFor(path9, docsFolder))
+        path: path11,
+        inEdition: await targetHasFile(client, target, stateFileFor(path11, docsFolder))
       });
     } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${messageOf3(error4)}, so the catch-up for this lecture, which this PR adds to the ToC without delivering it, is unknown.`);
+      recordError(`Fetch failed (lecture set): ${path11}: ${messageOf3(error4)}, so the catch-up for this lecture, which this PR adds to the ToC without delivering it, is unknown.`);
     }
   }
   const delivered = new Set(input.delivered.map((lecture) => lecture.path));
   const includedBy = /* @__PURE__ */ new Map();
   for (const lecture of input.delivered) {
     for (const file of includesOf(lecture.content, docsRelativePath(lecture.path, docsFolder))) {
-      const path9 = `${prefix}${file}`;
-      if (delivered.has(path9) || input.sourceFiles && !input.sourceFiles.has(file))
+      const path11 = `${prefix}${file}`;
+      if (delivered.has(path11) || input.sourceFiles && !input.sourceFiles.has(file))
         continue;
-      includedBy.set(path9, [...includedBy.get(path9) ?? [], lecture.path]);
+      includedBy.set(path11, [...includedBy.get(path11) ?? [], lecture.path]);
     }
   }
-  for (const [path9, by] of includedBy) {
+  for (const [path11, by] of includedBy) {
     try {
-      if (!await targetHasFile(client, target, path9)) {
-        missingIncludes.push({ path: path9, includedBy: by });
-        logger.warning(`${path9}: ${by.join(", ")} ${by.length === 1 ? "includes" : "include"} it, and ${target.owner}/${target.repo} does not have it`);
+      if (!await targetHasFile(client, target, path11)) {
+        missingIncludes.push({ path: path11, includedBy: by });
+        logger.warning(`${path11}: ${by.join(", ")} ${by.length === 1 ? "includes" : "include"} it, and ${target.owner}/${target.repo} does not have it`);
       }
     } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${messageOf3(error4)}, so whether the edition has this file, which ${by.join(", ")} ${by.length === 1 ? "includes" : "include"}, is unknown.`);
+      recordError(`Fetch failed (lecture set): ${path11}: ${messageOf3(error4)}, so whether the edition has this file, which ${by.join(", ")} ${by.length === 1 ? "includes" : "include"}, is unknown.`);
     }
   }
   return { tocAdded, missingIncludes, errors };
@@ -52568,17 +52568,34 @@ function formatFailedFilesNotice(notice2) {
   let tocSentence = "";
   if (newOnes > 0) {
     const tocs = notice2.filteredTocPaths.map((p) => `\`${p}\``).join(", ");
-    tocSentence = notice2.filteredTocPaths.length > 0 ? `${single ? "The new file's entry has" : "The new files' entries have"} been removed from ${tocs} so the target build stays green; ${single ? "it returns with the file once it is" : "the entries return with the files once they are"} delivered. ` : `No \`_toc.yml\` was part of this sync, so nothing was removed from it \u2014 if the target's TOC already lists ${single ? "the new file" : "the new files"}, its build will fail until ${single ? "it is" : "they are"} delivered. `;
+    tocSentence = notice2.filteredTocPaths.length > 0 ? `${single ? "The new file's entry has" : "The new files' entries have"} been removed from ${tocs} so the target build stays green. A later sync puts ${single ? "it" : "them"} back only if it changes that ToC again, so once ${single ? "the file is" : "a file is"} in the edition, add its entry back by hand, where the source's ToC lists it. ` : `No \`_toc.yml\` was part of this sync, so nothing was removed from it \u2014 if the target's TOC already lists ${single ? "the new file" : "the new files"}, its build will fail until ${single ? "it is" : "they are"} delivered. `;
   }
   const issue = notice2.failureIssue ? `The error details and recovery steps are in the failure issue this run opens on the source PR, \`${notice2.failureIssue}\`: read it before merging.` : "This run is in test mode, so it opens no failure issue: its log has the error details.";
   const one = failed.length === 1;
+  const renamed = formatRenamedTocWarning(notice2.renamedTocEntries ?? []);
   return `
 
 ${FILES_FAILED_HEADING}
 
 This PR is partial: ${one ? "the file below was" : "the files below were"} **not delivered**. It leaves ${one ? "that file" : "each"} as the edition has it, and does not advance ${one ? "its state file" : "their state files"}. ${tocSentence}${issue}
 
-${lines.join("\n")}`;
+${lines.join("\n")}${renamed}`;
+}
+function andList(items) {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+function formatRenamedTocWarning(entries) {
+  const tocs = [...new Set(entries.map((e) => e.toc))];
+  return tocs.map((toc) => {
+    const at = entries.filter((e) => e.toc === toc);
+    const one = at.length === 1;
+    const listed = andList(at.map((e) => `\`${e.listed}\``));
+    const edition = andList(at.map((e) => `\`${e.edition}\``));
+    const back = at.map((e) => `\`${e.listed}\` to \`${e.edition}\``).join(", ");
+    return `
+
+\u26A0\uFE0F **Change this PR's ToC before merging.** \`${toc}\` comes from the source, so it lists ${listed}, the new ${one ? "name of a rename" : "names of renames"} this PR did not deliver, and not ${edition}, the ${one ? "name" : "names"} the edition has ${one ? "the lecture" : "the lectures"} under. The target build fails until ${one ? "the entry is" : "the entries are"} changed back: ${back}. Once ${one ? "the rename is" : "a rename is"} delivered, change ${one ? "it" : "its entry"} to the new name again.`;
+  }).join("");
 }
 function formatNoChangeNotice(notice2) {
   const explained = notice2?.explained ?? [];
@@ -52823,7 +52840,7 @@ ${lines.join("\n")}`;
       type: f.type,
       ...f.previousPath ? { previousPath: f.previousPath } : {},
       ...f.isNew ? { isNew: true } : {},
-      reason: f.detail ? `${f.reason}: ${f.detail}` : f.reason
+      reason: f.reason
     }));
   }
   const metadataJson = JSON.stringify(metadata, null, 2).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
@@ -52942,23 +52959,23 @@ function namesAnotherSource(blockSourceRepo, sourceRepo) {
 var LANGUAGE_CODE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
 var CLAUDE_MODEL_ID = /^claude-[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 var UNKNOWN_SOURCE_SHA = "unknown";
-function metadataPathProblems(field, path9, docsFolder) {
-  if (typeof path9 !== "string" || path9 === "")
+function metadataPathProblems(field, path11, docsFolder) {
+  if (typeof path11 !== "string" || path11 === "")
     return [`${field} is not a non-empty string`];
-  if (/[\u0000-\u001f\u007f\\]/.test(path9)) {
-    return [`${field} ${JSON.stringify(path9)} contains a control character or a backslash`];
+  if (/[\u0000-\u001f\u007f\\]/.test(path11)) {
+    return [`${field} ${JSON.stringify(path11)} contains a control character or a backslash`];
   }
-  if (path9.startsWith("/"))
-    return [`${field} ${JSON.stringify(path9)} is absolute`];
-  if (path9.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
-    return [`${field} ${JSON.stringify(path9)} is not in canonical form`];
+  if (path11.startsWith("/"))
+    return [`${field} ${JSON.stringify(path11)} is absolute`];
+  if (path11.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return [`${field} ${JSON.stringify(path11)} is not in canonical form`];
   }
-  if (path9.toLowerCase().startsWith(".github/")) {
-    return [`${field} ${JSON.stringify(path9)} is under .github/`];
+  if (path11.toLowerCase().startsWith(".github/")) {
+    return [`${field} ${JSON.stringify(path11)} is under .github/`];
   }
-  if (docsFolder !== "" && !path9.startsWith(docsFolder) && !path9.startsWith(STATE_FOLDER)) {
+  if (docsFolder !== "" && !path11.startsWith(docsFolder) && !path11.startsWith(STATE_FOLDER)) {
     return [
-      `${field} ${JSON.stringify(path9)} is outside the docs folder (${docsFolder}) and ${STATE_FOLDER}`
+      `${field} ${JSON.stringify(path11)} is outside the docs folder (${docsFolder}) and ${STATE_FOLDER}`
     ];
   }
   return [];
@@ -54879,16 +54896,16 @@ function updateHeadingMap(existingMap, sourceSections, targetSections, titleHead
   const processSections = (sourceSecs, targetSecs, parentPath = "", level = 0) => {
     sourceSecs.forEach((sourceSection, i) => {
       const sourceHeading = cleanHeading(sourceSection.heading);
-      const path9 = parentPath ? `${parentPath}${PATH_SEPARATOR}${sourceHeading}` : sourceHeading;
-      currentSourcePaths.add(path9);
+      const path11 = parentPath ? `${parentPath}${PATH_SEPARATOR}${sourceHeading}` : sourceHeading;
+      currentSourcePaths.add(path11);
       const targetSection = targetSecs[i];
       if (targetSection) {
         const targetHeading = cleanHeading(targetSection.heading);
-        updated.set(path9, targetHeading);
+        updated.set(path11, targetHeading);
         if (sourceSection.subsections.length > 0 && targetSection.subsections.length > 0) {
-          processSections(sourceSection.subsections, targetSection.subsections, path9, level + 1);
+          processSections(sourceSection.subsections, targetSection.subsections, path11, level + 1);
         } else if (sourceSection.subsections.length > 0) {
-          addSourceSubsections(sourceSection.subsections, path9);
+          addSourceSubsections(sourceSection.subsections, path11);
         }
       }
     });
@@ -54896,10 +54913,10 @@ function updateHeadingMap(existingMap, sourceSections, targetSections, titleHead
   const addSourceSubsections = (subsections, parentPath) => {
     for (const sub of subsections) {
       const subHeading = cleanHeading(sub.heading);
-      const path9 = `${parentPath}${PATH_SEPARATOR}${subHeading}`;
-      currentSourcePaths.add(path9);
+      const path11 = `${parentPath}${PATH_SEPARATOR}${subHeading}`;
+      currentSourcePaths.add(path11);
       if (sub.subsections.length > 0) {
-        addSourceSubsections(sub.subsections, path9);
+        addSourceSubsections(sub.subsections, path11);
       }
     }
   };
@@ -54935,8 +54952,8 @@ function serializeHeadingMap(map2, title) {
 }
 function lookupTargetHeading(sourceHeading, headingMap, parentPath) {
   const clean = MystParser.stripMystRoles(sourceHeading.replace(/^#+\s+/, "").trim());
-  const path9 = parentPath ? `${parentPath}${PATH_SEPARATOR}${clean}` : clean;
-  const translation = headingMap.get(path9);
+  const path11 = parentPath ? `${parentPath}${PATH_SEPARATOR}${clean}` : clean;
+  const translation = headingMap.get(path11);
   if (translation) {
     return translation;
   }
@@ -54944,7 +54961,7 @@ function lookupTargetHeading(sourceHeading, headingMap, parentPath) {
   if (simple) {
     return simple;
   }
-  const pathLower = path9.toLowerCase();
+  const pathLower = path11.toLowerCase();
   const cleanLower = clean.toLowerCase();
   for (const [key, value] of headingMap) {
     const keyLower = key.toLowerCase();
@@ -55918,8 +55935,8 @@ async function readGlossaryFile(file) {
 function formatGlossaryTerms(glossary, targetLanguage) {
   return glossary.terms.filter((t) => typeof t[targetLanguage] === "string" && t[targetLanguage] !== "").map((t) => `- "${t.en}" \u2192 "${t[targetLanguage]}"${t.context ? ` (${t.context})` : ""}`).join("\n");
 }
-function isDocsMarkdownPath(path9, docsFolder) {
-  return typeof path9 === "string" && path9.startsWith(docsFolder) && path9.endsWith(".md");
+function isDocsMarkdownPath(path11, docsFolder) {
+  return typeof path11 === "string" && path11.startsWith(docsFolder) && path11.endsWith(".md");
 }
 function isMovedOutOfDocs(file, docsFolder) {
   return file.status === "renamed" && isDocsMarkdownPath(file.previous_filename, docsFolder) && typeof file.filename === "string" && !file.filename.startsWith(docsFolder);
@@ -55927,7 +55944,7 @@ function isMovedOutOfDocs(file, docsFolder) {
 function findRenamesOut(files, docsFolder) {
   const renamesOut = { notMarkdown: [] };
   const toc = `${docsFolder}_toc.yml`;
-  const outside = (path9) => typeof path9 === "string" && !path9.startsWith(docsFolder);
+  const outside = (path11) => typeof path11 === "string" && !path11.startsWith(docsFolder);
   for (const file of files) {
     if (file.status !== "renamed" || typeof file.previous_filename !== "string")
       continue;
@@ -56764,9 +56781,9 @@ function messageOf4(error4) {
 }
 function githubPremiseReader(octokit, source, edition) {
   return {
-    async readSource(path9, ref) {
+    async readSource(path11, ref) {
       try {
-        const { data } = await octokit.rest.repos.getContent({ ...source, path: path9, ref });
+        const { data } = await octokit.rest.repos.getContent({ ...source, path: path11, ref });
         if (!data || !("content" in data))
           return void 0;
         return Buffer.from(data.content, "base64").toString("utf-8");
@@ -56974,6 +56991,7 @@ async function checkSyncPremise(input, reader, logger) {
 }
 
 // dist/sync-delivery.js
+var path7 = __toESM(require("path"), 1);
 var NOT_DELIVERED_REASONS = {
   lectureSetUnread: "its place in the lecture set could not be read",
   scopeUnread: "whether this edition takes it (`sync-scope: existing`) could not be read",
@@ -57000,13 +57018,13 @@ function runFileOf(file) {
   return file.type === "renamed" && file.previousFilename ? { path: file.filename, type: file.type, previousPath: file.previousFilename } : { path: file.filename, type: file.type };
 }
 function runFilesOf(classified) {
-  const path9 = (file) => file.filename;
+  const path11 = (file) => file.filename;
   return [
-    ...classified.changedMarkdownFiles.map((f) => ({ path: path9(f), type: "markdown" })),
-    ...classified.renamedMarkdownFiles.map((f) => f.previous_filename ? { path: path9(f), type: "renamed", previousPath: f.previous_filename } : { path: path9(f), type: "renamed" }),
-    ...classified.changedTocFiles.map((f) => ({ path: path9(f), type: "toc" })),
-    ...classified.removedMarkdownFiles.map((f) => ({ path: path9(f), type: "removed" })),
-    ...classified.removedTocFiles.map((f) => ({ path: path9(f), type: "removed" }))
+    ...classified.changedMarkdownFiles.map((f) => ({ path: path11(f), type: "markdown" })),
+    ...classified.renamedMarkdownFiles.map((f) => f.previous_filename ? { path: path11(f), type: "renamed", previousPath: f.previous_filename } : { path: path11(f), type: "renamed" }),
+    ...classified.changedTocFiles.map((f) => ({ path: path11(f), type: "toc" })),
+    ...classified.removedMarkdownFiles.map((f) => ({ path: path11(f), type: "removed" })),
+    ...classified.removedTocFiles.map((f) => ({ path: path11(f), type: "removed" }))
   ];
 }
 function filesDropped(before, after, excluded = /* @__PURE__ */ new Set()) {
@@ -57020,8 +57038,8 @@ function heldBackBy(before, after, reason) {
 function unexplainedError(file, why) {
   return `Not accounted for: ${file.path}: ${why}. Every file a sync run sets out to sync must end delivered, failed with a reason, or with no change required; this one is recorded as not delivered (QuantEcon/action-translation#259).`;
 }
-function unaccountedError(path9, deleted) {
-  return `Not accounted for: ${path9}: the run ${deleted ? "deleted" : "wrote"} it, but no file this PR delivers accounts for it, so it was left out of the PR (QuantEcon/action-translation#259).`;
+function unaccountedError(path11, deleted) {
+  return `Not accounted for: ${path11}: the run ${deleted ? "deleted" : "wrote"} it, but no file this PR delivers accounts for it, so it was left out of the PR (QuantEcon/action-translation#259).`;
 }
 function computeDelivery(input) {
   const { result, docsFolder } = input;
@@ -57131,16 +57149,43 @@ function failedFiles(record, newFiles = []) {
     }
   ] : []);
 }
+function tocStem(file, tocDir) {
+  const relative2 = tocDir === "." || tocDir === "" ? file : path7.posix.relative(tocDir, file);
+  return relative2.replace(/\.md$/, "");
+}
+function renamedTocEntries(failed, tocs) {
+  const renames = failed.flatMap((f) => f.type === "renamed" && f.previousPath && !f.isNew ? [{ path: f.path, previousPath: f.previousPath }] : []);
+  const entries = [];
+  for (const toc of tocs) {
+    if (path7.posix.basename(toc.path) !== "_toc.yml")
+      continue;
+    const dir = path7.posix.dirname(toc.path);
+    let listed;
+    try {
+      listed = new Set(collectTocFiles(load(toc.content)).map((f) => f.replace(/\.md$/, "")));
+    } catch {
+      listed = void 0;
+    }
+    for (const rename of renames) {
+      const stem = tocStem(rename.path, dir);
+      if (listed && !listed.has(stem))
+        continue;
+      entries.push({ toc: toc.path, listed: stem, edition: tocStem(rename.previousPath, dir) });
+    }
+  }
+  return entries;
+}
 function explainedFiles(record) {
   return record.files.flatMap((entry) => entry.state === "explained" ? [{ path: entry.file.path, reason: entry.reason }] : []);
 }
 
 // dist/recovery-advice.js
+var path8 = __toESM(require("path"), 1);
 function failureIssueTitle(prNumber, targetLanguage) {
   return `Translation sync failed for PR #${prNumber} (${targetLanguage})`;
 }
-function fileArgument(path9, docsFolder) {
-  return docsRelativePath(path9, docsFolder);
+function fileArgument(path11, docsFolder) {
+  return docsRelativePath(path11, docsFolder);
 }
 function failedLectureLine(lecture, docsFolder, stillOpen) {
   const arg = fileArgument(lecture.file, docsFolder);
@@ -57262,19 +57307,34 @@ function buildFailureIssueBody(input) {
     "",
     `### Recovery`,
     "",
-    ...failureRecoveryLines(input)
+    ...failureRecoveryLines(input),
+    ...tocLines(input.tocEntries)
   ].join("\n");
+}
+function tocLines(entries) {
+  const removed = entries?.removed ?? [];
+  const renamed = entries?.renamed ?? [];
+  if (removed.length === 0 && renamed.length === 0)
+    return [];
+  const stem = (file, toc) => tocStem(file, path8.posix.dirname(toc));
+  return [
+    "",
+    "**The ToC.** The translation PR's `_toc.yml` needs a change by hand for the lectures this run did not deliver: `translate init -f` and `translate forward -f` do not change a `_toc.yml` the edition has, and a later sync mirrors the source's ToC only when the source PR it syncs changes the ToC.",
+    "",
+    ...removed.map(({ file, toc }) => `- \`${stem(file, toc)}\` in \`${toc}\`: this sync left it out, as the edition does not have \`${file}\`. Add it back where the source's ToC lists it once the lecture is in the edition.`),
+    ...renamed.map((entry) => `- \`${entry.listed}\` in \`${entry.toc}\`: the translation PR lists the new name, which the edition does not have. Change it back to \`${entry.edition}\` before merging that PR, and to \`${entry.listed}\` again once the rename is delivered.`)
+  ];
 }
 function isResyncPull(metadata, headRef) {
   return metadata.mode === "resync" || metadata.mode === void 0 && isResyncBranch(headRef);
 }
 function resyncNotRebuiltComment(input) {
-  const lectures = input.overlapping.filter((path9) => path9.endsWith(".md")).map((path9) => `\`${fileArgument(path9, input.docsFolder)}\``);
+  const lectures = input.overlapping.filter((path11) => path11.endsWith(".md")).map((path11) => `\`${fileArgument(path11, input.docsFolder)}\``);
   const files = lectures.length > 0 ? ` (here: ${lectures.join(", ")})` : "";
   return [
     `\u26A0\uFE0F **Not rebased** after #${input.mergedPrNumber} was merged.`,
     "",
-    `#${input.mergedPrNumber} changed ${listOf(input.overlapping.map((path9) => `\`${path9}\``))}, which this PR changes too. This PR was made by \`translate forward\`, which regenerates a whole lecture, so there is no source change for the rebase to run again: its branch was left as it was, and nothing was translated.`,
+    `#${input.mergedPrNumber} changed ${listOf(input.overlapping.map((path11) => `\`${path11}\``))}, which this PR changes too. This PR was made by \`translate forward\`, which regenerates a whole lecture, so there is no source change for the rebase to run again: its branch was left as it was, and nothing was translated.`,
     "",
     `Resolve the conflicts by hand, or close this PR and regenerate the lecture with \`translate forward -f <file>\`${files}, run from a checkout of the source's default branch against the edition's current \`main\`, where \`<file>\` is the lecture's path inside the docs folder. \`translate forward\` regenerates the whole lecture, so on a lecture that has been natively reviewed, carry the changes in by hand instead.`
   ].join("\n");
@@ -57286,7 +57346,7 @@ function rebaseFailureComment(input) {
   const deleted = input.deletedSinceOpened ?? [];
   const added = input.addedOnMainSinceOpened ?? [];
   const held = [...deleted, ...added];
-  const lectures = input.overlapping.filter((path9) => path9.endsWith(".md") && !held.some((d) => d.path === path9 || d.editionPath === path9)).map((path9) => `\`${fileArgument(path9, input.docsFolder)}\``);
+  const lectures = input.overlapping.filter((path11) => path11.endsWith(".md") && !held.some((d) => d.path === path11 || d.editionPath === path11)).map((path11) => `\`${fileArgument(path11, input.docsFolder)}\``);
   const files = lectures.length > 0 ? ` (here: ${lectures.join(", ")})` : "";
   const lines = [
     `\u26A0\uFE0F **Automatic rebase failed** after #${input.mergedPrNumber} was merged.`,
@@ -57310,10 +57370,10 @@ function rebaseFailureComment(input) {
   const heldBack = input.heldBack ?? [];
   if (heldBack.length > 0) {
     lines.push(...formatRebasePremiseRecovery(heldBack, input.docsFolder, input.metadata?.targetLanguage ?? "<language>"), "");
-    const others = input.overlapping.filter((path9) => !heldBack.some((lecture) => lecture.file === path9 || lecture.previousPath === path9));
+    const others = input.overlapping.filter((path11) => !heldBack.some((lecture) => lecture.file === path11 || lecture.previousPath === path11));
     if (others.length > 0) {
       const one = others.length === 1;
-      lines.push(`The rest of this PR was left as it was too. Where it overlaps #${input.mergedPrNumber}, in ${listOf(others.map((path9) => `\`${path9}\``))}, its branch may now conflict with \`main\`: resolve ${one ? "that" : "those"} by hand on this branch, since the rebase does not rebuild this PR while ${heldBack.length === 1 ? "the lecture above stops" : "the lectures above stop"} it.`, "");
+      lines.push(`The rest of this PR was left as it was too. Where it overlaps #${input.mergedPrNumber}, in ${listOf(others.map((path11) => `\`${path11}\``))}, its branch may now conflict with \`main\`: resolve ${one ? "that" : "those"} by hand on this branch, since the rebase does not rebuild this PR while ${heldBack.length === 1 ? "the lecture above stops" : "the lectures above stop"} it.`, "");
     }
     if (unread.length === 0 && failedReads.length === 0 && !input.otherErrors) {
       return lines.slice(0, -1).join("\n");
@@ -57476,7 +57536,7 @@ async function runDeterministicDiffChecks(parser, pairs2, targetLanguage) {
 
 // dist/review-verdict.js
 var fs7 = __toESM(require("fs"), 1);
-var path7 = __toESM(require("path"), 1);
+var path9 = __toESM(require("path"), 1);
 var REVIEW_VERDICT_MARKER = "translation-review-verdict";
 var REVIEW_VERDICT_SCHEMA_VERSION = 1;
 var DIFF_EVALUATION_UNPARSEABLE = "diff evaluation returned no parseable verdict";
@@ -57520,7 +57580,7 @@ function resolvePackageVersion() {
     return _cachedPackageVersion;
   if (typeof __dirname === "string") {
     try {
-      const pkgPath = path7.resolve(__dirname, "../package.json");
+      const pkgPath = path9.resolve(__dirname, "../package.json");
       const pkg = JSON.parse(fs7.readFileSync(pkgPath, "utf-8"));
       if (pkg.name === "action-translation" && typeof pkg.version === "string") {
         _cachedPackageVersion = pkg.version;
@@ -57529,7 +57589,7 @@ function resolvePackageVersion() {
     } catch {
     }
     try {
-      const pkgPath = path7.resolve(__dirname, "../../package.json");
+      const pkgPath = path9.resolve(__dirname, "../../package.json");
       const pkg = JSON.parse(fs7.readFileSync(pkgPath, "utf-8"));
       if (pkg.name === "action-translation" && typeof pkg.version === "string") {
         _cachedPackageVersion = pkg.version;
@@ -57891,20 +57951,20 @@ function unparseableDiffQuality(attempts) {
   };
 }
 var FileContentOmittedError = class extends Error {
-  constructor(side, path9, ref, size) {
-    super(`Could not read ${side} ${path9} @ ${ref.substring(0, 7)}: the contents API returned no content for this ${size}-byte file (GitHub omits the content of a file over 1 MB) \u2014 failing the review rather than reviewing the PR without this file`);
+  constructor(side, path11, ref, size) {
+    super(`Could not read ${side} ${path11} @ ${ref.substring(0, 7)}: the contents API returned no content for this ${size}-byte file (GitHub omits the content of a file over 1 MB) \u2014 failing the review rather than reviewing the PR without this file`);
     this.name = "FileContentOmittedError";
   }
 };
-function sourceReadError(path9, ref, error4) {
+function sourceReadError(path11, ref, error4) {
   if (error4 instanceof FileContentOmittedError)
     return error4;
   const message = error4 instanceof Error ? error4.message : String(error4);
-  return new Error(`Could not read source ${path9} @ ${ref.substring(0, 7)}: ${message} \u2014 failing the review rather than reviewing the PR without this file`, { cause: error4 });
+  return new Error(`Could not read source ${path11} @ ${ref.substring(0, 7)}: ${message} \u2014 failing the review rather than reviewing the PR without this file`, { cause: error4 });
 }
-function decodeFileContent(data, side, path9, ref) {
+function decodeFileContent(data, side, path11, ref) {
   if (data.content === "" && typeof data.size === "number" && data.size > 0) {
-    throw new FileContentOmittedError(side, path9, ref, data.size);
+    throw new FileContentOmittedError(side, path11, ref, data.size);
   }
   return Buffer.from(data.content, "base64").toString("utf-8");
 }
@@ -59304,13 +59364,13 @@ function detectTargetLanguage(repoName) {
 }
 
 // dist/runtime-paths.js
-var path8 = __toESM(require("path"), 1);
+var path10 = __toESM(require("path"), 1);
 var import_url = require("url");
 function getModuleDir() {
-  return path8.dirname((0, import_url.fileURLToPath)(__importMetaUrl));
+  return path10.dirname((0, import_url.fileURLToPath)(__importMetaUrl));
 }
 function getBuiltInGlossaryDir() {
-  return path8.join(getModuleDir(), "..", "glossary");
+  return path10.join(getModuleDir(), "..", "glossary");
 }
 
 // dist/index.js
@@ -59560,15 +59620,15 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
   const addedOnMainSinceOpened = [];
   const failedReads = [];
   const baselineReads = /* @__PURE__ */ new Map();
-  const readSourceAtCommit = async (path9) => {
-    const read = await readEditionFile(octokit, sourceOwner, sourceRepoName, path9, sourceCommitSha);
+  const readSourceAtCommit = async (path11) => {
+    const read = await readEditionFile(octokit, sourceOwner, sourceRepoName, path11, sourceCommitSha);
     if (read.status === "found")
       return read.content;
-    const name = `${path9} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}`;
+    const name = `${path11} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}`;
     if (read.status === "missing") {
       throw new Error(`${name} answered "not found", though this PR's metadata says it carries that file. Either the source commit lacks it, or the commit or the source repository cannot be read with this token. The PR was not rebuilt without the file`);
     }
-    failedReads.push({ file: path9, read: name, status: read.message });
+    failedReads.push({ file: path11, read: name, status: read.message });
     throw new Error(`Could not read ${name} (${read.message})`);
   };
   for (const file of metadata.files) {
@@ -59678,8 +59738,8 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
         };
         switch (plan.reason) {
           case "main-read": {
-            const [path9, read] = onMain.status === "error" ? [editionPath2, onMain] : [file.path, newOnMain];
-            throw failedRead(`${path9} from ${owner}/${repo} at ${baseSha.slice(0, 7)}`, read);
+            const [path11, read] = onMain.status === "error" ? [editionPath2, onMain] : [file.path, newOnMain];
+            throw failedRead(`${path11} from ${owner}/${repo} at ${baseSha.slice(0, 7)}`, read);
           }
           case "baseline-read":
             throw failedRead(`${editionPath2} at this PR's baseline ${metadata.targetBaseSha?.slice(0, 7)}`, atBaseline);
@@ -60073,6 +60133,7 @@ async function runSync() {
     heldErrors.push(...held.errors);
   }
   fetchErrors.unshift(...placeErrors, ...heldErrors);
+  const checkedFiles = filesToSync;
   const { shas: existingStateShas, reads: stateReads } = await fetchExistingStateShas(octokit, targetOwner, targetRepo, filesToSync, inputs.docsFolder);
   const unreadStates = holdUnreadDeletionStates(filesToSync, stateReads, inputs.docsFolder, `${targetOwner}/${targetRepo}`, takesUpdateMode);
   for (const error4 of unreadStates.errors)
@@ -60105,6 +60166,11 @@ async function runSync() {
   }));
   filesToSync = premise.files;
   fetchErrors.push(...premise.errors);
+  const sentPaths = new Set(filesToSync.map((file) => file.filename));
+  const undeliveredNew = [
+    ...fetchFailedNewFiles,
+    ...checkedFiles.filter((file) => (file.type === "markdown" || file.type === "renamed") && file.isNewFile && !sentPaths.has(file.filename)).map((file) => file.filename)
+  ];
   const stateConfig = {
     sourceCommitSha: effectiveSha,
     existingStateShas,
@@ -60137,7 +60203,7 @@ async function runSync() {
     fileErrors: /* @__PURE__ */ new Map(),
     skippedSections: /* @__PURE__ */ new Map(),
     droppedTargetSections: /* @__PURE__ */ new Map()
-  } : await orchestrator.processFiles(filesToSync, glossary, void 0, bibliography, fetchFailedNewFiles);
+  } : await orchestrator.processFiles(filesToSync, glossary, void 0, bibliography, undeliveredNew);
   result.errors.unshift(...fetchErrors);
   const gaps = await findLectureSetGaps(octokit, { owner: targetOwner, repo: targetRepo }, inputs.docsFolder, {
     tocAdded: placement.tocAdded,
@@ -60178,6 +60244,8 @@ async function runSync() {
   let prUrl;
   const commitFiles = result.translatedFiles.filter((file) => delivery.accounted.has(file.path));
   const commitDeletes = result.filesToDelete.filter((file) => delivery.accounted.has(file.path));
+  const failedNotice = failedFiles(delivery, result.failedNewFiles ?? []);
+  const renamedEntries = renamedTocEntries(failedNotice, commitFiles);
   if (commitFiles.length > 0 || commitDeletes.length > 0) {
     try {
       core9.info("Creating PR in target repository...");
@@ -60207,9 +60275,10 @@ async function runSync() {
         declaredFiles(delivery),
         result.droppedTargetSections,
         {
-          failed: failedFiles(delivery, result.failedNewFiles ?? []),
+          failed: failedNotice,
           explained: explainedFiles(delivery),
           filteredTocPaths: result.filteredTocPaths ?? [],
+          renamedTocEntries: renamedEntries,
           failureIssue: isTestMode ? void 0 : failureIssueTitle(prNumber, inputs.targetLanguage)
         },
         scope?.skipped,
@@ -60244,7 +60313,12 @@ async function runSync() {
         bibliographyUnread: bibliographyError !== void 0,
         // A bibliography hold synced nothing, so no lecture behind an open
         // PR failed: its diagnosis would read as an error of its own.
-        stillOpen: bibliographyError ? [] : premise.stillOpen.filter((lecture) => !result.processedFiles.includes(lecture.file))
+        stillOpen: bibliographyError ? [] : premise.stillOpen.filter((lecture) => !result.processedFiles.includes(lecture.file)),
+        // The ToC entries the translation PR leaves, when there is one.
+        tocEntries: prUrl ? {
+          removed: failedNotice.filter((file) => file.isNew).flatMap((file) => (result.filteredTocPaths ?? []).filter((toc) => file.path.startsWith(toc.slice(0, toc.lastIndexOf("/") + 1))).map((toc) => ({ file: file.path, toc }))),
+          renamed: renamedEntries
+        } : void 0
       });
     } else if (prUrl) {
       await postSuccessComment(octokit, prNumber, inputs.targetLanguage, inputs.targetRepo, prUrl, result.processedFiles);

@@ -352,6 +352,32 @@ describe('the failed and no-change notices (#259)', () => {
     );
   });
 
+  it('warns, per ToC, that the entries naming failed renames must change back', () => {
+    const notice = formatFailedFilesNotice({
+      failed: [renamed],
+      filteredTocPaths: [],
+      renamedTocEntries: [
+        { toc: 'lectures/_toc.yml', listed: 'c-new', edition: 'c' },
+        { toc: 'lectures/_toc.yml', listed: 'd-new', edition: 'd' },
+        { toc: 'lectures/sub/_toc.yml', listed: 'e-new', edition: 'e' },
+      ],
+    });
+    const lines = notice.split('\n');
+
+    expect(lines).toContain(
+      "⚠️ **Change this PR's ToC before merging.** `lectures/_toc.yml` comes from the source, " +
+        'so it lists `c-new` and `d-new`, the new names of renames this PR did not deliver, and ' +
+        'not `c` and `d`, the names the edition has the lectures under. The target build fails ' +
+        'until the entries are changed back: `c-new` to `c`, `d-new` to `d`. Once a rename is ' +
+        'delivered, change its entry to the new name again.'
+    );
+    expect(lines.filter((line) => line.includes('`lectures/sub/_toc.yml` comes from'))).toEqual([
+      expect.stringContaining('lists `e-new`, the new name of a rename this PR did not deliver'),
+    ]);
+    // After the list of files, so the list stays one list.
+    expect(notice.indexOf('⚠️ **Change')).toBeGreaterThan(notice.indexOf('- ❌'));
+  });
+
   it('says in test mode that no failure issue opens', () => {
     const notice = formatFailedFilesNotice({ failed: [existing], filteredTocPaths: [] });
 
@@ -396,11 +422,12 @@ describe('the failed and no-change notices (#259)', () => {
     const metadata = parseTranslationSyncMetadata(body);
 
     expect(metadata?.files).toEqual([{ path: 'lectures/b.md', type: 'markdown' }]);
+    // The reason is the clause alone: the error is in the body, once.
     expect(metadata?.failed).toEqual([
       {
         path: 'lectures/a.md',
         type: 'markdown',
-        reason: 'its translation failed: Model refused: `stop_reason` @someone <b>x</b>',
+        reason: 'its translation failed',
       },
       {
         path: 'lectures/c-new.md',
@@ -411,7 +438,7 @@ describe('the failed and no-change notices (#259)', () => {
     ]);
   });
 
-  it('keeps a reason that quotes --> inside the metadata comment', () => {
+  it('keeps a metadata field that quotes --> inside the metadata comment', () => {
     const body = buildPrBody(
       [{ path: 'lectures/b.md', content: 'b', sha: 'sha-b' }],
       [],
@@ -422,7 +449,7 @@ describe('the failed and no-change notices (#259)', () => {
       [{ path: 'lectures/b.md', type: 'markdown' }],
       undefined,
       {
-        failed: [{ ...existing, detail: 'parity: <!-- a comment --> was lost' }],
+        failed: [{ ...existing, reason: 'parity: <!-- a comment --> was lost' }],
         filteredTocPaths: [],
       }
     );
@@ -431,8 +458,31 @@ describe('the failed and no-change notices (#259)', () => {
     // The block's only `-->` is the one that closes it.
     expect(block.indexOf('-->')).toBe(block.length - '-->'.length);
     expect(parseTranslationSyncMetadata(body)?.failed?.[0].reason).toBe(
-      'its translation failed: parity: <!-- a comment --> was lost'
+      'parity: <!-- a comment --> was lost'
     );
+  });
+
+  it('carries each error once, in the body, so many failures stay within the size limit', () => {
+    const detail = 'x'.repeat(199);
+    const failed = Array.from({ length: 150 }, (_, i) => ({
+      ...existing,
+      path: `lectures/lecture-${String(i).padStart(3, '0')}.md`,
+      detail,
+    }));
+    const body = buildPrBody(
+      [{ path: 'lectures/b.md', content: 'b', sha: 'sha-b' }],
+      [],
+      baseConfig,
+      undefined,
+      undefined,
+      undefined,
+      [{ path: 'lectures/b.md', type: 'markdown' }],
+      undefined,
+      { failed, filteredTocPaths: [] }
+    );
+
+    expect(body.split(detail)).toHaveLength(151);
+    expect(body.length).toBeLessThan(65_536);
   });
 
   it('adds no failed field to the metadata when every file was delivered', () => {

@@ -18,7 +18,7 @@ import { SYNC_BRANCH_PREFIX } from './branch-naming.js';
 import { getSupportedLanguages } from './language-config.js';
 import { ScopeSkip, formatScopeNotice } from './sync-scope.js';
 import { LectureSetReport, formatLectureSetNotice } from './sync-lecture-set.js';
-import type { ExplainedFileNotice, FailedFileNotice } from './sync-delivery.js';
+import type { ExplainedFileNotice, FailedFileNotice, RenamedTocEntry } from './sync-delivery.js';
 
 // =============================================================================
 // INTERFACES
@@ -91,9 +91,11 @@ export interface TranslationSyncMetadata {
   }>;
   /**
    * The files the run set out to sync and did not deliver, each with its
-   * reason (#259). Absent when every file was delivered, and on PRs created
-   * before this field existed. Rebase reads only its new files' paths, to keep
-   * their entries out of a rebuilt ToC.
+   * reason (#259), a clause: the error a file failed on is in the PR body and
+   * the failure issue, not here, so that the body stays within GitHub's size
+   * limit however many files fail. Absent when every file was delivered, and
+   * on PRs created before this field existed. Rebase reads only its new files'
+   * paths, to keep their entries out of a rebuilt ToC.
    */
   failed?: Array<{
     path: string;
@@ -132,6 +134,12 @@ export interface DeliveryNotice {
    * Empty when no TOC was in the run's changeset, so nothing was removed.
    */
   filteredTocPaths: string[];
+  /**
+   * Entries of the PR's `_toc.yml` that name a failed rename by its new name,
+   * which the edition does not have (#259): the body warns that each must be
+   * changed back before merging.
+   */
+  renamedTocEntries?: RenamedTocEntry[];
   /**
    * The title of the failure issue the run opens on the source PR, or
    * undefined when it opens none (test mode).
@@ -173,14 +181,50 @@ export function formatFailedFilesNotice(notice: DeliveryNotice | undefined): str
     const tocs = notice.filteredTocPaths.map((p) => `\`${p}\``).join(', ');
     tocSentence =
       notice.filteredTocPaths.length > 0
-        ? `${single ? "The new file's entry has" : "The new files' entries have"} been removed from ${tocs} so the target build stays green; ${single ? 'it returns with the file once it is' : 'the entries return with the files once they are'} delivered. `
+        ? `${single ? "The new file's entry has" : "The new files' entries have"} been removed from ${tocs} so the target build stays green. A later sync puts ${single ? 'it' : 'them'} back only if it changes that ToC again, so once ${single ? 'the file is' : 'a file is'} in the edition, add its entry back by hand, where the source's ToC lists it. `
         : `No \`_toc.yml\` was part of this sync, so nothing was removed from it — if the target's TOC already lists ${single ? 'the new file' : 'the new files'}, its build will fail until ${single ? 'it is' : 'they are'} delivered. `;
   }
   const issue = notice.failureIssue
     ? `The error details and recovery steps are in the failure issue this run opens on the source PR, \`${notice.failureIssue}\`: read it before merging.`
     : 'This run is in test mode, so it opens no failure issue: its log has the error details.';
   const one = failed.length === 1;
-  return `\n\n${FILES_FAILED_HEADING}\n\nThis PR is partial: ${one ? 'the file below was' : 'the files below were'} **not delivered**. It leaves ${one ? 'that file' : 'each'} as the edition has it, and does not advance ${one ? 'its state file' : 'their state files'}. ${tocSentence}${issue}\n\n${lines.join('\n')}`;
+  const renamed = formatRenamedTocWarning(notice.renamedTocEntries ?? []);
+  return `\n\n${FILES_FAILED_HEADING}\n\nThis PR is partial: ${one ? 'the file below was' : 'the files below were'} **not delivered**. It leaves ${one ? 'that file' : 'each'} as the edition has it, and does not advance ${one ? 'its state file' : 'their state files'}. ${tocSentence}${issue}\n\n${lines.join('\n')}${renamed}`;
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function andList(items: string[]): string {
+  return items.length <= 1
+    ? items.join('')
+    : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/**
+ * The warning, one paragraph per ToC, that the PR's `_toc.yml` names a failed
+ * rename by its new name, or '' when it names none (#259). The ToC comes from
+ * the source, so the target build fails on it until the entry is changed back.
+ * Repairing the ToC itself is #259's structured merge.
+ */
+function formatRenamedTocWarning(entries: RenamedTocEntry[]): string {
+  const tocs = [...new Set(entries.map((e) => e.toc))];
+  return tocs
+    .map((toc) => {
+      const at = entries.filter((e) => e.toc === toc);
+      const one = at.length === 1;
+      const listed = andList(at.map((e) => `\`${e.listed}\``));
+      const edition = andList(at.map((e) => `\`${e.edition}\``));
+      const back = at.map((e) => `\`${e.listed}\` to \`${e.edition}\``).join(', ');
+      return (
+        `\n\n⚠️ **Change this PR's ToC before merging.** \`${toc}\` comes from the source, so it ` +
+        `lists ${listed}, the new ${one ? 'name of a rename' : 'names of renames'} this PR did ` +
+        `not deliver, and not ${edition}, the ${one ? 'name' : 'names'} the edition has ` +
+        `${one ? 'the lecture' : 'the lectures'} under. The target build fails until ` +
+        `${one ? 'the entry is' : 'the entries are'} changed back: ${back}. Once ` +
+        `${one ? 'the rename is' : 'a rename is'} delivered, change ${one ? 'it' : 'its entry'} ` +
+        'to the new name again.'
+      );
+    })
+    .join('');
 }
 
 /**
@@ -614,13 +658,13 @@ export function buildPrBody(
       type: f.type,
       ...(f.previousPath ? { previousPath: f.previousPath } : {}),
       ...(f.isNew ? { isNew: true } : {}),
-      reason: f.detail ? `${f.reason}: ${f.detail}` : f.reason,
+      reason: f.reason,
     }));
   }
 
-  // `<` and `>` are written as JSON escapes, so that no text in a failed
-  // file's reason, such as a quoted `-->`, ends the HTML comment early. The
-  // paths and SHAs the other fields hold have neither, so their text is as it was.
+  // `<` and `>` are written as JSON escapes, so that no text the block holds,
+  // such as a quoted `-->`, ends the HTML comment early. The fields hold
+  // paths, SHAs and fixed clauses, which have neither, so their text is as it was.
   const metadataJson = JSON.stringify(metadata, null, 2)
     .replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e');

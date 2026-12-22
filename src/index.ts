@@ -71,6 +71,7 @@ import {
   NOT_DELIVERED_REASONS,
   NOTHING_TO_CHANGE_REASONS,
   NotDelivered,
+  renamedTocEntries,
   runFileOf,
   runFilesOf,
 } from './sync-delivery.js';
@@ -1486,6 +1487,9 @@ async function runSync(): Promise<void> {
     heldErrors.push(...held.errors);
   }
   fetchErrors.unshift(...placeErrors, ...heldErrors);
+  // The files the checks below may hold back. One the scope check refused is
+  // not among them: the scope check saw it in the edition (see sync-scope.ts).
+  const checkedFiles = filesToSync;
 
   // Fetch existing state file SHAs from target repo for state generation
   const { shas: existingStateShas, reads: stateReads } = await fetchExistingStateShas(
@@ -1572,6 +1576,23 @@ async function runSync(): Promise<void> {
   filesToSync = premise.files;
   fetchErrors.push(...premise.errors);
 
+  // A new lecture a check held back is as absent from the edition as one
+  // whose fetch failed, whichever check held it, so it goes the same way
+  // (#156, #259): its ToC entry is left out, and the body and the metadata
+  // mark it new.
+  const sentPaths = new Set(filesToSync.map((file) => file.filename));
+  const undeliveredNew = [
+    ...fetchFailedNewFiles,
+    ...checkedFiles
+      .filter(
+        (file) =>
+          (file.type === 'markdown' || file.type === 'renamed') &&
+          file.isNewFile &&
+          !sentPaths.has(file.filename)
+      )
+      .map((file) => file.filename),
+  ];
+
   const stateConfig: StateGenerationConfig = {
     sourceCommitSha: effectiveSha,
     existingStateShas,
@@ -1630,7 +1651,7 @@ async function runSync(): Promise<void> {
         glossary,
         undefined,
         bibliography,
-        fetchFailedNewFiles
+        undeliveredNew
       );
 
   // Fetch failures count as processing errors: they fail the run and open a
@@ -1704,6 +1725,11 @@ async function runSync(): Promise<void> {
   let prUrl: string | undefined;
   const commitFiles = result.translatedFiles.filter((file) => delivery.accounted.has(file.path));
   const commitDeletes = result.filesToDelete.filter((file) => delivery.accounted.has(file.path));
+  // The failed files, and the ToC entries the PR leaves for them: a new
+  // lecture's, left out (#156), and a failed rename's, which the PR's ToC
+  // lists under the new name the edition does not have (#259).
+  const failedNotice = failedFiles(delivery, result.failedNewFiles ?? []);
+  const renamedEntries = renamedTocEntries(failedNotice, commitFiles);
   if (commitFiles.length > 0 || commitDeletes.length > 0) {
     try {
       core.info('Creating PR in target repository...');
@@ -1741,9 +1767,10 @@ async function runSync(): Promise<void> {
         declaredFiles(delivery),
         result.droppedTargetSections,
         {
-          failed: failedFiles(delivery, result.failedNewFiles ?? []),
+          failed: failedNotice,
           explained: explainedFiles(delivery),
           filteredTocPaths: result.filteredTocPaths ?? [],
+          renamedTocEntries: renamedEntries,
           failureIssue: isTestMode ? undefined : failureIssueTitle(prNumber, inputs.targetLanguage),
         },
         scope?.skipped,
@@ -1808,6 +1835,19 @@ async function runSync(): Promise<void> {
           stillOpen: bibliographyError
             ? []
             : premise.stillOpen.filter((lecture) => !result.processedFiles.includes(lecture.file)),
+          // The ToC entries the translation PR leaves, when there is one.
+          tocEntries: prUrl
+            ? {
+                removed: failedNotice
+                  .filter((file) => file.isNew)
+                  .flatMap((file) =>
+                    (result.filteredTocPaths ?? [])
+                      .filter((toc) => file.path.startsWith(toc.slice(0, toc.lastIndexOf('/') + 1)))
+                      .map((toc) => ({ file: file.path, toc }))
+                  ),
+                renamed: renamedEntries,
+              }
+            : undefined,
         }
       );
     } else if (prUrl) {
@@ -2527,6 +2567,7 @@ async function createFailureIssue(
     | 'lectureSetUnread'
     | 'heldRemovals'
     | 'folderMoved'
+    | 'tocEntries'
   > = { docsFolder: '' }
 ): Promise<void> {
   try {

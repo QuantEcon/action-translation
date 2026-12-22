@@ -41,6 +41,9 @@
  * logic is tested directly; `runSync` gathers the inputs.
  */
 
+import * as path from 'path';
+import * as yaml from 'js-yaml';
+import { collectTocFiles } from './lecture-set.js';
 import type { FileToSync, SyncProcessingResult } from './sync-orchestrator.js';
 import { stateFileFor, type ClassifiedFiles } from './sync-scope.js';
 
@@ -373,6 +376,62 @@ export function failedFiles(
         ]
       : []
   );
+}
+
+/**
+ * A rename the run did not deliver whose new name the PR's `_toc.yml` lists
+ * (#259). The ToC comes from the source, so it names the lecture by its new
+ * name, which the edition does not have, and no longer by the old one, which
+ * it does: the target build fails until the entry is changed back.
+ */
+export interface RenamedTocEntry {
+  /** The `_toc.yml` the PR delivers. */
+  toc: string;
+  /** The entry it lists: the new path, relative to the ToC, without `.md`. */
+  listed: string;
+  /** The entry for the name the edition has the lecture under. */
+  edition: string;
+}
+
+/** A path as a `_toc.yml` in `tocDir` names it: relative to the ToC, without `.md`. */
+export function tocStem(file: string, tocDir: string): string {
+  const relative = tocDir === '.' || tocDir === '' ? file : path.posix.relative(tocDir, file);
+  return relative.replace(/\.md$/, '');
+}
+
+/**
+ * The entries of the PR's `_toc.yml` files that name a failed rename by its
+ * new name, for the PR body's warning and the failure issue (#259). Only a
+ * rename of a lecture the edition has counts: a new one's entry is left out of
+ * the ToC instead (#156). A ToC that does not parse is taken to list it.
+ * Repairing the ToC itself is #259's structured merge.
+ */
+export function renamedTocEntries(
+  failed: readonly FailedFileNotice[],
+  tocs: ReadonlyArray<{ path: string; content: string }>
+): RenamedTocEntry[] {
+  const renames = failed.flatMap((f) =>
+    f.type === 'renamed' && f.previousPath && !f.isNew
+      ? [{ path: f.path, previousPath: f.previousPath }]
+      : []
+  );
+  const entries: RenamedTocEntry[] = [];
+  for (const toc of tocs) {
+    if (path.posix.basename(toc.path) !== '_toc.yml') continue;
+    const dir = path.posix.dirname(toc.path);
+    let listed: Set<string> | undefined;
+    try {
+      listed = new Set(collectTocFiles(yaml.load(toc.content)).map((f) => f.replace(/\.md$/, '')));
+    } catch {
+      listed = undefined;
+    }
+    for (const rename of renames) {
+      const stem = tocStem(rename.path, dir);
+      if (listed && !listed.has(stem)) continue;
+      entries.push({ toc: toc.path, listed: stem, edition: tocStem(rename.previousPath, dir) });
+    }
+  }
+  return entries;
 }
 
 /** A file the PR body lists as needing no change. */
