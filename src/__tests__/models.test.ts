@@ -52,7 +52,12 @@ const THINKING_DISABLED_MODELS = [
   'claude-haiku-4-5',
   'claude-sonnet-4-5-20250929',
 ];
-const ADAPTIVE_MEDIUM_MODELS = ['claude-opus-5-6', 'claude-opus-5-5', 'claude-fable-5', 'claude-fable-5-1'];
+const ADAPTIVE_MEDIUM_MODELS = [
+  'claude-opus-5-6',
+  'claude-opus-5-5',
+  'claude-fable-5',
+  'claude-fable-5-1',
+];
 const ALWAYS_THINKING_MODELS = [...ADAPTIVE_MEDIUM_MODELS, 'claude-sonnet-5-6'];
 const UNRECOGNIZED_MODELS = ['test-model', 'claude-sonnet-6'];
 const ALL_MODELS = [
