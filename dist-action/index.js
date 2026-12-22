@@ -53528,8 +53528,11 @@ function estimateOutputTokens(sourceLength, targetLanguage) {
   if (["ar", "fa", "he"].includes(targetLanguage)) {
     expansionFactor = 1.8;
   }
-  if (["zh", "zh-cn", "zh-tw", "ja", "ko"].includes(targetLanguage)) {
+  if (["zh", "zh-tw", "ja", "ko"].includes(targetLanguage)) {
     expansionFactor = 1.3;
+  }
+  if (targetLanguage === "zh-cn") {
+    expansionFactor = 1.96;
   }
   const estimatedTokens = Math.ceil(baseTokens * expansionFactor);
   const buffer = 2e3;
@@ -54090,7 +54093,7 @@ ${sourceContent}
 ## Current ${targetLanguage} Translation
 
 ${targetContent}`;
-    const sizeError = checkDocumentSize(sourceContent.length + targetContent.length, targetLanguage);
+    const sizeError = checkDocumentSize(sourceContent.length, targetLanguage);
     if (sizeError) {
       throw new Error(sizeError);
     }
