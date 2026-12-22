@@ -259,6 +259,18 @@ describe('formatSuggestionCard', () => {
       expect(() => formatSuggestionCard(i2, 1, 1)).not.toThrow();
     }
   });
+
+  // Every object inherits `constructor` and `__proto__`, so a plain index finds them.
+  it.each(['CUSTOM_THING', 'constructor', '__proto__'])(
+    'shows a category it does not know by its name: %s',
+    (category) => {
+      const unknown = makeSuggestion({
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        suggestion: { ...item.suggestion, category: category as any },
+      });
+      expect(formatSuggestionCard(unknown, 1, 1)).toContain(`[${category}]`);
+    }
+  );
 });
 
 // ============================================================================

@@ -1813,9 +1813,13 @@ export class TranslationReviewer {
       ko: 'Korean',
       ml: 'Malayalam',
     };
-    const targetLangName = targetLanguage
-      ? languageNames[targetLanguage] || targetLanguage
-      : 'the target language';
+    // Own properties only: a bare index would resolve 'constructor' up the
+    // prototype chain.
+    const targetLangName = !targetLanguage
+      ? 'the target language'
+      : Object.hasOwn(languageNames, targetLanguage)
+        ? languageNames[targetLanguage]
+        : targetLanguage;
 
     const glossarySection = glossaryTerms
       ? `\n## Reference Glossary\nThe translation should follow this established terminology glossary:\n${glossaryTerms}\n`

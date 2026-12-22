@@ -58627,7 +58627,7 @@ Every file removed here is also deleted by source PR #${sourcePrNumber}, so the 
       ko: "Korean",
       ml: "Malayalam"
     };
-    const targetLangName = targetLanguage ? languageNames[targetLanguage] || targetLanguage : "the target language";
+    const targetLangName = !targetLanguage ? "the target language" : Object.hasOwn(languageNames, targetLanguage) ? languageNames[targetLanguage] : targetLanguage;
     const glossarySection = glossaryTerms ? `
 ## Reference Glossary
 The translation should follow this established terminology glossary:
