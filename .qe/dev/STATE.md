@@ -1,4 +1,4 @@
-verified: 2026-12-22 (Health & context, and Next from 2026-12-15 on; the rest of Next as of 2026-11-26; the other sections as of 2026-09-23)
+verified: 2026-12-23 (Health & context, and Next from 2026-12-15 on; the rest of Next as of 2026-11-26; the other sections as of 2026-09-23)
 
 # STATE
 
@@ -8,8 +8,8 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## In flight
 
-- **Rebase and the bibliography, #368 (branch `fix/368-rebase-bibliography`, 2026-12-22).** Two
-  defects, a commit each. A rebuild dropped the `.bib` entries of the lectures a PR adds
+- **Rebase and the bibliography, #368 (#503, merged 2026-12-23 as `9c1c830`, in v0.35.0).** Two
+  defects. A rebuild dropped the `.bib` entries of the lectures a PR adds
   (QuantEcon/lecture-python.zh-cn#340, #337, #320 and #315 lost theirs that day); it now carries
   them, and restores them on the next rebuild. A PR in conflict on the bibliography alone was
   skipped; rebase now merges `main` into its branch, with no model call and no rebuild, so hand
@@ -17,7 +17,7 @@ Roadmap detail lives in the project trackers (reading order in
   PRs declare lectures their diff does not hold, 26 in all; the merge's comment names them. A
   `_toc.yml` both sides changed is merged too, in its own commit. Log
   `2026-12-22-rebase-bibliography`.
-- **zh-cn parentheses and role spacing (#499, merged 2026-12-22 as `9ec6a5c`, unreleased).** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changes, so its release needs the full gate and §4b's rate-check where the key is.
+- **zh-cn parentheses and role spacing (#499, merged 2026-12-22 as `9ec6a5c`, in v0.35.0).** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changes, so v0.35.0 needs the full gate and §4b's rate-check where the key is.
 - **#344 `sync-scope: existing` — #376 (2026-10-19), released in v0.30.0 (2026-10-22)**; #344
   is closed. A partial edition syncs only the lectures that have a state file on its default
   branch; the check lives in `src/sync-scope.ts` so D2 (#259) can reuse it, and the input is a
@@ -78,7 +78,7 @@ Roadmap detail lives in the project trackers (reading order in
   structure. Decisions `D-2026-10-19-per-model-request-policy` and
   `D-2026-10-19-opus-5-5-for-bulk-seed`; logs `2026-10-19-claude-5-5-engine` and
   `2026-10-20-claude-5-5-eval`.
-- **Claude 5.6 models (#498, merged 2026-12-22 as `540b5ee`, unreleased).** Sonnet 5.6 and Opus 5.6
+- **Claude 5.6 models (#498, merged 2026-12-22 as `540b5ee`, in v0.35.0).** Sonnet 5.6 and Opus 5.6
   were released on 2026-12-21. The engine recognizes and prices both: `claude-sonnet-5-6` runs
   adaptive at effort `low`, since it rejects `disabled` and `between_tools`, and
   `claude-opus-5-6` takes Opus 5.5's policy (decision `D-2026-12-22-sonnet-5-6-adaptive-low`).
@@ -356,7 +356,17 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## Next
 
-**Resume here (2026-12-22, v0.34.1 released and the order's first PR merged):**
+**Resume here (2026-12-23, v0.35.0's release PR open):**
+
+*Next*: **v0.35.0** carries everything since v0.34.1: #493, #496, #497, #498, #499 and #503. Until
+it is released the editions run `@v0` at v0.34.1. §4b runs at `9c1c830`, before the tag, because
+#499 changes the zh-cn request; it stands for the tag as long as nothing that reaches a request
+differs from that commit. After the PR merges, each on @mmcky's go: tag; §4a at the tag with
+`check-state-keys.mjs --expect-full`; a rebase exercise on the zh-cn test lane with a `_toc.yml`
+both sides changed, since the gate never runs rebase mode and #503's ToC merge has not run live;
+`v0`; the `@v0` smoke; `gh release create`. #502, #504 and #505 merge after it.
+
+**Before it (2026-12-22, v0.34.1 released and the order's first PR merged):**
 
 *Released, 2026-12-21*: **v0.34.1 is released** (`f8f01df`), a security release for advisory
 GHSA-hvmg-wf73-37fx, now published: rebase acts only on the edition's own translation PRs, and
@@ -376,7 +386,7 @@ change) and `2026-12-21-v0341-release` (the rebase, the test and the merge).
 for #259). PRs 1 and 2 are done; **PR 3, rebase's premise check (#276's rebase path), leads**.
 Left from the release: a follow-up issue on what the fix leaves open, and a runner for §4b.
 
-*Merged, 2026-12-22*: **PR 3 is #496** (`48e7dd2`, unreleased): rebase runs sync's premise
+*Merged, 2026-12-22*: **PR 3 is #496** (`48e7dd2`, in v0.35.0): rebase runs sync's premise
 check on `main`'s state files before any model call and stops a PR's rebuild for a lecture
 behind a change no open PR carries (#287) or whose state on `main` is at a later commit
 (#276), so `source-sha` never moves backwards; out-of-order sibling merges now stop the older
@@ -384,7 +394,7 @@ PR's rebase (`D-2026-12-22-rebase-checks-the-premise`). Its zh-cn live test stop
 onto a newer copy and rebuilt its sibling. #276 and #287 stay open. Log
 `2026-12-22-rebase-premise`.
 
-*Built, 2026-12-22*: **#495's option 2 is on `fix/495-rebase-source-repo`**, in review: rebase
+*Merged, 2026-12-22*: **#495's option 2 is #497** (`aa76afc`, in v0.35.0): rebase
 mode reads `source-repo` and refuses a PR whose metadata names another source repository;
 optional, with a warning, until the editions' workflows name it, which is edition work
 (`D-2026-12-22-rebase-names-its-source-repo`). Log `2026-12-22-rebase-source-repo`.
@@ -595,7 +605,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- On `fix/368-rebase-bibliography`, from `9ec6a5c`: **3,419 tests across 94 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- At `9c1c830` (#503): **3,419 tests across 94 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the
