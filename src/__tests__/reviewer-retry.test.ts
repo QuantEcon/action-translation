@@ -416,9 +416,9 @@ describe('reviewPR when evaluateDiff never parses (#284)', () => {
 
   // The cap hole: `sortAndCapFindings` keeps the first twenty findings by
   // severity, translation findings first, so twenty minor model findings push
-  // both `diff-check` findings out of the published list, and the rubric skips
-  // the model-sourced booleans. When the gate read that list, and without the
-  // reason of its own, this recorded auto-merge.
+  // both `diff-check` findings out of the list, and the rubric skips the
+  // model-sourced booleans. Without the reason of its own, this recorded
+  // auto-merge.
   const TWENTY_MINORS_JSON = JSON.stringify({
     accuracy: 10,
     fluency: 9,
@@ -454,13 +454,11 @@ describe('reviewPR when evaluateDiff never parses (#284)', () => {
       // The findings list really is full of the model's minors ...
       expect(verdict?.findings).toHaveLength(20);
       expect(verdict?.findings.some((f) => f.category === 'diff-check')).toBe(false);
-      // ... and the PR still routes to editor, by the phrase in the reasons
-      // and by the two findings, which the gate counts before the cap.
+      // ... and the PR still routes to editor, by the phrase in the reasons.
       expect(result?.recommendation).toBe('editor');
       expect(verdict?.recommendation).toBe('editor');
       expect(verdict?.recommendationReasons).toEqual([
         `${DIFF_EVALUATION_UNPARSEABLE} — scopeCorrect and positionCorrect were not judged`,
-        expect.stringMatching(/^2 minor finding\(s\) in gating categories/),
       ]);
       if (mode === 'shadow') {
         expect(result?.wouldAutoMerge).toBe(false);

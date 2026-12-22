@@ -1482,9 +1482,10 @@ export class TranslationReviewer {
       })
     );
 
-    // The gate counts all of these; the block publishes them "worst first,
-    // capped", as the contract says.
-    const allFindings: ReviewFinding[] = [
+    // Re-sorted and re-capped: normalizeFindings ordered and bounded the
+    // model's own findings, but concatenating the other sources onto the end
+    // breaks both, and the contract publishes "worst first, capped".
+    const allFindings = sortAndCapFindings([
       ...translationQuality.findings,
       ...syntaxFindings,
       ...diffFindings,
@@ -1492,7 +1493,7 @@ export class TranslationReviewer {
       ...verbatimFindings,
       ...modelCheckFindings,
       ...deterministicFindings,
-    ];
+    ]);
     // Defence in depth: the pre-flight abort above already refuses a review
     // with no source content at all, so this gate should never fire. That
     // must never reach auto-merge.
@@ -1530,7 +1531,7 @@ export class TranslationReviewer {
       sourceContentMissing,
       sourceContentMissingFiles,
       // Gates by its own reason (#284): the two `diff-check` findings that
-      // also record it can be capped out of the published list by twenty model
+      // also record it can be capped out of `allFindings` by twenty model
       // findings, and the model-sourced booleans are skipped by the rubric.
       diffEvaluationUnparseable: diffUnparseable,
       // With max-suggestions: 0 the prompt asks for no findings at all, so an
@@ -1575,7 +1576,7 @@ export class TranslationReviewer {
       diffChecks,
       diffCheckSources,
       syntaxErrorCount: translationQuality.syntaxErrors.length,
-      findings: sortAndCapFindings(allFindings),
+      findings: allFindings,
     };
 
     // Generate review comment, with the machine-readable block at the end
@@ -1786,11 +1787,7 @@ export class TranslationReviewer {
           `in ${move.to} and not in ${move.from} (#223)`
       );
     }
-    return {
-      ...quality,
-      findings,
-      issues: sortAndCapFindings(findings).map(findingToDisplayString),
-    };
+    return { ...quality, findings, issues: findings.map(findingToDisplayString) };
   }
 
   /**
@@ -1996,7 +1993,7 @@ Note: "syntaxErrors" should be an empty array [] if no markdown syntax errors ar
       syntaxErrorsMalformed,
       findings,
       findingsMalformed: malformed,
-      issues: sortAndCapFindings(findings).map(findingToDisplayString),
+      issues: findings.map(findingToDisplayString),
       // The one array read the syntaxErrors guard above didn't cover: a model
       // answering `"strengths": "clear"` crashed the comment builder after
       // both review calls were paid for (#163/F81).
@@ -2219,10 +2216,6 @@ ${translationResult.syntaxErrors.map((e) => `- 🔴 ${sanitizeCommentText(String
 
 **Suggestions**:
 ${translationResult.issues.map((i) => `- ${sanitizeCommentText(i)}`).join('\n')}`;
-      const unlisted = translationResult.findings.length - translationResult.issues.length;
-      if (unlisted > 0) {
-        comment += `\n- ${unlisted} more finding(s) are not listed here. The routing above counts them.`;
-      }
     }
 
     comment += `

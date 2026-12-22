@@ -829,22 +829,6 @@ describe('reviewPR moves a finding that quotes another file of the PR (#223)', (
     );
   });
 
-  // The comment is built again after a move, so its cap applies there too.
-  it('still lists twenty findings in the comment when it moves one of more than twenty', async () => {
-    const rec = newRecorder();
-    const filler = Array.from({ length: 24 }, (_, i) => ({
-      ...FINDING,
-      category: 'fluency',
-      description: `Stiff phrasing ${i + 1}.`,
-    }));
-    const result = await run(makeReviewer(twoFiles({ findings: [FINDING, ...filler] }), rec));
-
-    expect(logged()).toContain('Finding 0 re-attributed');
-    expect(parseReviewVerdict(result.reviewComment)?.findings).toHaveLength(20);
-    expect(result.reviewComment.match(/^- \*\*\[minor/gm)).toHaveLength(20);
-    expect(result.reviewComment).toContain('- 5 more finding(s) are not listed here.');
-  });
-
   it('leaves the finding where the model put it on a single-file PR', async () => {
     const rec = newRecorder();
     const result = await run(

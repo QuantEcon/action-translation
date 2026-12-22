@@ -57433,7 +57433,7 @@ function normalizeFindings(rawFindings, legacyIssues, validFiles) {
     items = [];
     malformed = true;
   }
-  const findings = items.map((item) => toFinding(item, forceConservative)).filter((f) => f.description !== "" && f.description !== "{}").sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
+  const findings = items.map((item) => toFinding(item, forceConservative)).filter((f) => f.description !== "" && f.description !== "{}").sort((a, b) => severityRank(a.severity) - severityRank(b.severity)).slice(0, MAX_FINDINGS);
   if (items.length > 0 && findings.length === 0) {
     malformed = true;
   }
@@ -58375,7 +58375,7 @@ var TranslationReviewer = class {
       description: truncateField(`${detail} \u2014 this edition keeps every exercise, hint and solution block byte-identical to the English source.`),
       suggestion: null
     }));
-    const allFindings = [
+    const allFindings = sortAndCapFindings([
       ...translationQuality.findings,
       ...syntaxFindings,
       ...diffFindings,
@@ -58383,7 +58383,7 @@ var TranslationReviewer = class {
       ...verbatimFindings,
       ...modelCheckFindings,
       ...deterministicFindings
-    ];
+    ]);
     const sourceContentMissing = sourceEnglish.trim() === "";
     if (sourceContentMissing) {
       core6.warning("No source content was fetched for any reviewed file \u2014 the verdict is not a real comparison and routes to editor");
@@ -58406,7 +58406,7 @@ var TranslationReviewer = class {
       sourceContentMissing,
       sourceContentMissingFiles,
       // Gates by its own reason (#284): the two `diff-check` findings that
-      // also record it can be capped out of the published list by twenty model
+      // also record it can be capped out of `allFindings` by twenty model
       // findings, and the model-sourced booleans are skipped by the rubric.
       diffEvaluationUnparseable: diffUnparseable,
       // With max-suggestions: 0 the prompt asks for no findings at all, so an
@@ -58445,7 +58445,7 @@ var TranslationReviewer = class {
       diffChecks,
       diffCheckSources,
       syntaxErrorCount: translationQuality.syntaxErrors.length,
-      findings: sortAndCapFindings(allFindings)
+      findings: allFindings
     };
     const reviewComment = this.generateReviewComment(translationQuality, mergedDiffQuality, verdict, {
       recommendation,
@@ -58609,11 +58609,7 @@ Every file removed here is also deleted by source PR #${sourcePrNumber}, so the 
     for (const move of reattributed) {
       core6.info(`Finding ${move.index} re-attributed from ${move.from} to ${move.to}: its quotes are in ${move.to} and not in ${move.from} (#223)`);
     }
-    return {
-      ...quality,
-      findings,
-      issues: sortAndCapFindings(findings).map(findingToDisplayString)
-    };
+    return { ...quality, findings, issues: findings.map(findingToDisplayString) };
   }
   /**
    * Evaluate translation quality using Claude
@@ -58779,7 +58775,7 @@ Note: "syntaxErrors" should be an empty array [] if no markdown syntax errors ar
       syntaxErrorsMalformed,
       findings,
       findingsMalformed: malformed,
-      issues: sortAndCapFindings(findings).map(findingToDisplayString),
+      issues: findings.map(findingToDisplayString),
       // The one array read the syntaxErrors guard above didn't cover: a model
       // answering `"strengths": "clear"` crashed the comment builder after
       // both review calls were paid for (#163/F81).
@@ -58958,11 +58954,6 @@ ${translationResult.syntaxErrors.map((e) => `- \u{1F534} ${sanitizeCommentText(S
 
 **Suggestions**:
 ${translationResult.issues.map((i) => `- ${sanitizeCommentText(i)}`).join("\n")}`;
-      const unlisted = translationResult.findings.length - translationResult.issues.length;
-      if (unlisted > 0) {
-        comment += `
-- ${unlisted} more finding(s) are not listed here. The routing above counts them.`;
-      }
     }
     comment += `
 
