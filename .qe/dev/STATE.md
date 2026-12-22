@@ -8,7 +8,7 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## In flight
 
-- **Small deterministic fixes: #504 (branch `fix/90-small-deterministic-fixes`, 2026-12-22).**
+- **PR 5 of #257, small deterministic changes: #504 (2026-12-22).**
   The nine items of #257's PR 5, one commit each, and the points of its review. Two more, on what
   the review gate counts, were built here and reverted: they are not items of #257 and need
   @mmcky's ruling, so they wait on `fix/review-gate-counts-every-finding`. What the gate counts is
