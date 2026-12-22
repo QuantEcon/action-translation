@@ -62,13 +62,55 @@ describe('mergeTocs', () => {
     const options = 'options:\n  numbered: true\n';
     const main = FORK.replace('root: intro\n', `root: intro\n${options}`);
     expect(() => mergeTocs(FORK, main, FORK + options)).toThrow(
-      'the merged file does not parse (duplicated mapping key'
+      'the merged file cannot be checked (_toc.yml is not valid YAML: duplicated mapping key'
     );
   });
 
   it('does not take a side that does not parse', () => {
     const main = toc('intro', 'a', '"new', 'b', 'c', 'd', 'e', 'f');
-    expect(() => mergeTocs(FORK, main, `${FORK}- file: g\n`)).toThrow('does not parse');
+    expect(() => mergeTocs(FORK, main, `${FORK}- file: g\n`)).toThrow(
+      "the default branch's file cannot be checked (_toc.yml is not valid YAML"
+    );
+  });
+
+  // In each, the two sides move `a` to different places and git lists it twice.
+  const moved = (head: string) =>
+    [
+      ['a', 'b', 'c', 'd', 'e', 'f'],
+      ['b', 'c', 'a', 'd', 'e', 'f'],
+      ['b', 'c', 'd', 'e', 'f', 'a'],
+    ].map((files) => head + files.map((f) => `  - file: ${f}\n`).join('')) as [
+      string,
+      string,
+      string,
+    ];
+  it.each([
+    [
+      'a format the reader does not know',
+      'format: other\nroot: intro\nsubtrees:\n- entries:\n',
+      "_toc.yml has format 'other'",
+    ],
+    [
+      '`subtrees` and no format',
+      'root: intro\nsubtrees:\n- entries:\n',
+      '6 of its entries are where the reader does not look',
+    ],
+    [
+      '`sections` directly under a part',
+      'format: jb-book\nroot: intro\nparts:\n- caption: One\n  sections:\n',
+      '6 of its entries are where the reader does not look',
+    ],
+  ])('does not take %s, where a lecture listed twice would go unseen', (_what, head, why) => {
+    expect(() => mergeTocs(...moved(head))).toThrow(`cannot be checked (${why}`);
+  });
+
+  it('reads parts, nested sections, globs and links', () => {
+    const book = (one: string, two: string) =>
+      'format: jb-book\nroot: intro\nparts:\n' +
+      `- caption: One\n  chapters:\n  - file: a\n    sections:\n    - file: b\n${one}    - glob: c/*\n` +
+      `- caption: Two\n  chapters:\n  - url: https://example.org\n    title: A link\n  - file: d\n${two}`;
+    const [main, branch] = [book('    - file: x\n', ''), book('', '  - file: y\n')];
+    expect(mergeTocs(book('', ''), main, branch)).toBe(book('    - file: x\n', '  - file: y\n'));
   });
 
   // A `git` that is not there is in `action-rebase.test.ts`: Jest gives a test

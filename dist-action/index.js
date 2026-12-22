@@ -57167,12 +57167,21 @@ var import_child_process = require("child_process");
 var fs7 = __toESM(require("fs"), 1);
 var os2 = __toESM(require("os"), 1);
 var path7 = __toESM(require("path"), 1);
+function countEntries(node) {
+  if (typeof node !== "object" || node === null)
+    return 0;
+  return Object.entries(node).reduce((count, [key, value]) => count + (["file", "glob", "url"].includes(key) && typeof value === "string" ? 1 : countEntries(value)), 0);
+}
 function listed(toc, whose) {
   try {
-    return tocYmlEntries(load(toc)).map(({ value }) => value.replace(/\.md$/, ""));
+    const entries = TOC_YML.entries(toc);
+    const unread = countEntries(load(toc)) - (entries.length - 1);
+    if (unread !== 0)
+      throw new Error(`${unread} of its entries are where the reader does not look`);
+    return entries.map(({ value }) => value.replace(/\.md$/, ""));
   } catch (error4) {
     const why = error4 instanceof Error ? error4.message.split("\n")[0] : String(error4);
-    throw new Error(`${whose} does not parse (${why})`);
+    throw new Error(`${whose} cannot be checked (${why})`);
   }
 }
 function mergeLines(fork, main, branch) {

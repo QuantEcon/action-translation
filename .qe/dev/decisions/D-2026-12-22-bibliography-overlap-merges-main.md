@@ -34,8 +34,11 @@ corrected heading in the classifier-systems lecture, pushed the evening this was
 - **A `_toc.yml` both sides changed is merged as git would merge it** (`toc-merge.ts`, with
   `git merge-file`), in a merge that a shared bibliography has started. The result is used only if
   it parses and lists, once each and `root` included, the entries both sides have and those either
-  added. The same lines changed on both sides, a result that fails the check and a `git` that
-  cannot be run are each a conflict. On 2026-12-22 seven of the nine zh-cn PRs in conflict (#312,
+  added. The same lines changed on both sides, a result that fails the check, a layout the
+  lecture-set reader does not read in full (another `format`, `subtrees:`, `sections:` directly
+  under a part) and a `git` that cannot be run are each a conflict. Where in the ToC an entry lands
+  is git's choice and is not checked: if `main` splits a part and the PR appends to its end, the
+  PR's lecture is in the new part. On 2026-12-22 seven of the nine zh-cn PRs in conflict (#312,
   #316, #324, #329, #330, #333, #334) had such a `_toc.yml` beside the bibliography, and git merged
   it cleanly for each.
 - **That rests on the comment naming what is missing** (below). Those seven were not skipped: #308's

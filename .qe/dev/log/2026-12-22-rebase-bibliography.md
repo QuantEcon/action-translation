@@ -120,8 +120,17 @@ With `_toc.yml` merged: 23 more, 3,415 across 94 suites, and each of 19 mutation
 a test. Three did not at first: nothing tested a mode that differs where the texts would merge, or
 the comment when only one side changed the ToC.
 
+The re-review (at `bc3402c`) found no error that affects an edition today, and two things to put
+right. The test of a file list GitHub cuts short passed with the guard removed, because the fake
+answered an empty list; it now answers a partial one, which without the guard is merged as if the PR
+had deleted the rest. And a ToC layout the reader reads only in part passed the check with a lecture
+listed twice; it is refused now. The ToCs of all nine edition and test repositories, and of 15 open
+zh-cn PRs, are still accepted. 4 more tests: 3,419 across 94 suites.
+
 ## Left
 
 - Hand edits to an updated lecture are still lost when a declared overlap rebuilds the PR.
 - With `bibliography: off` a rebuild still drops entries the PR's branch had.
+- If GitHub moves the branch and its answer is lost, the comment says the branch is as it was. The
+  branch then holds the right merge, so only the comment is wrong.
 - A merged rename is compared by its new path only, as before.
