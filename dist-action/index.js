@@ -47627,7 +47627,8 @@ var MODEL_REQUEST_POLICIES = {
   "claude-sonnet-5-5": BETWEEN_TOOLS_HIGH,
   "claude-opus-5-5": ADAPTIVE_MEDIUM,
   "claude-fable-5": ADAPTIVE_MEDIUM,
-  "claude-fable-5-1": ADAPTIVE_MEDIUM
+  "claude-fable-5-1": ADAPTIVE_MEDIUM,
+  "claude-fable-5-2": ADAPTIVE_MEDIUM
 };
 var VALID_MODEL_PATTERNS = [
   /^claude-sonnet-5-6$/,
@@ -47638,8 +47639,10 @@ var VALID_MODEL_PATTERNS = [
   // claude-sonnet-5-5 (previous-generation Sonnet)
   /^claude-opus-5-5$/,
   // claude-opus-5-5 (previous-generation Opus)
+  /^claude-fable-5-2$/,
+  // claude-fable-5-2 (current Fable, highest-capability tier)
   /^claude-fable-5-1$/,
-  // claude-fable-5-1 (current Fable, highest-capability tier)
+  // claude-fable-5-1 (previous-generation Fable)
   /^claude-haiku-5-5$/,
   // claude-haiku-5-5 (current-generation Haiku; accepts thinking disabled at effort <= high, so no table entry)
   /^claude-fable-5$/,

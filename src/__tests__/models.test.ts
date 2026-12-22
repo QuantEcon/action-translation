@@ -57,6 +57,7 @@ const ADAPTIVE_MEDIUM_MODELS = [
   'claude-opus-5-5',
   'claude-fable-5',
   'claude-fable-5-1',
+  'claude-fable-5-2',
 ];
 const ALWAYS_THINKING_MODELS = [...ADAPTIVE_MEDIUM_MODELS, 'claude-sonnet-5-6'];
 const UNRECOGNIZED_MODELS = ['test-model', 'claude-sonnet-6'];
@@ -163,6 +164,7 @@ describe('requestPolicyFor', () => {
     ['claude-opus-5-6', 'adaptive/medium', true],
     ['claude-fable-5', 'adaptive/medium', true],
     ['claude-fable-5-1', 'adaptive/medium', true],
+    ['claude-fable-5-2', 'adaptive/medium', true],
     ['test-model', 'api-defaults', false],
   ])('%s → %s (alwaysThinks: %s)', (model, label, alwaysThinks) => {
     const policy = requestPolicyFor(model);
@@ -273,6 +275,7 @@ describe('policy invariants', () => {
     'claude-opus-5-5',
     'claude-fable-5',
     'claude-fable-5-1',
+    'claude-fable-5-2',
     'claude-mythos-5',
     'claude-mythos-5-1',
   ])('%s is never sent thinking disabled', (model) => {
@@ -291,6 +294,7 @@ describe('policy invariants', () => {
       '^claude-opus-5-6$',
       '^claude-sonnet-5-5$',
       '^claude-opus-5-5$',
+      '^claude-fable-5-2$',
       '^claude-fable-5-1$',
       '^claude-haiku-5-5$',
       '^claude-fable-5$',

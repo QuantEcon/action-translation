@@ -1510,7 +1510,7 @@ describe('rebase mode, PRs it does not act on', () => {
           {
             number: SIBLING_PR,
             head: { ref: SIBLING_BRANCH, sha: 'head000' },
-            body: bodyFor({ ...METADATA, claudeModel: 'claude-fable-5-2' }),
+            body: bodyFor({ ...METADATA, claudeModel: 'claude-fable-99' }),
           },
         ],
       })
@@ -1518,7 +1518,7 @@ describe('rebase mode, PRs it does not act on', () => {
     const log = checkedLog(run, 0);
     expect(log.refUpdates).toHaveLength(1);
     expect(run.stdout).toContain(
-      `PR #${SIBLING_PR}: unrecognised Claude model 'claude-fable-5-2' in its metadata`
+      `PR #${SIBLING_PR}: unrecognised Claude model 'claude-fable-99' in its metadata`
     );
     expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
   });
