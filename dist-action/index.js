@@ -54772,6 +54772,7 @@ function applyTypography(content, language) {
 var core5 = __toESM(require_core(), 1);
 
 // dist/heading-map.js
+var import_util2 = require("util");
 var PATH_SEPARATOR = "::";
 function normalizeHeadingForMatch(heading) {
   return MystParser.stripMystRoles(heading.replace(/^#+\s+/, "")).replace(/[\u2018\u2019]/g, "'").replace(/[\u00A0\u202F]/g, " ").replace(/\s+/g, " ").replace(/ ([;:!?])/g, "$1").trim();
@@ -54896,6 +54897,26 @@ function lookupTargetHeading(sourceHeading, headingMap, parentPath) {
   }
   return void 0;
 }
+function cutTranslationBlocks(yamlText) {
+  const kept = [];
+  let at;
+  let inBlock = false;
+  for (const line of yamlText.split("\n")) {
+    const key = line.match(/^(heading-map|translation):/)?.[1];
+    if (key) {
+      inBlock = true;
+      if (key === "translation")
+        at = kept.length;
+      continue;
+    }
+    if (inBlock && (/^[ \t]/.test(line) || line.trim() === "")) {
+      continue;
+    }
+    inBlock = false;
+    kept.push(line);
+  }
+  return { kept, at };
+}
 function injectHeadingMap(content, headingMap, title) {
   const frontmatterMatch = content.match(/^---\n(.*?)\n---\n(.*)/s);
   if (!frontmatterMatch) {
@@ -54929,6 +54950,16 @@ ${content}`;
     } else {
       delete frontmatter.translation;
     }
+    const { kept, at } = cutTranslationBlocks(existingYaml);
+    const mapYaml = serializeHeadingMap(headingMap, title).trimEnd();
+    kept.splice(at ?? kept.length, 0, ...mapYaml ? [mapYaml] : []);
+    const edited = kept.join("\n").trimEnd();
+    if (parsesTo(edited, frontmatter)) {
+      return `---
+${edited}
+---
+${bodyContent}`;
+    }
     const newYaml = dump(frontmatter, {
       indent: 2,
       lineWidth: -1,
@@ -54941,25 +54972,7 @@ ${bodyContent}`;
   } catch (error4) {
     if (headingMap.size > 0 || title) {
       try {
-        const lines = existingYaml.split("\n");
-        const keptLines = [];
-        let inBlock = false;
-        for (const line of lines) {
-          if (/^(heading-map|translation):/.test(line)) {
-            inBlock = true;
-            continue;
-          }
-          if (inBlock) {
-            if (/^[ \t]/.test(line) || line.trim() === "") {
-              continue;
-            }
-            inBlock = false;
-            keptLines.push(line);
-            continue;
-          }
-          keptLines.push(line);
-        }
-        const strippedYaml = keptLines.join("\n").trim();
+        const strippedYaml = cutTranslationBlocks(existingYaml).kept.join("\n").trim();
         const mapYaml = serializeHeadingMap(headingMap, title).trim();
         const newYaml = strippedYaml ? `${strippedYaml}
 ${mapYaml}` : mapYaml;
@@ -54974,6 +54987,13 @@ ${bodyContent}`;
     }
     console.error("Failed to update frontmatter with translation:", error4);
     return content;
+  }
+}
+function parsesTo(yamlText, intended) {
+  try {
+    return (0, import_util2.isDeepStrictEqual)(load(yamlText), intended);
+  } catch {
+    return false;
   }
 }
 function buildHeadingMap(sourceSections, targetSections) {

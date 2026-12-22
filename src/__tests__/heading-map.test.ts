@@ -567,6 +567,65 @@ Content`;
       expect(result).toContain('headings:');
       expect(result).toContain('Introduction: 简介');
     });
+
+    // #90 defect 5: a yaml.load / yaml.dump round trip types every value and
+    // writes the typed form back, so a lecture's own frontmatter changed on its
+    // next sync.
+    describe('leaves the rest of the frontmatter as it was written (#90)', () => {
+      const MAP = new Map([['Overview', '概述']]);
+      const BLOCK = 'translation:\n  title: 标题\n  headings:\n    Overview: 概述';
+      const doc = (yamlText: string) => `---\n${yamlText}\n---\n\n# 标题\n\n## 概述\n`;
+      const inject = (yamlText: string) => injectHeadingMap(doc(yamlText), MAP, '标题');
+
+      it.each([
+        ['a date', 'date: 2026-07-15'],
+        ['a decimal with a trailing zero', 'version: 1.10'],
+        ['an octal-looking number', 'code: 0o17'],
+        ['a hexadecimal number', 'mask: 0xFF'],
+        ['an exponent', 'tol: 1e-06'],
+        ['a tilde', 'orphan: ~'],
+        ['single and double quotes', `a: 'x'\nb: "y"`],
+        [
+          'a comment',
+          '# build settings\njupytext:\n  text_representation: # myst\n    extension: .md',
+        ],
+        ['a list at zero indent', 'tags:\n- a\n- b'],
+        ['a flow list', 'tags: [a, b]'],
+        ['a folded scalar', 'note: >-\n  one\n  two'],
+        ['a block scalar holding the key', 'note: |\n  translation:\n    title: x'],
+      ])('%s', (_what, yamlText) => {
+        expect(inject(yamlText)).toBe(doc(`${yamlText}\n${BLOCK}`));
+      });
+
+      it('replaces the block where it stands, and is stable on a second pass', () => {
+        const before = 'date: 2026-07-15\ntranslation:\n  title: 旧\n  headings:\n    Old: 旧';
+        const after = 'kernelspec:\n  name: python3 # default';
+        const once = inject(`${before}\n${after}`);
+        expect(once).toBe(doc(`date: 2026-07-15\n${BLOCK}\n${after}`));
+        expect(injectHeadingMap(once, MAP, '标题')).toBe(once);
+      });
+
+      it('replaces a legacy heading-map with a translation block at the end', () => {
+        expect(inject('heading-map:\n  Old: 旧\nversion: 1.10')).toBe(
+          doc(`version: 1.10\n${BLOCK}`)
+        );
+      });
+
+      it('removes both blocks for an empty map and no title', () => {
+        const yamlText = 'version: 1.10\nheading-map:\n  Old: 旧\ntranslation:\n  title: 旧';
+        expect(injectHeadingMap(doc(yamlText), new Map())).toBe(doc('version: 1.10'));
+      });
+
+      // Text the line-based edit cannot place: the result is checked by
+      // parsing it, and anything that does not match goes through yaml.dump.
+      it.each([
+        ['a flow-style document', '{title: Test, translation: {title: 旧}}'],
+        ['a quoted key', 'title: Test\n"translation":\n  title: 旧'],
+        ['a comment at column 0 inside the block', 'title: Test\ntranslation:\n# c\n  title: 旧'],
+      ])('still writes the right frontmatter for %s', (_what, yamlText) => {
+        expect(inject(yamlText)).toBe(doc(`title: Test\n${BLOCK}`));
+      });
+    });
   });
 
   describe('Integration: Full workflow', () => {
