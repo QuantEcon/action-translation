@@ -411,6 +411,30 @@ describe('the failed and no-change notices (#259)', () => {
     ]);
   });
 
+  it('keeps a reason that quotes --> inside the metadata comment', () => {
+    const body = buildPrBody(
+      [{ path: 'lectures/b.md', content: 'b', sha: 'sha-b' }],
+      [],
+      baseConfig,
+      undefined,
+      undefined,
+      undefined,
+      [{ path: 'lectures/b.md', type: 'markdown' }],
+      undefined,
+      {
+        failed: [{ ...existing, detail: 'parity: <!-- a comment --> was lost' }],
+        filteredTocPaths: [],
+      }
+    );
+    const block = body.slice(body.indexOf('<!-- translation-sync-metadata'));
+
+    // The block's only `-->` is the one that closes it.
+    expect(block.indexOf('-->')).toBe(block.length - '-->'.length);
+    expect(parseTranslationSyncMetadata(body)?.failed?.[0].reason).toBe(
+      'its translation failed: parity: <!-- a comment --> was lost'
+    );
+  });
+
   it('adds no failed field to the metadata when every file was delivered', () => {
     const body = buildPrBody(
       [{ path: 'lectures/b.md', content: 'b', sha: 'sha-b' }],

@@ -610,7 +610,13 @@ export function buildPrBody(
     }));
   }
 
-  const metadataBlock = `<!-- translation-sync-metadata\n${JSON.stringify(metadata, null, 2)}\n-->`;
+  // `<` and `>` are written as JSON escapes, so that no text in a failed
+  // file's reason, such as a quoted `-->`, ends the HTML comment early. The
+  // paths and SHAs the other fields hold have neither, so their text is as it was.
+  const metadataJson = JSON.stringify(metadata, null, 2)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e');
+  const metadataBlock = `<!-- translation-sync-metadata\n${metadataJson}\n-->`;
 
   return `## Automated Translation Sync
 

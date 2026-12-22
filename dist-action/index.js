@@ -52825,8 +52825,9 @@ ${lines.join("\n")}`;
       reason: f.detail ? `${f.reason}: ${f.detail}` : f.reason
     }));
   }
+  const metadataJson = JSON.stringify(metadata, null, 2).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
   const metadataBlock = `<!-- translation-sync-metadata
-${JSON.stringify(metadata, null, 2)}
+${metadataJson}
 -->`;
   return `## Automated Translation Sync
 
