@@ -7,6 +7,7 @@
 
 import { FileProcessor } from '../file-processor.js';
 import { TranslationService } from '../translator.js';
+import { extractHeadingMap } from '../heading-map.js';
 
 describe('Component-Based Reconstruction', () => {
   let processor: FileProcessor;
@@ -1706,5 +1707,80 @@ config: test
     expect(result).not.toContain('(iterators)=\n\n### 迭代器');
     expect(result).toContain('(descriptors)=\n## 装饰器');
     expect(result).not.toContain('(descriptors)=\n\n## 装饰器');
+  });
+});
+
+/**
+ * A subsection the target holds no section for, but whose translated heading is
+ * in the heading map (#90 defect 7, #171). It is reached when the source adds a
+ * subsection ahead of an existing one and the model returns the section without
+ * the structure asked for, so the merge falls back to the map.
+ */
+describe('a mapped heading of a subsection the translation left out', () => {
+  const translateSection = jest.fn();
+  const processor = new FileProcessor(
+    { translateSection, translateFullDocument: jest.fn() } as any,
+    false
+  );
+
+  const source = (parent: string, subsections: string) =>
+    `# Title\n\nIntro.\n\n${parent}\n\nText.\n\n${subsections}\n`;
+  const sync = (o: {
+    parent: string;
+    before: string;
+    after: string;
+    key: string;
+    value: string;
+    reply: string;
+  }) => {
+    translateSection.mockResolvedValue({ success: true, translatedSection: o.reply });
+    // A single-quoted YAML scalar: a quote in the value is doubled.
+    const quote = (text: string) => `'${text.replace(/'/g, () => "''")}'`;
+    const target =
+      `---\ntranslation:\n  title: 标题\n  headings:\n    Returns: 收益\n` +
+      `    ${quote(o.key)}: ${quote(o.value)}\n---\n\n# 标题\n\n介绍。\n\n## 收益\n\n正文。\n\n` +
+      `### ${o.value}\n\n译文。\n`;
+    return processor.processSectionBased(
+      source(o.parent, o.before),
+      source(o.parent, o.after),
+      target,
+      'lectures/returns.md',
+      'en',
+      'zh-cn'
+    );
+  };
+  const GROSS = '### Gross return\n\nThe gross return.';
+  const LOG = '### Log return\n\nThe log return.';
+
+  // String.prototype.replace reads these in a replacement string, so a heading
+  // with math came out with the English line, or the rest of the section, in it.
+  it.each([
+    ['$1', '总回报 $1+r$'],
+    ['$&', '总回报 $&$'],
+    ['$`', '总回报 $`$'],
+    ["$'", "总回报 $'$"],
+    ['$$', '总回报 $$ 与 $r$'],
+  ])('writes a heading that contains %s as it is', async (_pattern, value) => {
+    const out = await sync({
+      parent: '## Returns',
+      before: GROSS,
+      after: `${LOG}\n\n${GROSS}`,
+      key: 'Returns::Gross return',
+      value,
+      reply: '## 收益\n\n新正文。',
+    });
+
+    // Once for the target's own section, which the merge pairs with the added
+    // subsection by position, and once for the mapped one.
+    const lines = out.split('\n');
+    expect(lines.filter((line) => line === `### ${value}`)).toHaveLength(2);
+    expect(lines.filter((line) => line.startsWith('#'))).toEqual([
+      '# 标题',
+      '## 收益',
+      `### ${value}`,
+      `### ${value}`,
+    ]);
+    expect(out.split('The gross return.')).toHaveLength(2);
+    expect(extractHeadingMap(out).get('Returns::Gross return')).toBe(value);
   });
 });

@@ -55247,7 +55247,7 @@ ${bodyLines.join("\n")}`;
                 return sourceSub;
               }
               this.log(`Found translated heading in map for: ${sourcePath} \u2192 ${chineseHeading}`);
-              const translatedHeadingLine = sourceSub.heading.replace(/^(#+\s+).*/, `$1${chineseHeading}`);
+              const translatedHeadingLine = sourceSub.heading.replace(/^(#+\s+).*/, (_line, marker) => `${marker}${chineseHeading}`);
               return {
                 ...sourceSub,
                 heading: translatedHeadingLine,
@@ -55255,7 +55255,7 @@ ${bodyLines.join("\n")}`;
                 // heading — the substitution must land there too, or the body
                 // keeps the English heading while updateHeadingMap records the
                 // translated one and the next sync can't match the section.
-                content: sourceSub.content.replace(/^#+[^\n]*/, translatedHeadingLine),
+                content: sourceSub.content.replace(/^#+[^\n]*/, () => translatedHeadingLine),
                 subsections: mergeSubsectionsWithTargetTranslations(sourceSub.subsections, [], sourcePath)
               };
             }
