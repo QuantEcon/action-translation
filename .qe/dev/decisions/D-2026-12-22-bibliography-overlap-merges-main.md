@@ -32,9 +32,20 @@ corrected heading in the classifier-systems lecture, pushed the evening this was
 - **Only a `.bib` file starts the merge.** Any other undeclared file two PRs share is named in a
   warning and the PR is treated as before.
 - **A person settles a real conflict.** When both sides changed another file, or the same entry
-  each in its own way, the branch is left as it was, the PR gets a comment and the run fails.
+  each in its own way, or one of them deleted the bibliography, the branch is left as it was, the
+  PR gets a comment and the run fails.
+- **A bibliography that cannot be compared is not merged.** An entry with no closing brace, in
+  `main`, the branch or the commit where they parted, stops the merge and is named with its side.
+  The merged text is parsed again, and a key that does not hold the text the merge meant for it is
+  a conflict. #311 carried such an entry for a time after its merge by hand.
 - **The branch is moved without force**, by a merge commit whose parents are the branch and
   `main`, so a commit pushed meanwhile stops the move instead of being overwritten.
+- **A PR that is no longer open is left alone**, with no comment and no failure. A run takes
+  minutes, and a PR merged meanwhile may have lost its branch. Its state and its head branch are
+  read first, again just before the branch moves, and once more when anything fails. An open PR
+  whose head branch was renamed is a failure, so that it is not passed over.
+- **`bibliography: off` does not turn the merge off.** That input governs copying entries from the
+  source, and this copies none: it settles a conflict between two branches of the edition.
 - **A declared overlap is still a rebuild**, which now carries the bibliography entries of the
   lectures the PR adds, in the branch's own text where it has them. A `translate forward` PR
   keeps its present treatment.
@@ -52,3 +63,14 @@ corrected heading in the classifier-systems lecture, pushed the evening this was
 
 - Keeping hand edits through a rebuild for a declared overlap, such as two PRs that both change
   `_toc.yml`. It loses them today, as it did before this change.
+- **Merging a `_toc.yml` both sides changed.** Seven of the nine zh-cn PRs in conflict on
+  2026-12-22 (#312, #316, #324, #329, #330, #333, #334) need it, and `git merge-file` merges the
+  file cleanly for each. It was not added, because those PRs were not skipped: #308's run tried to
+  rebuild each and refused it on structural parity, for lectures the PR declares and its diff does
+  not hold (the sync had refused them too, `main` being behind the English the change starts
+  from). A merge would clear the conflict, and with it the only sign that those lectures are
+  missing. If the PR then merges before the ones it builds on, no rebuild follows to deliver them.
+- **The same holds for the merge decided here, on two PRs.** #318 declares three lectures its diff
+  does not hold and #310 two. Nothing false is written: `main`'s lecture and state file stay. But
+  the comment does not name them. Naming them needs no further request, since the metadata and the
+  file list are both in hand.
