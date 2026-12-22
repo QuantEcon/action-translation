@@ -594,6 +594,67 @@ describe('rebase-failure comment (#281)', () => {
     expect(comment).toContain('Resolve the conflicts by hand');
     expect(comment).not.toContain('(here:');
   });
+
+  describe("for a lecture whose translation on main this PR's change does not start from (#276, #287)", () => {
+    const ahead: HeldBackLecture = {
+      file: 'lectures/a.md',
+      statePath: '.translate/state/a.md.yml',
+      stateSha: 'a4fbd86c0ffee000',
+      sourceSha: 'abcdef0123456789',
+      case: 'ahead',
+    };
+
+    it('gives its own advice and nothing else: no resync, no regeneration of other lectures', () => {
+      const comment = rebaseFailureComment({
+        ...input,
+        metadata: metadata(1101),
+        heldBack: [ahead],
+      });
+      const lines = comment.split('\n');
+      expect(lines[4]).toMatch(
+        /^The rebase stopped before the branch moved, and translated nothing: `main`'s translation of the lecture below/
+      );
+      expect(lines[6]).toMatch(
+        /^- `lectures\/a\.md`: `main`'s translation is at source `a4fbd86`, later than `abcdef0`/
+      );
+      expect(comment).toContain('-f a.md');
+      expect(comment).not.toContain('sub/b.md');
+      expect(comment).not.toContain('translate-resync');
+      expect(comment).not.toContain('Resolve the conflicts by hand');
+      expect(comment).not.toContain('re-run the failed rebase workflow run');
+      expect(comment.endsWith('carry the missed changes in by hand instead.')).toBe(true);
+    });
+
+    it('names the language from the metadata, and a placeholder without it', () => {
+      const behind = { ...ahead, case: 'behind' as const };
+      expect(
+        rebaseFailureComment({ ...input, metadata: metadata(1101), heldBack: [behind] })
+      ).toContain('-l zh-cn -d lectures -f a.md --write-state --carried');
+      expect(rebaseFailureComment({ ...input, heldBack: [behind] })).toContain(
+        '-l <language> -d lectures -f a.md --write-state --carried'
+      );
+    });
+
+    it('keeps the re-run advice for a failed read beside it, and still no resync', () => {
+      const comment = rebaseFailureComment({
+        ...input,
+        metadata: metadata(1101),
+        heldBack: [ahead],
+        failedReads: [
+          {
+            file: 'lectures/sub/b.md',
+            read: 'the comparison of a4fbd86 with abcdef0 in QuantEcon/lecture-python.myst',
+            status: 'status 502: HTTP 502',
+          },
+        ],
+      });
+      expect(comment).toContain("`main`'s translation is at source `a4fbd86`, later than");
+      expect(comment).toContain('re-run the failed rebase workflow run');
+      expect(comment.endsWith('(status 502: HTTP 502)')).toBe(true);
+      expect(comment).not.toContain('translate-resync');
+      expect(comment).not.toContain('Resolve the conflicts by hand');
+    });
+  });
 });
 
 describe('a `translate forward` PR the merged PR overlaps (#169 F19)', () => {

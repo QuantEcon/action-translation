@@ -358,6 +358,13 @@ change) and `2026-12-21-v0341-release` (the rebase, the test and the merge).
 for #259). PRs 1 and 2 are done; **PR 3, rebase's premise check (#276's rebase path), leads**.
 Left from the release: a follow-up issue on what the fix leaves open, and a runner for §4b.
 
+*Built, 2026-12-22*: **PR 3 is on `fix/276-rebase-premise`**, in review: rebase runs sync's
+premise check on `main`'s state files before any model call and stops a PR's rebuild for a
+lecture behind a change no open PR carries (#287) or whose state on `main` is at a later
+commit (#276), so `source-sha` never moves backwards; out-of-order sibling merges now stop the
+older PR's rebase (`D-2026-12-22-rebase-checks-the-premise`). Its zh-cn harness test waits on
+Matt's go. Log `2026-12-22-rebase-premise`.
+
 **Before it (2026-12-15, full review at `b8149ee`):**
 
 *Review, 2026-12-15*: the whole project and all 104 open issues were reviewed read-only; the
@@ -564,7 +571,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- At `2fb170f` (#493): **3,244 tests across 92 suites**. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- On `fix/276-rebase-premise` (PR 3): **3,272 tests across 92 suites**. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the

@@ -23,6 +23,8 @@
  * `formatPremiseRecovery` gives for its case instead. A lecture the check
  * found behind an open translation PR is synced; if it then fails, the issue
  * puts that diagnosis beside its error and advises merging the open PR first.
+ * A rebase the same check stops (#276, #287) gets `formatRebasePremiseRecovery`'s
+ * advice in its comment, and no resync.
  *
  * It lives outside `src/index.ts`, which cannot be imported (#169), so the
  * text is tested directly.
@@ -33,6 +35,7 @@ import { RESYNC_COMMAND } from './inputs.js';
 import type { TranslationSyncMetadata } from './pr-creator.js';
 import {
   formatPremiseRecovery,
+  formatRebasePremiseRecovery,
   formatStillOpenDiagnosis,
   HeldBackLecture,
   listOf,
@@ -470,8 +473,14 @@ export interface RebaseFailureInput {
    */
   failedReads?: FailedRead[];
   /**
-   * With `unreadStates` or `failedReads`: whether the rebase failed for
-   * anything else too, which keeps the general advice below theirs.
+   * Lectures whose translation on `main` does not start from the English the
+   * PR's change was written against (#276, #287): the premise check stopped
+   * the rebase for them, and each gets its own advice.
+   */
+  heldBack?: HeldBackLecture[];
+  /**
+   * With `unreadStates`, `failedReads` or `heldBack`: whether the rebase
+   * failed for anything else too, which keeps the general advice below theirs.
    */
   otherErrors?: boolean;
 }
@@ -553,6 +562,24 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
     failedReads.length === 0
   ) {
     return lines.slice(0, -1).join('\n');
+  }
+  const heldBack = input.heldBack ?? [];
+  if (heldBack.length > 0) {
+    lines.push(
+      ...formatRebasePremiseRecovery(
+        heldBack,
+        input.docsFolder,
+        input.metadata?.targetLanguage ?? '<language>'
+      ),
+      ''
+    );
+    // A premise stop gets only its own advice, and the re-run advice for a
+    // failed read beside it: the general advice would offer a resync, which
+    // rebuilds from the same snapshot, and regenerating lectures that were
+    // never in question.
+    if (unread.length === 0 && failedReads.length === 0 && !input.otherErrors) {
+      return lines.slice(0, -1).join('\n');
+    }
   }
   if (unread.length > 0) {
     const one = unread.length === 1;

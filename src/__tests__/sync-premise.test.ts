@@ -19,6 +19,7 @@ import {
   findCarryingPulls,
   formatHeldBackError,
   formatPremiseRecovery,
+  formatRebasePremiseRecovery,
   formatStillOpenDiagnosis,
   githubPremiseReader,
   HeldBackLecture,
@@ -445,6 +446,100 @@ describe('message wording', () => {
   it('gives no recovery lines when no lecture was held back', () => {
     expect(formatPremiseRecovery([], 'lectures/', 'zh-cn')).toEqual([]);
   });
+
+  describe('for a rebase (#276, #287)', () => {
+    it('says a translation on main behind a change no open PR carries would be stamped past it', () => {
+      expect(formatHeldBackError(failure({}), 'zh-cn', 'rebase')).toBe(
+        'Translation behind: lectures/olg_adaptive_money.md: the translation of it on the ' +
+          "edition's default branch is at source `a4fbd86`. The source changed the lecture " +
+          'after that and before the change this PR carries, that change never reached the ' +
+          'edition, and no open translation PR carries it, so rebuilding this PR on it would ' +
+          'record the lecture as synced past a change it never got ' +
+          '(QuantEcon/action-translation#287). This PR was not rebuilt, and no model call was ' +
+          'made.'
+      );
+    });
+
+    it('says a translation on main past this change would have later changes undone and its state moved back', () => {
+      expect(formatHeldBackError(failure({ case: 'ahead' }), 'fa', 'rebase')).toBe(
+        'Translation ahead: lectures/olg_adaptive_money.md: the translation of it on the ' +
+          "edition's default branch is at source `a4fbd86`, which is later than the source " +
+          "commit this PR translates, `abcdef0`. Rebuilding this PR's change on it would move " +
+          'its state file back to that older commit, and undo any change the source made to the ' +
+          'lecture since (QuantEcon/action-translation#276). This PR was not rebuilt, and no ' +
+          'model call was made.'
+      );
+    });
+
+    it('names both paths of a rename', () => {
+      expect(
+        formatHeldBackError(
+          failure({ file: 'lectures/mle_intro.md', previousPath: 'lectures/mle.md' }),
+          'zh-cn',
+          'rebase'
+        )
+      ).toMatch(
+        /^Translation behind: lectures\/mle_intro\.md \(renamed from lectures\/mle\.md\): /
+      );
+    });
+
+    const match =
+      "make the lecture and its state file on this PR's branch match `main`'s, or close the " +
+      'PR if nothing else is left in it';
+
+    it('gives each case its own recovery on main or on the branch, and no resync', () => {
+      const lines = formatRebasePremiseRecovery(
+        [
+          failure({ file: 'lectures/mle_intro.md', previousPath: 'lectures/mle.md' }),
+          failure({ file: 'lectures/later.md', case: 'ahead' }),
+        ],
+        'lectures/',
+        'zh-cn'
+      );
+      expect(lines.join('\n').split('\n')).toEqual([
+        "The rebase stopped before the branch moved, and translated nothing: `main`'s " +
+          "translation of each lecture below is at a source commit this PR's change cannot be " +
+          "rebuilt on. A later rebase checks them again against `main`'s state files, whatever " +
+          "this PR's branch then holds, since a rebase rebuilds the PR from its source change " +
+          "and not from its branch: once `main` is past this PR's source commit, as after " +
+          '`translate forward`, every later rebase of this PR stops here until it merges or ' +
+          'closes.',
+        '',
+        "- `lectures/mle_intro.md` (renamed from `lectures/mle.md`): `main`'s translation is " +
+          "at source `a4fbd86`, behind the English this PR's change starts from, and no open " +
+          'translation PR carries the changes in between. Recover the lecture on `main` first ' +
+          "with `translate forward -f mle_intro.md`, after moving the edition's " +
+          '`lectures/mle.md` and its state file to the new name, run from a checkout of the ' +
+          `source's default branch. That includes this PR's change, so then ${match}.`,
+        // The state file goes by the old name, as in sync's advice.
+        '  - If `main` already has the changes made since `a4fbd86`, the state file is wrong, ' +
+          'not the lecture: sibling sync PRs merged out of source order can leave it at the ' +
+          "older PR's commit. Correct it instead of regenerating the lecture: check out " +
+          "`abcdef0^`, the parent of this PR's source commit, in a source clone, run " +
+          '`translate status -s <source clone> -t <edition clone> -l zh-cn -d lectures -f ' +
+          'mle.md --write-state --carried`, bring the state file to `main` by PR, and then ' +
+          're-run the failed rebase workflow run.',
+        "- `lectures/later.md`: `main`'s translation is at source `a4fbd86`, later than " +
+          "`abcdef0`, the source commit this PR translates. If it already has this PR's " +
+          `change, nothing is owed for the lecture: ${match}. If it does not, carry this PR's ` +
+          "change into `main`'s translation by hand on this branch, keeping `main`'s state " +
+          'file, or bring the lecture up to date on `main` with `translate forward -f ' +
+          "later.md`, run from a checkout of the source's default branch, and then " +
+          `${match}.`,
+        '',
+        '`translate forward` regenerates the whole lecture. On a lecture that has been ' +
+          'natively reviewed, carry the missed changes in by hand instead.',
+      ]);
+      expect(lines.join('\n')).not.toContain('translate-resync');
+    });
+
+    it('speaks of one lecture as one, and gives no lines for none', () => {
+      expect(formatRebasePremiseRecovery([failure({ case: 'ahead' })], '', 'fa')[0]).toContain(
+        "`main`'s translation of the lecture below is at a source commit"
+      );
+      expect(formatRebasePremiseRecovery([], 'lectures/', 'zh-cn')).toEqual([]);
+    });
+  });
 });
 
 // =============================================================================
@@ -817,6 +912,240 @@ describe('checkSyncPremise', () => {
       'Translation behind: lectures/d.md',
     ]);
     expect(calls.filter((call) => call === 'list pulls')).toHaveLength(1);
+  });
+
+  describe('for a rebase: what decides the case is never guessed (#276, #287)', () => {
+    const SOURCE_NAME = 'QuantEcon/lecture-python.myst';
+    const rebaseInput = (files: FileToSync[], reads: Record<string, StateRead>): PremiseInput => ({
+      ...input(files, reads),
+      caller: 'rebase',
+    });
+    const reads = { [A_STATE]: found(state(STATE_SHA)) };
+    const badGateway = () => Object.assign(new Error('Bad gateway'), { status: 502 });
+    /** The stop for a failed read that decides the case, and its entry for the advice. */
+    const stopped = (what: string) => ({
+      error:
+        `Fetch failed (premise): ${A}: could not read ${what} (status 502: Bad gateway), so ` +
+        "whether its translation starts from this PR's English could not be checked. This PR " +
+        'was not rebuilt.',
+      failedRead: { file: A, read: what, status: 'status 502: Bad gateway' },
+    });
+
+    it('stops a lecture whose English at the recorded commit cannot be read', async () => {
+      const { reader, calls } = fakeReader({ sourceFailure: { [atState(A)]: badGateway() } });
+      const { logger, lines } = recordingLogger();
+      const result = await checkSyncPremise(rebaseInput([updated(A)], reads), reader, logger);
+      const { error, failedRead } = stopped(`${A} from ${SOURCE_NAME} at a4fbd86`);
+      expect(result).toEqual({
+        files: [],
+        heldBack: [],
+        stillOpen: [],
+        errors: [error],
+        failedReads: [failedRead],
+      });
+      expect(calls).toEqual([`source ${A}@${STATE_SHA}`]);
+      expect(lines).toEqual([`error: ${error}`]);
+    });
+
+    it('stops a lecture whose comparison fails, rather than take it as behind and look for a carrier', async () => {
+      const { reader, calls } = fakeReader({
+        source: { [atState(A)]: OLDER },
+        compare: { [`${STATE_SHA}...${MERGE}`]: badGateway() },
+        pulls: [syncPull(311, [{ path: A, type: 'markdown' }])],
+      });
+      const result = await checkSyncPremise(
+        rebaseInput([updated(A)], reads),
+        reader,
+        recordingLogger().logger
+      );
+      const { error, failedRead } = stopped(
+        `the comparison of a4fbd86 with abcdef0 in ${SOURCE_NAME}`
+      );
+      expect(result).toEqual({
+        files: [],
+        heldBack: [],
+        stillOpen: [],
+        errors: [error],
+        failedReads: [failedRead],
+      });
+      expect(calls).not.toContain('list pulls');
+    });
+
+    it('stops a lecture behind when the open PRs cannot be listed, rather than refuse it', async () => {
+      const { reader } = fakeReader({
+        source: { [atState(A)]: OLDER },
+        compare: { [`${STATE_SHA}...${MERGE}`]: 'ahead' },
+        pulls: badGateway(),
+      });
+      const result = await checkSyncPremise(
+        rebaseInput([updated(A)], reads),
+        reader,
+        recordingLogger().logger
+      );
+      const { error, failedRead } = stopped(
+        `the open PRs in ${EDITION_NAME}, one of which may carry the lecture`
+      );
+      expect(result).toEqual({
+        files: [],
+        heldBack: [],
+        stillOpen: [],
+        errors: [error],
+        failedReads: [failedRead],
+      });
+    });
+
+    it('refuses each lecture ahead, in its own words, with no failed read', async () => {
+      const B = 'lectures/b.md';
+      const { reader } = fakeReader({
+        source: { [atState(A)]: OLDER, [atState(B)]: OLDER },
+        compare: { [`${STATE_SHA}...${MERGE}`]: 'behind' },
+        pulls: [],
+      });
+      const both = { ...reads, '.translate/state/b.md.yml': found(state(STATE_SHA)) };
+      const result = await checkSyncPremise(
+        rebaseInput([updated(A), updated(B)], both),
+        reader,
+        recordingLogger().logger
+      );
+      expect(result.files).toEqual([]);
+      expect(result.heldBack.map((f) => f.case)).toEqual(['ahead', 'ahead']);
+      expect(result.errors[0]).toContain('This PR was not rebuilt, and no model call was made.');
+      expect(result.failedReads).toBeUndefined();
+    });
+
+    it('rebuilds, with a warning in its own words, a lecture an open PR carries', async () => {
+      const { reader } = fakeReader({
+        source: { [atState(A)]: OLDER },
+        compare: { [`${STATE_SHA}...${MERGE}`]: 'ahead' },
+        pulls: [syncPull(311, [{ path: A, type: 'markdown' }])],
+      });
+      const { logger, lines } = recordingLogger();
+      const file = updated(A);
+      const result = await checkSyncPremise(rebaseInput([file], reads), reader, logger);
+      expect(result.files).toEqual([file]);
+      expect(result.errors).toEqual([]);
+      expect(lines).toEqual([
+        `warning: ${A}: the translation is at source a4fbd86, behind the English this PR ` +
+          `changed; translation PR ${EDITION_NAME}#311, still open in the edition, carries the ` +
+          'lecture. Rebuilding as before',
+      ]);
+    });
+
+    it('says a state file it cannot read stops the rebuild', async () => {
+      const { reader } = fakeReader({});
+      const result = await checkSyncPremise(
+        rebaseInput([updated(A)], {
+          [A_STATE]: { status: 'error', message: 'status 500: HTTP 500' },
+        }),
+        reader,
+        recordingLogger().logger
+      );
+      expect(result.errors).toEqual([
+        `Fetch failed (state): ${A}: could not read ${A_STATE} from ${EDITION_NAME} (status 500: ` +
+          "HTTP 500), so whether its translation starts from this PR's English could not be " +
+          'checked. This PR was not rebuilt.',
+      ]);
+      expect(result.unreadStates).toEqual([
+        { file: A, statePath: A_STATE, status: 'status 500: HTTP 500' },
+      ]);
+    });
+
+    it('rebuilds as before, saying so, a lecture whose premise it cannot check', async () => {
+      const { reader } = fakeReader({});
+      const { logger, lines } = recordingLogger();
+      const file = updated(A);
+      const result = await checkSyncPremise(rebaseInput([file], reads), reader, logger);
+      expect(result.files).toEqual([file]);
+      expect(lines).toEqual([
+        `info: ${A}: premise not checked — the source has no ${A} at a4fbd86; rebuilding as before`,
+      ]);
+    });
+
+    describe('a translation whose English matches: never rebuilt onto a later state file', () => {
+      it('rebuilds one that starts from the old English at an earlier commit, after comparing', async () => {
+        const { reader, calls } = fakeReader({
+          source: { [atState(A)]: OLD },
+          compare: { [`${STATE_SHA}...${MERGE}`]: 'ahead' },
+        });
+        const { logger, lines } = recordingLogger();
+        const file = updated(A);
+        const result = await checkSyncPremise(rebaseInput([file], reads), reader, logger);
+        expect(result).toEqual({ files: [file], heldBack: [], stillOpen: [], errors: [] });
+        expect(calls).toEqual([`source ${A}@${STATE_SHA}`, `compare ${STATE_SHA}...${MERGE}`]);
+        expect(lines).toEqual([
+          `info: ${A}: premise holds — the translation is at source a4fbd86, whose English is ` +
+            'the English this PR changed',
+        ]);
+      });
+
+      it('refuses, as ahead, one that starts from the old English at a later commit (a revert)', async () => {
+        const { reader } = fakeReader({
+          source: { [atState(A)]: OLD },
+          compare: { [`${STATE_SHA}...${MERGE}`]: 'behind' },
+        });
+        const result = await checkSyncPremise(
+          rebaseInput([updated(A)], reads),
+          reader,
+          recordingLogger().logger
+        );
+        expect(result.files).toEqual([]);
+        expect(result.heldBack.map((f) => f.case)).toEqual(['ahead']);
+        expect(result.errors[0]).toMatch(/^Translation ahead: lectures\/a\.md: /);
+      });
+
+      it("refuses, as ahead, one that carries this PR's change at a later commit", async () => {
+        const { reader, calls } = fakeReader({
+          source: { [atState(A)]: NEW },
+          compare: { [`${STATE_SHA}...${MERGE}`]: 'behind' },
+        });
+        const result = await checkSyncPremise(
+          rebaseInput([updated(A)], reads),
+          reader,
+          recordingLogger().logger
+        );
+        expect(result.heldBack.map((f) => f.case)).toEqual(['ahead']);
+        expect(calls).not.toContain('list pulls');
+      });
+
+      it('rebuilds one that carries the change at the same commit, or on a diverged one', async () => {
+        for (const status of ['identical', 'diverged']) {
+          const { reader } = fakeReader({
+            source: { [atState(A)]: NEW },
+            compare: { [`${STATE_SHA}...${MERGE}`]: status },
+          });
+          const { logger, lines } = recordingLogger();
+          const file = updated(A);
+          const result = await checkSyncPremise(rebaseInput([file], reads), reader, logger);
+          expect(result.files).toEqual([file]);
+          expect(lines).toEqual([
+            `info: ${A}: the translation is at source a4fbd86, whose English is this PR's new ` +
+              'English; rebuilding as before',
+          ]);
+        }
+      });
+
+      it('stops, with the re-run advice, when that comparison fails', async () => {
+        const { reader } = fakeReader({
+          source: { [atState(A)]: OLD },
+          compare: { [`${STATE_SHA}...${MERGE}`]: badGateway() },
+        });
+        const result = await checkSyncPremise(
+          rebaseInput([updated(A)], reads),
+          reader,
+          recordingLogger().logger
+        );
+        const { error, failedRead } = stopped(
+          `the comparison of a4fbd86 with abcdef0 in ${SOURCE_NAME}`
+        );
+        expect(result).toEqual({
+          files: [],
+          heldBack: [],
+          stillOpen: [],
+          errors: [error],
+          failedReads: [failedRead],
+        });
+      });
+    });
   });
 });
 
