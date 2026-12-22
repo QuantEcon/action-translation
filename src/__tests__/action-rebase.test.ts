@@ -2296,6 +2296,18 @@ describe('rebase mode, a PR that shares only the bibliography with the merged on
     expect(run.stdout).toContain('♻️ Rebase complete: 0 rebased, 1 skipped, 0 errors.');
   });
 
+  it('skips a PR that changes the bibliography when the merged one did not', () => {
+    const run = runRebase(
+      'bib-not-merged',
+      shares({ mergedPrFiles: [{ filename: 'lectures/other.md', status: 'modified' }] })
+    );
+    const log = checkedLog(run, 0);
+
+    untouched(log);
+    expect(log.comments).toEqual([]);
+    expect(run.stdout).toContain('♻️ Rebase complete: 0 rebased, 1 skipped, 0 errors.');
+  });
+
   it("fails, rather than skip the PR, when the PR's files cannot be read", () => {
     const run = runRebase('files-unread', shares({ pullFiles: { [SIBLING_PR]: { status: 403 } } }));
     const log = checkedLog(run, 1);
