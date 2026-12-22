@@ -335,9 +335,9 @@ export interface TranslationQualityResult {
   formatting: number; // Formatting score 1-10
   syntaxErrors: string[]; // Markdown/MyST syntax errors found
   syntaxErrorsMalformed: boolean; // True when the model's syntaxErrors payload was not an array — gates auto-merge
-  findings: ReviewFinding[]; // Structured findings (verdict v2)
+  findings: ReviewFinding[]; // Every structured finding, worst first (verdict v2)
   findingsMalformed: boolean; // True when the model's findings payload was unusable — gates auto-merge
-  issues: string[]; // Findings rendered as display strings (review comment)
+  issues: string[]; // The worst findings, capped, as display strings (review comment)
   strengths: string[]; // Positive aspects
   summary: string; // Brief overall assessment
 }
