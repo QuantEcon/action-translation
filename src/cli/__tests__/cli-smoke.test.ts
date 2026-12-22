@@ -103,7 +103,15 @@ describe('CLI smoke tests', () => {
     // A folder with no ToC has no lecture set, so a bulk run stops there and
     // says why (#449); before, it reported 0 files and exited 0.
     it('status exits 1 with the reader’s message when the source has no docs folder', async () => {
-      const { code, stderr } = await run(['status', '-s', '/nonexistent/path', '-t', '/tmp']);
+      const { code, stderr } = await run([
+        'status',
+        '-s',
+        '/nonexistent/path',
+        '-t',
+        '/tmp',
+        '-l',
+        'zh-cn',
+      ]);
       expect(code).toBe(1);
       expect(stderr).toContain(
         'SOURCE: the docs folder /nonexistent/path/lectures does not exist\n' +
@@ -167,7 +175,7 @@ describe('CLI smoke tests', () => {
           'utf-8'
         );
 
-        const base = ['status', '-s', source, '-t', target, '--write-state'];
+        const base = ['status', '-s', source, '-t', target, '-l', 'zh-cn', '--write-state'];
         const refused = await run(base);
         expect(refused.code).toBe(1);
         expect(refused.stderr).toContain('--write-state blocked: 1 file(s) have English changes');
@@ -191,7 +199,7 @@ describe('CLI smoke tests', () => {
           fs.writeFileSync(path.join(repo, 'lectures', 'lecture.md'), '# L\n\n## One\n\nText.\n');
         }
 
-        const base = ['status', '-s', source, '-t', target, '--write-state'];
+        const base = ['status', '-s', source, '-t', target, '-l', 'zh-cn', '--write-state'];
         const typo = await run([...base, '-f', 'a_typo.md']);
         expect(typo.code).toBe(1);
         expect(typo.stdout).not.toContain('metadata written');
@@ -209,6 +217,81 @@ describe('CLI smoke tests', () => {
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }
+    });
+  });
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // -l, in the commands that read the language from the edition's config
+  // ──────────────────────────────────────────────────────────────────────────
+
+  // The resolver is unit-tested in shared-flags.test.ts; this pins its wiring
+  // in each command, none of which has a default language (#175).
+  describe('target language', () => {
+    let tmpDir: string;
+    let source: string;
+    let target: string;
+    let reports: string;
+
+    beforeEach(() => {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-smoke-language-'));
+      source = path.join(tmpDir, 'source');
+      target = path.join(tmpDir, 'target');
+      reports = path.join(tmpDir, 'reports');
+      for (const repo of [source, target]) {
+        const lectures = path.join(repo, 'lectures');
+        fs.mkdirSync(lectures, { recursive: true });
+        fs.writeFileSync(path.join(lectures, '_toc.yml'), 'format: jb-book\nroot: lecture\n');
+        fs.writeFileSync(path.join(lectures, 'lecture.md'), '# L\n\n## One\n\nText.\n');
+      }
+      // Not byte-identical, or triage skips it before the glossary is looked up
+      fs.appendFileSync(path.join(target, 'lectures', 'lecture.md'), '\nTexte.\n');
+      fs.mkdirSync(path.join(target, '.translate'));
+      fs.writeFileSync(
+        path.join(target, '.translate', 'config.yml'),
+        'source-language: en\ntarget-language: fr\ndocs-folder: lectures\n'
+      );
+    });
+
+    afterEach(() => {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    /** Each command, and where its output names the language it ran as. */
+    const commands: Array<[string, (language: string) => RegExp, string[]]> = [
+      ['status', (l) => new RegExp(`^Sync Status: source ↔ target \\(${l}\\)$`, 'm'), []],
+      ['forward', (l) => new RegExp(`glossary/${l}\\.json`), ['--test', '-f', 'lecture.md']],
+      ['backward', (l) => new RegExp(`/source/backward-[0-9-]{10}-${l}$`, 'm'), ['--test']],
+    ];
+
+    it.each(commands)(
+      '%s runs in the config’s language, or the flag’s with a warning',
+      async (command, names, extra) => {
+        const base = [command, '-s', source, '-t', target, ...extra];
+        if (command === 'backward') base.push('-o', reports);
+
+        const configured = await run(base);
+        expect(configured.code).toBe(0);
+        expect(configured.stdout).toMatch(names('fr'));
+        expect(configured.stderr).not.toContain('-l ');
+
+        const flagged = await run([...base, '-l', 'fa']);
+        expect(flagged.code).toBe(0);
+        expect(flagged.stdout).toMatch(names('fa'));
+        expect(flagged.stderr).toContain("⚠️  -l fa is not this edition's language");
+      }
+    );
+
+    it.each(commands)('%s refuses to run with no language', async (command, _names, extra) => {
+      fs.rmSync(path.join(target, '.translate'), { recursive: true });
+      const lecture = path.join(target, 'lectures', 'lecture.md');
+      const before = fs.readFileSync(lecture, 'utf-8');
+
+      const { code, stderr } = await run([command, '-s', source, '-t', target, ...extra]);
+
+      expect(code).toBe(1);
+      expect(stderr).toContain('❌ No target language. Pass -l <code>');
+      expect(stderr).not.toContain('at resolveTargetLanguage');
+      expect(fs.readFileSync(lecture, 'utf-8')).toBe(before);
     });
   });
 

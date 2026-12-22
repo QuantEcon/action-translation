@@ -156,6 +156,8 @@ npx translate backward -s ~/source-repo -t ~/target-repo
 npx translate forward -s ~/source-repo -t ~/target-repo -f cobweb.md
 ```
 
+The target language comes from the target repository's `.translate/config.yml`. If it has none, add `-l <code>`, such as `-l zh-cn`, to each command.
+
 See the [CLI Reference](cli-reference.md) for full command documentation.
 
 ## Next steps

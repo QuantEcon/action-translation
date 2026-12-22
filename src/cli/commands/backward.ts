@@ -16,9 +16,10 @@
  * - Single-file: `npx resync backward -f file.md`
  * - Bulk: `npx resync backward` (the lectures both repositories' lecture sets
  *   hold, #449: the ToC's documents and the files they include)
- *   - Writes reports to a timestamped folder, at each lecture's docs-relative path
+ *   - Writes reports to a folder of the run's own, named for its date and
+ *     language, at each lecture's docs-relative path
  *   - Incremental checkpointing via .resync/_progress.json
- *   - Supports --resume to continue interrupted runs
+ *   - Supports --resume to continue an interrupted run of the same source and language
  */
 
 import * as fs from 'fs';
@@ -398,9 +399,13 @@ function reportStem(dir: string, file: string): string {
 
 /**
  * Progress manifest for incremental checkpointing.
- * Written to .resync/_progress.json in the output folder after each file completes.
+ * Written to .resync/_progress.json in the output folder when the run starts
+ * and after each batch of files.
  */
 export interface BulkProgress {
+  /** The run's source, by folder name, and target language: --resume matches both (#175). */
+  source?: string; // Absent, with `language`, in a checkpoint from v0.34.1 or older
+  language?: string;
   startedAt: string;
   lastUpdated: string;
   totalFiles: number;
@@ -439,17 +444,34 @@ export function writeProgress(outputDir: string, progress: BulkProgress): void {
 }
 
 /**
- * Build a date-stamped output folder name scoped to the source repo:
- *   reports/lecture-python-intro/backward-2026-03-03/
+ * Create a run's output folder, scoped to the source repo and named for the
+ * date and the target language:
+ *   reports/lecture-python-intro/backward-2026-03-03-zh-cn/
  *
  * Grouping by sourceName means multiple repos never collide and all
  * historical runs for a repo are discoverable under one subfolder.
- * Re-running on the same day for the same repo overwrites that day's run.
+ * The folder is always a new one: a later run on the same day gets `-2`,
+ * then `-3`, so no run writes over or deletes another's reports (#175).
  */
-export function buildBulkOutputDir(baseOutput: string, sourceName: string): string {
-  const now = new Date();
-  const dateStr = now.toISOString().split('T')[0]; // "2026-03-03"
-  return path.join(baseOutput, sourceName, `backward-${dateStr}`);
+export function createBulkOutputDir(
+  baseOutput: string,
+  sourceName: string,
+  language: string
+): string {
+  const parent = path.join(baseOutput, sourceName);
+  fs.mkdirSync(parent, { recursive: true });
+  const dateStr = new Date().toISOString().split('T')[0]; // "2026-03-03"
+  // Any language code is accepted, so one is kept from adding a path segment
+  const name = `backward-${dateStr}-${language.replace(/[^\w-]+/g, '-')}`;
+  for (let run = 1; ; run++) {
+    const dir = path.join(parent, run === 1 ? name : `${name}-${run}`);
+    try {
+      fs.mkdirSync(dir); // Not recursive, so that it fails when the folder exists
+      return dir;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
 }
 
 /**
@@ -501,7 +523,7 @@ export async function discoverBulkFiles(
 /**
  * Execute bulk backward analysis across all files.
  *
- * Reports are written incrementally to a timestamped folder.
+ * Reports are written incrementally to a folder of the run's own.
  * Supports --resume to skip already-completed files.
  *
  * @param options - Backward command options (file should be undefined for bulk)
@@ -518,9 +540,9 @@ export async function runBackwardBulk(
 ): Promise<BulkBackwardReport> {
   const { source, target, docsFolder, language } = options;
 
-  // Discover files, before the output folder is touched: a refusal below must
-  // not wipe an earlier run's reports. A wrong path usually stops here, as a
-  // docs folder with no _toc.yml (#449).
+  // Discover files, before the output folder is created: a refusal below
+  // leaves no empty run behind. A wrong path usually stops here, as a docs
+  // folder with no _toc.yml (#449).
   const discovered = await discoverBulkFiles(source, target, docsFolder, exclude);
   // One side with no lectures is a wrong path, not an edition (#400): every
   // file would read as one-sided and the run would pass having done nothing.
@@ -532,19 +554,13 @@ export async function runBackwardBulk(
     );
   }
 
-  // Build output directory — scoped to source repo name
-  const sourceName = path.basename(source);
-  const outputDir = resume
-    ? resolveResumeDir(options.output, sourceName)
-    : buildBulkOutputDir(options.output, sourceName);
-
-  // Fresh start: wipe the folder if not resuming
-  if (!resume && fs.existsSync(outputDir)) {
-    fs.rmSync(outputDir, { recursive: true, force: true });
-  }
-  if (!fs.existsSync(outputDir)) {
-    fs.mkdirSync(outputDir, { recursive: true });
-  }
+  // Output directory — scoped to the source repo's name. Resolved first, so
+  // that `-s .` names the repo too, and not every source as `.`.
+  const sourceName = path.basename(path.resolve(source));
+  const resumed = resume
+    ? findResumableRun(options.output, sourceName, language, logger)
+    : undefined;
+  const outputDir = resumed?.outputDir ?? createBulkOutputDir(options.output, sourceName, language);
 
   if (discovered.oneSided.length > 0) {
     logger.info(
@@ -604,7 +620,7 @@ export async function runBackwardBulk(
 
   // Check for resume
   let progress: BulkProgress;
-  const existingProgress = resume ? readProgress(outputDir, logger) : null;
+  const existingProgress = resumed?.progress;
   if (existingProgress) {
     // Only completed files count as done: errored files are retried, so a
     // resume converges on a clean run instead of silently skipping failures
@@ -618,12 +634,17 @@ export async function runBackwardBulk(
     progress = existingProgress;
   } else {
     progress = {
+      source: sourceName,
+      language,
       startedAt: new Date().toISOString(),
       lastUpdated: new Date().toISOString(),
       totalFiles: allFiles.length,
       completedFiles: [],
       erroredFiles: [],
     };
+    // Before the first batch, so that a run stopped in it is the one --resume
+    // finds, and not an earlier run.
+    writeProgress(outputDir, progress);
   }
 
   const doneSet = new Set(progress.completedFiles);
@@ -903,17 +924,50 @@ function resolveReportPath(outputDir: string, file: string, json: boolean): stri
 }
 
 /**
- * Find the correct output directory for --resume.
+ * Find the run --resume continues: one of the same source and language (#175).
  *
  * Checks (in order):
- * 1. If options.output itself contains .resync/_progress.json → use it directly
- * 2. If options.output contains backward-* subdirs → use most recent with .resync/_progress.json
+ * 1. If options.output itself contains .resync/_progress.json → that run, or an error
+ * 2. If options.output contains backward-* subdirs → the last started that matches
  * 3. Otherwise → error (nothing to resume from)
+ *
+ * The checkpoint decides, not the folder's name. One that names no source and
+ * language, from an older version, or that cannot be read may be another
+ * edition's run, so it is never resumed.
  */
-function resolveResumeDir(outputPath: string, sourceName: string): string {
-  // Case 1: Direct path to a run directory (user pointed --output at the backward-DATE folder)
-  if (fs.existsSync(path.join(outputPath, '.resync', '_progress.json'))) {
-    return outputPath;
+function findResumableRun(
+  outputPath: string,
+  sourceName: string,
+  language: string,
+  logger: BackwardLogger
+): { outputDir: string; progress: BulkProgress } {
+  const hasCheckpoint = (dir: string) => fs.existsSync(path.join(dir, '.resync', '_progress.json'));
+  const wanted = `${sourceName} in ${language}`;
+  const unnamed = 'its checkpoint, from an older version, does not name its source and language';
+  /** Why a run is not the one to resume, or undefined when it is. */
+  const mismatch = (progress: BulkProgress | null): string | undefined => {
+    if (!progress) return 'its checkpoint cannot be read';
+    if (!progress.source || !progress.language) return unnamed;
+    if (progress.source === sourceName && progress.language === language) return undefined;
+    return `it is a run of ${progress.source} in ${progress.language}`;
+  };
+  const refusal = (what: string, runs: Array<{ dir: string; reason?: string }>) =>
+    new Error(
+      `${what}:\n` +
+        runs.map((run) => `  ${run.dir}: ${run.reason}`).join('\n') +
+        '\nRun without --resume to start a new run in a folder of its own.' +
+        (runs.some((run) => run.reason === unnamed)
+          ? ` Or, if the older run is one of ${wanted}, add "source": "${sourceName}" and ` +
+            `"language": "${language}" to its .resync/_progress.json, and resume it.`
+          : '')
+    );
+
+  // Case 1: Direct path to a run directory (user pointed --output at the backward-* folder)
+  if (hasCheckpoint(outputPath)) {
+    const progress = readProgress(outputPath, logger);
+    const reason = mismatch(progress);
+    if (progress && !reason) return { outputDir: outputPath, progress };
+    throw refusal(`Cannot resume this run as ${wanted}`, [{ dir: outputPath, reason }]);
   }
 
   // Case 2: Repo-scoped subfolder (e.g., ./reports/lecture-python-intro) — find most recent run
@@ -921,16 +975,22 @@ function resolveResumeDir(outputPath: string, sourceName: string): string {
   const searchPath = fs.existsSync(repoScopedPath) ? repoScopedPath : outputPath;
 
   if (fs.existsSync(searchPath)) {
-    const candidates = fs
+    const runs = fs
       .readdirSync(searchPath)
-      .filter((d) => d.startsWith('backward-'))
-      .filter((d) => fs.existsSync(path.join(searchPath, d, '.resync', '_progress.json')))
-      .sort()
-      .reverse(); // Most recent first (lexicographic sort on timestamps)
-
-    if (candidates.length > 0) {
-      return path.join(searchPath, candidates[0]);
-    }
+      .filter((d) => d.startsWith('backward-') && hasCheckpoint(path.join(searchPath, d)))
+      .map((d) => {
+        const dir = path.join(searchPath, d);
+        const progress = readProgress(dir, logger);
+        return { dir, progress, reason: mismatch(progress) };
+      });
+    // By start time: the names do not sort by it, with a language and a run
+    // number after the date (`-10` sorts before `-2`).
+    const started = (p: BulkProgress | null) => Date.parse(p?.startedAt ?? '') || 0;
+    const [latest] = runs
+      .filter((run) => !run.reason)
+      .sort((a, b) => started(b.progress) - started(a.progress));
+    if (latest?.progress) return { outputDir: latest.dir, progress: latest.progress };
+    if (runs.length > 0) throw refusal(`No run of ${wanted} to resume in ${searchPath}`, runs);
   }
 
   throw new Error(

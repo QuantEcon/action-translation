@@ -43,6 +43,8 @@ npx translate status \
   -t ~/repos/lecture-python-intro.zh-cn
 ```
 
+`status`, `backward` and `forward` take the language from the target's `.translate/config.yml`. If the target has none, add `-l zh-cn` to each of these commands below (see [Target language](../cli-reference.md#target-language)).
+
 Example output:
 
 ```
@@ -361,7 +363,7 @@ npx translate backward \
 If the backward analysis finds valuable additions, create Issues in the source repo:
 
 ```bash
-npx translate review reports/lecture-python-intro/backward-2026-03-16 \
+npx translate review reports \
   --repo QuantEcon/lecture-python-intro
 ```
 

@@ -44,6 +44,7 @@ import {
 import { BackwardOptions, ForwardOptions } from './types.js';
 import { DEFAULT_RULES, parseLocalizationRules } from '../localization-rules.js';
 import { checkGhAvailable } from './issue-creator.js';
+import { resolveTargetLanguage } from './shared-flags.js';
 import { readConfig } from './translate-state.js';
 import { LectureSetError } from '../lecture-set.js';
 
@@ -125,6 +126,23 @@ function resolveSourceLanguage(cliValue: string | undefined, targetPath: string)
   return 'en';
 }
 
+/** The `-l` help of the commands that read the language from the edition's config. */
+const TARGET_LANGUAGE_HELP =
+  'Target language code (default: target-language in the target .translate/config.yml)';
+
+/**
+ * Resolve target language: CLI flag > .translate/config.yml > error.
+ * The warning goes to stderr, so `--json` output stays JSON.
+ */
+function targetLanguage(cliValue: string | undefined, targetPath: string): string {
+  try {
+    return resolveTargetLanguage(cliValue, targetPath, (msg) => console.error(`⚠️  ${msg}`));
+  } catch (error) {
+    console.error(`❌ ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+}
+
 /**
  * Parse --exclude into an array. Supports comma-separated and repeated flags.
  */
@@ -146,7 +164,7 @@ program
   .requiredOption('-t, --target <path>', 'Path to TARGET (translated) repository')
   .option('-f, --file <filename>', 'Analyze a single file (relative to docs-folder)')
   .option('-d, --docs-folder <folder>', 'Documentation folder within repos', 'lectures')
-  .option('-l, --language <code>', 'Target language code', 'zh-cn')
+  .option('-l, --language <code>', TARGET_LANGUAGE_HELP)
   .option('--source-language <code>', 'Source language code')
   .option(
     '-o, --output <path>',
@@ -179,7 +197,7 @@ program
       target: opts.target,
       file: opts.file,
       docsFolder: opts.docsFolder,
-      language: opts.language,
+      language: targetLanguage(opts.language, opts.target),
       sourceLanguage: resolveSourceLanguage(opts.sourceLanguage, opts.target),
       output: opts.output,
       model: opts.model,
@@ -236,7 +254,7 @@ program
   .requiredOption('-t, --target <path>', 'Path to TARGET (translated) repository')
   .option('-f, --file <filename>', 'Check a single file (relative to docs-folder)')
   .option('-d, --docs-folder <folder>', 'Documentation folder within repos', 'lectures')
-  .option('-l, --language <code>', 'Target language code', 'zh-cn')
+  .option('-l, --language <code>', TARGET_LANGUAGE_HELP)
   .option('--source-language <code>', 'Source language code (required with --write-state)', 'en')
   .option(
     '--exclude <pattern>',
@@ -272,7 +290,7 @@ program
       target: opts.target,
       file: opts.file,
       docsFolder: opts.docsFolder,
-      language: opts.language,
+      language: targetLanguage(opts.language, opts.target),
       exclude: opts.exclude,
       writeState: opts.writeState,
       sourceLanguage: opts.sourceLanguage,
@@ -342,7 +360,7 @@ program
   .requiredOption('-t, --target <path>', 'Path to TARGET (translated) repository')
   .option('-f, --file <filename>', 'Resync a single file (relative to docs-folder)')
   .option('-d, --docs-folder <folder>', 'Documentation folder within repos', 'lectures')
-  .option('-l, --language <code>', 'Target language code', 'zh-cn')
+  .option('-l, --language <code>', TARGET_LANGUAGE_HELP)
   .option('--source-language <code>', 'Source language code')
   .option('-m, --model <model>', 'Claude model to use', DEFAULT_CLAUDE_MODEL)
   .option('--test', 'Use deterministic mock responses (no LLM calls)', false)
@@ -372,7 +390,7 @@ program
       target: opts.target,
       file: opts.file,
       docsFolder: opts.docsFolder,
-      language: opts.language,
+      language: targetLanguage(opts.language, opts.target),
       sourceLanguage: resolveSourceLanguage(opts.sourceLanguage, opts.target),
       model: opts.model,
       test: opts.test,

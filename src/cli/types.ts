@@ -193,7 +193,7 @@ export interface CommonOptions {
   source: string; // Source repository path
   target: string; // Target repository path
   docsFolder: string; // Documentation folder (default: "lectures")
-  language: string; // Target language code (default: "zh-cn")
+  language: string; // Target language code (no default: see resolveTargetLanguage)
   sourceLanguage: string; // Source language code (default: "en")
   output: string; // Output directory for reports (default: "./reports")
   model: string; // Claude model (default: DEFAULT_CLAUDE_MODEL - see src/models.ts)
@@ -264,7 +264,7 @@ export interface ForwardOptions {
   target: string; // Target repository path
   file?: string; // Single file mode
   docsFolder: string; // Documentation folder (default: "lectures")
-  language: string; // Target language code (default: "zh-cn")
+  language: string; // Target language code (no default: see resolveTargetLanguage)
   sourceLanguage: string; // Source language code (default: "en")
   model: string; // Claude model (default: DEFAULT_CLAUDE_MODEL - see src/models.ts)
   test: boolean; // Use deterministic mock responses (no LLM calls)

@@ -12,7 +12,7 @@ import * as os from 'os';
 import {
   runBackwardBulk,
   buildBulkReport,
-  buildBulkOutputDir,
+  createBulkOutputDir,
   readProgress,
   writeProgress,
   discoverBulkFiles,
@@ -205,12 +205,26 @@ describe('progress checkpointing', () => {
 // OUTPUT DIRECTORY NAMING
 // ============================================================================
 
-describe('buildBulkOutputDir', () => {
-  it('should create a repo-scoped date-stamped folder name', () => {
-    const dir = buildBulkOutputDir('./reports', 'lecture-python-intro');
+describe('createBulkOutputDir', () => {
+  it('creates a repo-scoped folder named for the date and the language', () => {
+    const dir = createBulkOutputDir(tmpDir, 'lecture-python-intro', 'zh-cn');
 
-    // Should be in the format: reports/lecture-python-intro/backward-YYYY-MM-DD
-    expect(dir).toMatch(/reports[/\\]lecture-python-intro[/\\]backward-\d{4}-\d{2}-\d{2}$/);
+    // Should be in the format: reports/lecture-python-intro/backward-YYYY-MM-DD-zh-cn
+    expect(path.dirname(dir)).toBe(path.join(tmpDir, 'lecture-python-intro'));
+    expect(path.basename(dir)).toMatch(/^backward-\d{4}-\d{2}-\d{2}-zh-cn$/);
+    expect(fs.statSync(dir).isDirectory()).toBe(true);
+  });
+
+  it('gives each later run of the day a folder of its own (#175)', () => {
+    const first = createBulkOutputDir(tmpDir, 'intro', 'fr');
+    expect(createBulkOutputDir(tmpDir, 'intro', 'fr')).toBe(`${first}-2`);
+    expect(createBulkOutputDir(tmpDir, 'intro', 'fr')).toBe(`${first}-3`);
+  });
+
+  it('keeps a language code from leaving the folder of its source', () => {
+    const dir = createBulkOutputDir(tmpDir, 'intro', '../../../fr');
+    expect(path.dirname(dir)).toBe(path.join(tmpDir, 'intro'));
+    expect(path.basename(dir)).toMatch(/^backward-[0-9-]{10}--fr$/);
   });
 });
 
@@ -670,6 +684,179 @@ describe('runBackwardBulk', () => {
 // ============================================================================
 // RESUME (CHECKPOINTING)
 // ============================================================================
+
+describe('runBackwardBulk keeps every run (#175)', () => {
+  /** The run folders under the source's report folder, by name. */
+  const runsOf = (outputDir: string) => fs.readdirSync(path.join(outputDir, 'source')).sort();
+
+  it('leaves the same day’s runs, in this language and in another, as they were', async () => {
+    const { sourceDir, targetDir } = setupMultiFileFixture();
+    const outputDir = path.join(tmpDir, 'reports');
+    const run = (language: string) =>
+      runBackwardBulk(
+        buildBulkOptions(sourceDir, targetDir, outputDir, { language }),
+        silentLogger
+      );
+
+    await run('zh-cn');
+    const [first] = runsOf(outputDir);
+    // A run made by an older version that day, whose folder names no language
+    const older = first.replace('-zh-cn', '');
+    const report = path.join(outputDir, 'source', first, 'cobweb.md');
+    fs.writeFileSync(report, 'reviewed by hand', 'utf-8');
+    writeMd(path.join(outputDir, 'source', older, 'cobweb.md'), 'an older report');
+
+    await run('fr');
+    await run('zh-cn');
+
+    expect(runsOf(outputDir)).toEqual(
+      [older, `${older}-fr`, `${older}-zh-cn`, `${older}-zh-cn-2`].sort()
+    );
+    expect(fs.readFileSync(report, 'utf-8')).toBe('reviewed by hand');
+    expect(fs.readFileSync(path.join(outputDir, 'source', older, 'cobweb.md'), 'utf-8')).toBe(
+      'an older report'
+    );
+  });
+
+  it('names the source’s folder when the source is given as `.`', async () => {
+    const { sourceDir, targetDir } = setupMultiFileFixture();
+    const outputDir = path.join(tmpDir, 'reports');
+    const cwd = process.cwd();
+    process.chdir(sourceDir);
+    try {
+      await runBackwardBulk(buildBulkOptions('.', targetDir, outputDir), silentLogger);
+    } finally {
+      process.chdir(cwd);
+    }
+    expect(fs.readdirSync(outputDir)).toEqual(['source']);
+    const [run] = runsOf(outputDir);
+    expect(readProgress(path.join(outputDir, 'source', run))).toMatchObject({
+      source: 'source',
+      language: 'zh-cn',
+    });
+  });
+
+  it('writes the checkpoint before the first batch', async () => {
+    const { sourceDir, targetDir } = setupMultiFileFixture();
+    const outputDir = path.join(tmpDir, 'reports');
+    let atStart: BulkProgress | null = null;
+    await runBackwardBulk(buildBulkOptions(sourceDir, targetDir, outputDir), {
+      ...silentLogger,
+      info: (message) => {
+        // Logged between the checkpoint and the first batch
+        if (!message.startsWith('Backward analysis: ')) return;
+        atStart = readProgress(path.join(outputDir, 'source', runsOf(outputDir)[0]));
+      },
+    });
+    expect(atStart).toMatchObject({ source: 'source', language: 'zh-cn', completedFiles: [] });
+  });
+});
+
+describe('runBackwardBulk --resume takes only a run of this edition (#175)', () => {
+  /** A run folder holding only a checkpoint. */
+  function writeRun(outputDir: string, name: string, progress: Partial<BulkProgress>): string {
+    const dir = path.join(outputDir, 'source', name);
+    writeProgress(dir, {
+      startedAt: '2026-12-01T00:00:00.000Z',
+      lastUpdated: '2026-12-01T00:00:00.000Z',
+      totalFiles: 3,
+      completedFiles: [],
+      erroredFiles: [],
+      ...progress,
+    });
+    return dir;
+  }
+
+  function resume(outputDir: string, language = 'fr') {
+    const { sourceDir, targetDir } = setupMultiFileFixture();
+    return runBackwardBulk(
+      buildBulkOptions(sourceDir, targetDir, outputDir, { language }),
+      silentLogger,
+      [],
+      true
+    );
+  }
+
+  const named = { source: 'source', language: 'fr' };
+
+  it('passes over a later run in another language, and continues its own', async () => {
+    const outputDir = path.join(tmpDir, 'reports');
+    const own = writeRun(outputDir, 'backward-2026-12-01-fr', named);
+    const other = writeRun(outputDir, 'backward-2026-12-02-zh-cn', {
+      source: 'source',
+      language: 'zh-cn',
+      startedAt: '2026-12-02T00:00:00.000Z',
+    });
+
+    await resume(outputDir);
+
+    expect(readProgress(own)!.completedFiles).toHaveLength(3);
+    expect(readProgress(other)!.completedFiles).toEqual([]);
+  });
+
+  it('continues the last started, not the last by name', async () => {
+    const outputDir = path.join(tmpDir, 'reports');
+    const at = (hour: string) => ({ ...named, startedAt: `2026-12-01T${hour}:00:00.000Z` });
+    const second = writeRun(outputDir, 'backward-2026-12-01-fr-2', at('02'));
+    const tenth = writeRun(outputDir, 'backward-2026-12-01-fr-10', at('10'));
+
+    await resume(outputDir);
+
+    expect(readProgress(tenth)!.completedFiles).toHaveLength(3);
+    expect(readProgress(second)!.completedFiles).toEqual([]);
+  });
+
+  it('refuses when only runs of another edition are there, naming them', async () => {
+    const outputDir = path.join(tmpDir, 'reports');
+    const dir = writeRun(outputDir, 'backward-2026-12-01-zh-cn', { ...named, language: 'zh-cn' });
+
+    const error = await resume(outputDir).catch((e: Error) => e);
+
+    expect((error as Error).message).toBe(
+      `No run of source in fr to resume in ${path.join(outputDir, 'source')}:\n` +
+        `  ${dir}: it is a run of source in zh-cn\n` +
+        'Run without --resume to start a new run in a folder of its own.'
+    );
+    expect(readProgress(dir)!.completedFiles).toEqual([]);
+  });
+
+  it('refuses a run named with --output that is another source’s or language’s', async () => {
+    const outputDir = path.join(tmpDir, 'reports');
+    const zhCn = writeRun(outputDir, 'backward-2026-12-01-zh-cn', { ...named, language: 'zh-cn' });
+    await expect(resume(zhCn)).rejects.toThrow(
+      `Cannot resume this run as source in fr:\n  ${zhCn}: it is a run of source in zh-cn\n`
+    );
+    const dp = writeRun(outputDir, 'backward-2026-12-01-fr', { ...named, source: 'lecture-dp' });
+    await expect(resume(dp)).rejects.toThrow(`${dp}: it is a run of lecture-dp in fr`);
+  });
+
+  it.each([
+    ['a run an older version made', undefined, 'from an older version'],
+    ['a run whose checkpoint cannot be read', 'not json', 'its checkpoint cannot be read'],
+  ])('refuses %s, and says how to go on', async (_name, corrupt, reason) => {
+    const outputDir = path.join(tmpDir, 'reports');
+    const dir = writeRun(outputDir, 'backward-2026-12-01', {});
+    if (corrupt) fs.writeFileSync(path.join(dir, '.resync', '_progress.json'), corrupt, 'utf-8');
+    writeMd(path.join(dir, 'cobweb.md'), 'an earlier report');
+
+    // Found in the report folder, and named with --output
+    for (const output of [outputDir, dir]) {
+      const error = (await resume(output).catch((e: Error) => e)) as Error;
+      expect(error.message).toContain(`${dir}: `);
+      expect(error.message).toContain(reason);
+      expect(error.message).toContain('Run without --resume to start a new run');
+      expect(error.message.includes('add "source": "source" and "language": "fr"')).toBe(!corrupt);
+    }
+    expect(fs.readFileSync(path.join(dir, 'cobweb.md'), 'utf-8')).toBe('an earlier report');
+  });
+
+  it('continues an older run once its checkpoint names the edition', async () => {
+    const outputDir = path.join(tmpDir, 'reports');
+    const dir = writeRun(outputDir, 'backward-2026-12-01', { ...named });
+    await resume(outputDir);
+    expect(readProgress(dir)!.completedFiles).toHaveLength(3);
+  });
+});
 
 describe('runBackwardBulk with resume', () => {
   it('should skip already-completed files on resume (direct path)', async () => {

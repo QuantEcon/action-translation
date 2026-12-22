@@ -45,12 +45,13 @@ Step 7: Verify the connection              (translate doctor)
 
 ## Step 1: Assess the current state
 
-Before making changes, understand what you're working with. The `status` command gives a free, instant diagnostic:
+Before making changes, understand what you're working with. The `status` command gives a free, instant diagnostic. Name the language with `-l` until Step 4 writes `.translate/config.yml`, which the commands then read it from:
 
 ```bash
 npx translate status \
   -s ~/repos/lecture-python-intro \
-  -t ~/repos/lecture-python-intro.zh-cn
+  -t ~/repos/lecture-python-intro.zh-cn \
+  -l zh-cn
 ```
 
 Example output:
@@ -105,6 +106,7 @@ Run the sync check to compare source and target content:
 npx translate status \
   -s ~/repos/lecture-python-intro \
   -t ~/repos/lecture-python-intro.zh-cn \
+  -l zh-cn \
   --check-sync
 ```
 
@@ -139,6 +141,7 @@ For each file Step 2 flagged `CONTENT_CHANGES`, use the `forward` command to bri
 npx translate forward \
   -s ~/repos/lecture-python-intro \
   -t ~/repos/lecture-python-intro.zh-cn \
+  -l zh-cn \
   -f solow.md
 ```
 
@@ -192,7 +195,7 @@ section-count: 5           # Current source section count
 ```
 
 :::{warning}
-**On a partial edition, write state for the translated lectures only.** Without `-f` or `--exclude`, `--write-state` writes a state file for every lecture both lecture sets hold, subfolders and included files such as `_admonition/gpu.md` too, English copies included. Under `sync-scope: existing` (Step 6), a state file is what puts a lecture in sync's scope, so the next English change to a copy with one would be synced into it as a half-translated page. Run the command once per translated lecture with `-f`, or leave the copies out with `--exclude`, by their paths in the docs folder (`--exclude _admonition/gpu.md`). Keep `-l`, and `-d` if the docs folder is not `lectures`, on every run, since each one rewrites `.translate/config.yml` from its flags. See [Bootstrapping existing projects](../cli-reference.md#bootstrapping-existing-projects).
+**On a partial edition, write state for the translated lectures only.** Without `-f` or `--exclude`, `--write-state` writes a state file for every lecture both lecture sets hold, subfolders and included files such as `_admonition/gpu.md` too, English copies included. Under `sync-scope: existing` (Step 6), a state file is what puts a lecture in sync's scope, so the next English change to a copy with one would be synced into it as a half-translated page. Run the command once per translated lecture with `-f`, or leave the copies out with `--exclude`, by their paths in the docs folder (`--exclude _admonition/gpu.md`). Keep `-d` on every run if the docs folder is not `lectures`, since each one rewrites `.translate/config.yml` from its flags. See [Bootstrapping existing projects](../cli-reference.md#bootstrapping-existing-projects).
 
 ```bash
 npx translate status \

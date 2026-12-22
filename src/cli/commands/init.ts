@@ -282,11 +282,12 @@ function shellArg(value: string): string {
 
 /**
  * The `translate status --write-state` run that records one lecture's state
- * file, with the edition's own flags. `status` reads no config: its language
- * and docs folder come from its flags, which default to `zh-cn` and
- * `lectures`, and `--write-state` rewrites `.translate/config.yml` from them,
- * so a bare `status -f <file> --write-state` resets an `fa` edition's config
- * to `zh-cn`. The paths are absolute, so the command runs from any folder.
+ * file, with the edition's own flags. `status` reads only the target language
+ * from the config: its docs folder and source language come from its flags,
+ * which default to `lectures` and `en`, and `--write-state` rewrites
+ * `.translate/config.yml` from them, so a bare `status -f <file> --write-state`
+ * resets the docs folder of an edition whose lectures are elsewhere. The paths
+ * are absolute, so the command runs from any folder.
  */
 export function writeStateCommand(edition: EditionFlags, lecture: string): string {
   const sourceLanguage =

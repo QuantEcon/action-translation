@@ -245,16 +245,16 @@ change).
 
 ## 8. Config-driven CLI defaults from `.translate/config.yml`
 
-**Status**: Half-built; the config file exists precisely for this and is mostly unread.
+**Status**: Half-built. `status`, `backward` and `forward` read `target-language` since #175, with
+no default language; `docs-folder` still comes from the flag.
 
 **Summary**: Make `translate` commands resolve `target-language`, `docs-folder`, glossary
 path, and source repo from the target repo's `.translate/config.yml`, so per-repo flags
 become unnecessary.
 
 **Motivation & evidence**: `config.yml` was designed "so CLI flags don't need to be repeated"
-(`src/cli/types.ts:275-283`), but only `source-language` is resolved from it; `-l` silently
-defaults to `zh-cn` and `-d` to `lectures` — a live trap for the new ml/fr/ja repos where a
-forgotten flag targets the wrong language.
+(`src/cli/types.ts:275-283`), but only the two languages are resolved from it; `-d` silently
+defaults to `lectures`, and `status --write-state` writes that into the config.
 
 **Design sketch**: resolution order flag > config > error-if-ambiguous (not silent default);
 `translate doctor` validates config completeness; `setup`/`init` write complete configs.
