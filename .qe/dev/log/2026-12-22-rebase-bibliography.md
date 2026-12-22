@@ -54,8 +54,8 @@ be. Fixed in `4744485`:
 - Writing the missing tests showed one more: a bibliography that one side deleted and the other
   changed was taken for no conflict, and the PR was skipped.
 
-The review also asked for a merge of `_toc.yml`, for seven more PRs in conflict. It was not built;
-the decision record says why, under "Not decided here".
+The review also asked for a merge of `_toc.yml`, for seven more PRs in conflict. It was held back
+until the comment named what a PR does not deliver, for this:
 
 - 26 lectures in ten open zh-cn sync PRs are declared and not in the PR's diff. For three a rebuild
   has the right base today: `main` is at the English the change starts from for #310's two, and
@@ -75,6 +75,35 @@ was synced, and one `main` lacks is not one it already has right.
 
 On this branch with #502 merged in, nothing is named for a PR that declares only what it delivers.
 
+## Merging `_toc.yml`
+
+`toc-merge.ts` runs `git merge-file` on the three versions and checks what comes back. Run on clones
+of all nine, after #311, then #318, then #310, each merge starting from the one before:
+
+| PR | After #311 | After #318 | After #310 |
+|---|---|---|---|
+| #310 | merge | merge | merged |
+| #312 | rebuild (2) | merge, with `_toc.yml` | merge |
+| #316 | merge, with `_toc.yml` | rebuild (1) | rebuild (3) |
+| #318 | rebuild (3) | merged | merged |
+| #324 | merge, with `_toc.yml` | merge | rebuild (1) |
+| #329 | merge, with `_toc.yml` | rebuild (1) | rebuild (5) |
+| #330 | merge, with `_toc.yml` | merge | merge |
+| #333 | merge, with `_toc.yml` | merge | rebuild (2) |
+| #334 | merge, with `_toc.yml` | merge | rebuild (1) |
+
+"Rebuild" is a declared overlap, with the number of lectures shared. It needs the model, so it was
+not run, and a branch was left as it was where one is due; #318's was stood in for by this merge.
+
+- In each of the 15 merges the bibliography is the only file git could not merge and the only one
+  that differs from git's own tree. No entry is missing or repeated, no lecture is listed twice, and
+  every other file of the PR is as on its branch. 17 requests each, 20 with a `_toc.yml`.
+- A rebuild there may be refused still: it is the refusal of #308's run, for the lectures named.
+- Seven branches list lectures they have no file for, since each PR builds on earlier ones. The
+  merges add none. The preview build fails on those entries (read in #330's log), but the edition
+  requires only `state-files`. One of them, `phillips_drifts_volatilities_2`, is in no open PR:
+  #312 declares it and does not deliver it, and the lists of #315 and most later ones have it.
+
 ## Tests
 
 At the review's fixes: 46 new since `9ec6a5c`, 16 of them from the review, 3,377 across 92 suites.
@@ -86,6 +115,10 @@ directories in a tree, as GitHub does: without that, dropping the filter on them
 
 With the undelivered lectures named: 15 more, 3,392 across 93 suites, and each of 21 mutations of
 that code fails a test.
+
+With `_toc.yml` merged: 23 more, 3,415 across 94 suites, and each of 19 mutations of that code fails
+a test. Three did not at first: nothing tested a mode that differs where the texts would merge, or
+the comment when only one side changed the ToC.
 
 ## Left
 

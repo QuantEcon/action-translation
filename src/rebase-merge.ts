@@ -20,9 +20,10 @@
  *
  * The merge is made file by file from the three trees (`main`, the branch, and
  * the commit where they parted) with the Git Data API: a file one side changed
- * is taken from that side. A `.bib` file both changed is merged by entry. Any
- * other file both changed is a conflict for a person, and the branch stays
- * where it was.
+ * is taken from that side. A `.bib` file both changed is merged by entry, and a
+ * `_toc.yml` line by line, as git does (`toc-merge.ts`). Any other file both
+ * changed, a lecture or a state file above all, is a conflict for a person, and
+ * the branch stays where it was.
  */
 
 import { mergeBibliographies } from './bibliography.js';
@@ -38,6 +39,7 @@ import {
 import type { TranslationSyncMetadata } from './pr-creator.js';
 import { mergeFailureComment, undeliveredLines, UndeliveredLecture } from './recovery-advice.js';
 import { stateFileFor } from './sync-scope.js';
+import { mergeTocs } from './toc-merge.js';
 
 /** One file of a commit's tree, as GitHub lists it. */
 export interface TreeFile {
@@ -123,6 +125,9 @@ interface Seen {
 class NoLongerOpen extends Error {}
 
 const isBibliography = (path: string): boolean => path.endsWith('.bib');
+const isToc = (path: string): boolean => path.split('/').pop() === '_toc.yml';
+/** The mode of a plain file: a link's text is a path, and is not merged. */
+const PLAIN = '100644';
 const short = (sha: string): string => sha.slice(0, 7);
 const named = (paths: readonly string[]): string => paths.map((path) => `\`${path}\``).join(', ');
 
@@ -134,10 +139,10 @@ export function planBranchMerge(
   fork: Tree,
   main: Tree,
   branch: Tree
-): { entries: TreeEntry[]; bibliographies: string[]; conflicts: string[] } {
+): { entries: TreeEntry[]; mergeable: string[]; conflicts: string[] } {
   const same = (a?: TreeFile, b?: TreeFile) => a?.sha === b?.sha && a?.mode === b?.mode;
   const entries: TreeEntry[] = [];
-  const bibliographies: string[] = [];
+  const mergeable: string[] = [];
   const conflicts: string[] = [];
   for (const path of new Set([...fork.keys(), ...branch.keys()])) {
     const [before, theirs, ours] = [fork.get(path), main.get(path), branch.get(path)];
@@ -148,13 +153,17 @@ export function planBranchMerge(
           ? { path, mode: ours.mode, type: ours.type, sha: ours.sha }
           : { path, mode: '100644', type: 'blob', sha: null }
       );
-    } else if (isBibliography(path) && theirs && ours) {
-      bibliographies.push(path);
+    } else if (
+      (isBibliography(path) || isToc(path)) &&
+      theirs?.mode === PLAIN &&
+      ours?.mode === PLAIN
+    ) {
+      mergeable.push(path);
     } else {
       conflicts.push(path);
     }
   }
-  return { entries, bibliographies, conflicts };
+  return { entries, mergeable, conflicts };
 }
 
 /**
@@ -197,8 +206,8 @@ export function undeliveredLectures(
 /**
  * Merge the default branch into the sibling's, in one commit and one ref move.
  * The move is not forced, so a commit pushed to the branch meanwhile stops it.
- * Returns the bibliographies merged. With none in conflict (a person has merged
- * `main` already, say) nothing is written. Throws, with the branch where it was,
+ * Returns the files merged. With no bibliography in conflict (a person has
+ * merged `main` already, say) nothing is written. Throws, with the branch where it was,
  * on a failed request, a conflict a person has to settle, or a PR `checkOpen`
  * refuses: it is asked last thing before the move.
  */
@@ -244,18 +253,28 @@ async function mergeMain(
   const main = await treeOf(mainSha);
   seen.trees = { fork, main };
   const head = await treeOf(headSha);
-  const { entries, bibliographies, conflicts } = planBranchMerge(fork, main, head);
-  if (![...bibliographies, ...conflicts].some(isBibliography)) return [];
+  const { entries, mergeable, conflicts } = planBranchMerge(fork, main, head);
+  if (![...mergeable, ...conflicts].some(isBibliography)) return [];
   if (conflicts.length > 0) {
     throw new Error(`${baseBranch} and this PR have both changed ${named(conflicts)}`);
   }
   const files = [];
-  for (const path of bibliographies) {
-    const merge = mergeBibliographies(
+  for (const path of mergeable) {
+    const texts = [
       await textOf(fork.get(path)),
       await textOf(main.get(path)),
-      await textOf(head.get(path))
-    );
+      await textOf(head.get(path)),
+    ] as const;
+    if (isToc(path)) {
+      try {
+        files.push({ path, content: mergeTocs(...texts) });
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error);
+        throw new Error(`${baseBranch} and this PR have both changed \`${path}\`: ${why}`);
+      }
+      continue;
+    }
+    const merge = mergeBibliographies(...texts);
     if (merge.conflicts.length > 0) {
       throw new Error(
         `\`${path}\` cannot be merged entry by entry with ${baseBranch}'s; to be settled by ` +
@@ -277,7 +296,7 @@ async function mergeMain(
       deletions: [],
       message:
         `Merge ${baseBranch} (${short(mainSha)}) into ${branch} after #${params.mergedPrNumber}\n\n` +
-        `Both sides' bibliography entries are kept: ${bibliographies.join(', ')}`,
+        `Both sides' changes are kept: ${mergeable.join(', ')}`,
     },
     logger,
     policy
@@ -285,7 +304,7 @@ async function mergeMain(
   if (built.unchanged) throw new Error(`${baseBranch} already holds everything this PR changes`);
   await checkOpen();
   await git.updateRef({ owner, repo, ref: `heads/${branch}`, sha: built.sha, force: false });
-  return bibliographies;
+  return mergeable;
 }
 
 /**
@@ -401,12 +420,18 @@ export async function mergeSharedBibliography(
   }
 
   logger.info(
-    `PR #${pullNumber}: merged ${baseBranch} into it, keeping both sides' entries in ` +
+    `PR #${pullNumber}: merged ${baseBranch} into it, keeping both sides' changes to ` +
       `${merged.join(', ')}. No lecture was rebuilt.`
   );
+  const tocs = merged.filter(isToc);
   const done =
     `♻️ **Merged \`${baseBranch}\` into this branch** after #${mergedPrNumber} was merged.\n\n` +
-    `Both PRs change ${named(merged)}. Both sides' entries are kept. The rest of what this PR ` +
+    `Both PRs change ${named(merged.filter(isBibliography))}. Both sides' entries are kept. ` +
+    (tocs.length > 0
+      ? `\`${baseBranch}\` and this PR had both changed ${named(tocs)} too; it now has the ` +
+        'changes of both. '
+      : '') +
+    `The rest of what this PR ` +
     `changes is as it was, with no lecture rebuilt or translated, and \`${baseBranch}\`'s ` +
     'other changes since the branch last had it came in too.';
   await comment([done, ...undelivered()].join('\n'));

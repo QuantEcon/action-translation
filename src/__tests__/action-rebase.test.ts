@@ -270,11 +270,12 @@ function runRebase(
     'INPUT_DOCS-FOLDER': 'lectures',
     'INPUT_ANTHROPIC-API-KEY': 'test-key',
     'INPUT_GITHUB-TOKEN': 'test-token',
+    TMPDIR: dir,
     ...inputs,
   };
   for (const variable of ['PATH', 'HOME']) {
     const value = process.env[variable];
-    if (value !== undefined) env[variable] = value;
+    if (value !== undefined) env[variable] ??= value;
   }
 
   const child = spawnSync(process.execPath, [RUNNER, scenarioPath, logPath], {
@@ -2448,6 +2449,116 @@ describe('rebase mode, a PR that shares only the bibliography with the merged on
     untouched(log);
     expect(log.comments[0].body).toContain('main and this PR have both changed `lectures/x.md`');
     expect(log.comments[0].body).not.toContain('resync');
+  });
+
+  describe('when main and the PR have both changed `_toc.yml` too', () => {
+    const TOC = 'lectures/_toc.yml';
+    const toc = (...files: string[]) =>
+      `format: jb-book\nroot: intro\nchapters:\n${files.map((f) => `- file: ${f}\n`).join('')}`;
+    const MERGED = toc('from_main', 'a', 'b', 'c', 'new');
+    /** `main` lists a lecture first, the PR lists its own last, unless `extra` says otherwise. */
+    const both = (extra: { main?: object; branch?: object; fork?: object } = {}) =>
+      shares({
+        commits: {
+          [FORK]: { ...AT_FORK, [TOC]: toc('a', 'b', 'c'), ...extra.fork },
+          [BASE]: { ...ON_MAIN, [TOC]: toc('from_main', 'a', 'b', 'c'), ...extra.main },
+          [HEAD]: { ...ON_BRANCH, [TOC]: toc('a', 'b', 'c', 'new'), ...extra.branch },
+        } as Scenario['commits'],
+      });
+
+    it('merges it as git does, and says so', () => {
+      const run = runRebase('shared-toc', both());
+      const log = checkedLog(run, 0);
+      const files = committed(log);
+
+      expect(files[TOC]).toBe(MERGED);
+      expect(files[BIB]).toBe(appended(THEIRS, OURS));
+      expect(log.commits[0].parents).toEqual([HEAD, BASE]);
+      expect(log.comments[0].body).toContain(`Both PRs change \`${BIB}\`. Both`);
+      expect(log.comments[0].body).toContain(
+        `\`main\` and this PR had both changed \`${TOC}\` too; it now has the changes of both.`
+      );
+      expect(run.stdout).toContain(`keeping both sides' changes to ${BIB}, ${TOC}.`);
+    });
+
+    it('says nothing of a ToC only one side changed', () => {
+      const run = runRebase('shared-toc-one', both({ main: { [TOC]: toc('a', 'b', 'c') } }));
+      const log = checkedLog(run, 0);
+
+      expect(log.trees[0].tree.find(({ path: name }) => name === TOC)).toHaveProperty('sha');
+      expect(log.comments[0].body).not.toContain(TOC);
+      expect(log.comments[0].body).not.toContain('had both changed');
+    });
+
+    const other = 'lectures/other_toc.yml';
+    const state = '.translate/state/x.md.yml';
+    it.each([
+      [
+        'the two changed the same lines',
+        { main: { [TOC]: toc('a', 'b', 'c', 'mine') } },
+        `both changed \`${TOC}\`: they changed the same lines`,
+      ],
+      [
+        'the merge would list a lecture twice',
+        { main: { [TOC]: toc('new', 'a', 'b', 'c') } },
+        `both changed \`${TOC}\`: merged line by line, it lists new twice`,
+      ],
+      // The texts would merge, so only the mode stands in the way.
+      [
+        'the PR made it a link',
+        { branch: { [TOC]: { content: toc('a', 'b', 'c', 'new'), mode: '120000' } } },
+        `both changed \`${TOC}\``,
+      ],
+      [
+        'main made it executable',
+        { main: { [TOC]: { content: toc('from_main', 'a', 'b', 'c'), mode: '100755' } } },
+        `both changed \`${TOC}\``,
+      ],
+      ['the PR deleted it', { branch: { [TOC]: undefined } }, `both changed \`${TOC}\``],
+      [
+        'a state file differs as well',
+        { fork: { [state]: '1\n' }, main: { [state]: '2\n' }, branch: { [state]: '3\n' } },
+        `both changed \`${state}\``,
+      ],
+      [
+        'a lecture was changed in different places by the two',
+        { main: { 'lectures/x.md': UPDATED.replace('രണ്ട്.', 'രണ്ട്, main-ൽ.') } },
+        'both changed `lectures/x.md`',
+      ],
+      [
+        'the file is named otherwise',
+        {
+          fork: { [other]: toc('a', 'b', 'c') },
+          main: { [other]: toc('from_main', 'a', 'b', 'c') },
+          branch: { [other]: toc('a', 'b', 'c', 'new') },
+        },
+        `both changed \`${other}\``,
+      ],
+    ])('leaves the branch alone when %s', (_what, extra, error) => {
+      const log = checkedLog(runRebase('shared-toc-conflict', both(extra)), 1);
+
+      untouched(log);
+      expect(log.comments[0].body).toContain(`main and this PR have ${error}`);
+    });
+
+    it('leaves the branch alone, and says why, when git cannot be run', () => {
+      const run = runRebase('shared-toc-no-git', both(), { PATH: '/nonexistent' });
+      const log = checkedLog(run, 1);
+
+      untouched(log);
+      expect(log.comments[0].body).toMatch(
+        /both changed `lectures\/_toc\.yml`: git could not merge it \(.*ENOENT/
+      );
+    });
+
+    it('names what the PR does not deliver, which the ToC no longer shows', () => {
+      const base = both();
+      const files = [...FILES, { path: 'lectures/refused.md', type: 'markdown' }];
+      const openPulls = [{ ...base.openPulls[0], body: bodyFor({ ...METADATA, files }) }];
+      const log = checkedLog(runRebase('shared-toc-undelivered', { ...base, openPulls }), 0);
+
+      expect(log.comments[0].body).toContain('- `lectures/refused.md` (`main` does not have it');
+    });
   });
 
   it('leaves the branch alone when both changed the same entry', () => {

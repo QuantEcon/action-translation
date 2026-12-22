@@ -31,9 +31,20 @@ corrected heading in the classifier-systems lecture, pushed the evening this was
   overlap".
 - **Only a `.bib` file starts the merge.** Any other undeclared file two PRs share is named in a
   warning and the PR is treated as before.
-- **A person settles a real conflict.** When both sides changed another file, or the same entry
-  each in its own way, or one of them deleted the bibliography, the branch is left as it was, the
-  PR gets a comment and the run fails.
+- **A `_toc.yml` both sides changed is merged as git would merge it** (`toc-merge.ts`, with
+  `git merge-file`), in a merge that a shared bibliography has started. The result is used only if
+  it parses and lists, once each and `root` included, the entries both sides have and those either
+  added. The same lines changed on both sides, a result that fails the check and a `git` that
+  cannot be run are each a conflict. On 2026-12-22 seven of the nine zh-cn PRs in conflict (#312,
+  #316, #324, #329, #330, #333, #334) had such a `_toc.yml` beside the bibliography, and git merged
+  it cleanly for each.
+- **That rests on the comment naming what is missing** (below). Those seven were not skipped: #308's
+  run tried to rebuild each, and refused it on structural parity for lectures the PR declares and
+  its diff does not hold. The merge clears that conflict, so without the comment nothing on the PR
+  would show it. If the comment goes, this goes with it.
+- **A person settles a real conflict.** When both sides changed another file, a lecture or a state
+  file above all, or the same entry each in its own way, or one of them deleted the bibliography,
+  the branch is left as it was, the PR gets a comment and the run fails.
 - **A bibliography that cannot be compared is not merged.** An entry with no closing brace, in
   `main`, the branch or the commit where they parted, stops the merge and is named with its side.
   The merged text is parsed again, and a key that does not hold the text the merge meant for it is
@@ -65,16 +76,15 @@ corrected heading in the classifier-systems lecture, pushed the evening this was
   rebuild, for the edits it would lose.
 - A merge pushes to the branch, so the edition's review workflow runs on the PR once, as it does
   after a rebuild.
-- The merge is by file. When `main` and the PR changed different parts of one other file, git
-  would merge it and this does not: the run fails and asks for a merge by hand.
+- The merge is by file but for the `.bib` and `_toc.yml`. When `main` and the PR changed different
+  parts of one other file, git would merge it and this does not: the run fails and asks for a merge
+  by hand. A lecture merged by line could pair a heading with a map entry that is not its own.
+- A merged `_toc.yml` can list a lecture that has no file, and this does not stop the merge. The
+  zh-cn PRs are stacked, so the branches of the seven above already list lectures that other PRs
+  were to add, 1 to 12 each. The merge adds none. The edition's preview build fails on such an entry,
+  on the PR, but on 2026-12-22 that check was not a required one.
 
 **Not decided here**:
 
 - Keeping hand edits through a rebuild for a declared overlap, such as two PRs that both change
   `_toc.yml`. It loses them today, as it did before this change.
-- **Merging a `_toc.yml` both sides changed.** Seven of the nine zh-cn PRs in conflict on
-  2026-12-22 (#312, #316, #324, #329, #330, #333, #334) need it, and `git merge-file` merges the
-  file cleanly for each. It was not added, because those PRs were not skipped: #308's run tried to
-  rebuild each and refused it on structural parity, for lectures the PR declares and its diff does
-  not hold (the sync had refused them too, `main` being behind the English the change starts
-  from). A merge would clear that conflict too.
