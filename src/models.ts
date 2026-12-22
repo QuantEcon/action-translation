@@ -318,7 +318,7 @@ export class LlmResponseParseError extends Error {
  * output is never used — a mid-stream refusal keeps partial text in `content` —
  * and the call is not retried: a refusal is not transient. `category` is the
  * `stop_details` classifier category (an open set: 'cyber', 'bio',
- * 'frontier_llm', 'cryptanalysis' from Sonnet 5.6, ...), null when the API names none.
+ * 'frontier_llm', 'cryptanalysis' (Opus 5.5, and the 5.6 models), ...), null when the API names none.
  */
 export class ModelRefusalError extends Error {
   readonly operation: string;

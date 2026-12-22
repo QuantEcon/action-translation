@@ -10,9 +10,11 @@ model cards and the pricing page, read 2026-12-22):
 - **Sonnet 5.6** (`claude-sonnet-5-6`, $2 / $10, cache reads $0.10) accepts only adaptive
   thinking. `disabled` and `between_tools` are each a 400. Its default effort is `medium`. The
   guide gives `low` for code that ran with thinking off, with about 16,000 more `max_tokens` for
-  documents. It adds a refusal category, `cryptanalysis`.
+  documents. It adds a refusal category to the Sonnet line, `cryptanalysis`, which Opus 5.5
+  already returns.
 - **Opus 5.6** (`claude-opus-5-6`, $4 / $20, cache reads $0.20) carries Opus 5.5's thinking and
-  tool-choice settings over. It requires 30-day data retention.
+  tool-choice settings over. It requires 30-day data retention unless the organization is eligible for it under zero
+  data retention.
 - **Both** have a 1M-token context and 128K-token output. The engine sends single-turn requests
   with no tools, so preserved thinking's history check, forced tool choice and the
   structured-output stop reason do not reach it. A `model_context_window_exceeded` stop falls
