@@ -21,8 +21,9 @@ note at its top.
 each caught. 5,012 recorded request bodies are the same as at `9ec6a5c`, so the reviewer's prompt
 does not change.
 
-**To do before a merge.** @mmcky's ruling. If it is yes, give its date in the record's status line
-and take out the last sentence of the note on the older record.
+**2026-12-23.** @mmcky approved opening the PR and one Fable review of it; the merge is a separate
+go, after v0.35.0. `main` at `9c1c830` is merged in, and the docs and the record now name v0.35.0
+as the last version that counted after the cap.
 
 **Open.** Which 20 findings are published is still decided by severity alone, so a gating `minor`
 can be counted without being listed; the comment then gives the number left out.

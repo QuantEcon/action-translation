@@ -25,10 +25,13 @@ export interface CommitFile {
   content: string;
 }
 
-/** A tree entry: a file with its content, or a path to delete (`sha: null`). */
+/**
+ * A tree entry: a file with its content, a blob the repository already holds
+ * (its `sha`), or a path to delete (`sha: null`).
+ */
 export type TreeEntry =
   | { path: string; mode: '100644'; type: 'blob'; content: string }
-  | { path: string; mode: '100644'; type: 'blob'; sha: null };
+  | { path: string; mode: string; type: string; sha: string | null };
 
 /** The subset of Octokit this module calls. */
 export interface GitWriteOctokit {
@@ -173,9 +176,13 @@ const short = (sha: string): string => sha.slice(0, 7);
 export interface BuildCommitParams {
   owner: string;
   repo: string;
-  /** The commit the new one is built on, and its only parent. */
+  /** The commit the new one is built on, and its only parent unless `parents` is given. */
   baseSha: string;
+  /** For a merge commit, its parents in order. */
+  parents?: readonly string[];
   files: readonly CommitFile[];
+  /** Entries to write as they are, beside `files`. */
+  entries?: readonly TreeEntry[];
   /** Paths to remove. One the base does not hold is dropped, with an info log. */
   deletions: readonly string[];
   message: string;
@@ -239,6 +246,7 @@ export async function buildCommit(
         content: file.content,
       })
     ),
+    ...(params.entries ?? []),
     ...deletions.map((path): TreeEntry => ({ path, mode: '100644', type: 'blob', sha: null })),
   ];
   if (tree.length === 0) return { unchanged: true };
@@ -265,7 +273,7 @@ export async function buildCommit(
         repo,
         message: params.message,
         tree: created.data.sha,
-        parents: [baseSha],
+        parents: [...(params.parents ?? [baseSha])],
       }),
     logger,
     policy

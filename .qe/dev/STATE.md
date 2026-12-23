@@ -9,13 +9,23 @@ Roadmap detail lives in the project trackers (reading order in
 ## In flight
 
 - **What the review gate counts (branch `fix/review-gate-counts-every-finding`, 2026-12-22):
-  waits for @mmcky's ruling.** A `syntaxErrors` reply that is not an array fails closed, and the
-  gate counts every finding, with the 20 limit kept for what is published (record
-  `D-2026-12-22-the-review-gate-counts-every-finding`, proposed). Both move some shadow verdicts
-  from `auto-merge` to `editor` while the shadow window is open, the kind of change #257
-  holds for a ruling; none has been given. They were first built in #504 and were taken out of
-  it. Nothing sent to the model changes. Log `2026-12-22-review-gate-counts-every-finding`.
-- **zh-cn parentheses and role spacing (branch `feat/zh-cn-parentheses-rule`, 2026-12-22).** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changes, so its release needs the full gate and §4b's rate-check where the key is.
+  in review.** @mmcky approved opening the PR on 2026-12-23; the merge is a separate go, after
+  v0.35.0. A `syntaxErrors` reply that is not an array fails closed, and the gate counts every
+  finding, with the 20 limit kept for what is published (record
+  `D-2026-12-22-the-review-gate-counts-every-finding`). Both move some shadow verdicts from
+  `auto-merge` to `editor` while the shadow window is open. They were first built in #504 and
+  were taken out of it. Nothing sent to the model changes. Log
+  `2026-12-22-review-gate-counts-every-finding`.
+- **Rebase and the bibliography, #368 (branch `fix/368-rebase-bibliography`, 2026-12-22).** Two
+  defects, a commit each. A rebuild dropped the `.bib` entries of the lectures a PR adds
+  (QuantEcon/lecture-python.zh-cn#340, #337, #320 and #315 lost theirs that day); it now carries
+  them, and restores them on the next rebuild. A PR in conflict on the bibliography alone was
+  skipped; rebase now merges `main` into its branch, with no model call and no rebuild, so hand
+  edits are kept (record `D-2026-12-22-bibliography-overlap-merges-main`). Ten zh-cn sync
+  PRs declare lectures their diff does not hold, 26 in all; the merge's comment names them. A
+  `_toc.yml` both sides changed is merged too, in its own commit. Log
+  `2026-12-22-rebase-bibliography`.
+- **zh-cn parentheses and role spacing (#499, merged 2026-12-22 as `9ec6a5c`, unreleased).** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changes, so its release needs the full gate and §4b's rate-check where the key is.
 - **#344 `sync-scope: existing` — #376 (2026-10-19), released in v0.30.0 (2026-10-22)**; #344
   is closed. A partial edition syncs only the lectures that have a state file on its default
   branch; the check lives in `src/sync-scope.ts` so D2 (#259) can reuse it, and the input is a
@@ -76,8 +86,8 @@ Roadmap detail lives in the project trackers (reading order in
   structure. Decisions `D-2026-10-19-per-model-request-policy` and
   `D-2026-10-19-opus-5-5-for-bulk-seed`; logs `2026-10-19-claude-5-5-engine` and
   `2026-10-20-claude-5-5-eval`.
-- **Claude 5.6 models (branch `feat/claude-5-6-models`, 2026-12-22).** Sonnet 5.6 and Opus 5.6
-  were released on 2026-12-21. The branch recognizes and prices both: `claude-sonnet-5-6` runs
+- **Claude 5.6 models (#498, merged 2026-12-22 as `540b5ee`, unreleased).** Sonnet 5.6 and Opus 5.6
+  were released on 2026-12-21. The engine recognizes and prices both: `claude-sonnet-5-6` runs
   adaptive at effort `low`, since it rejects `disabled` and `between_tools`, and
   `claude-opus-5-6` takes Opus 5.5's policy (decision `D-2026-12-22-sonnet-5-6-adaptive-low`).
   It also corrects Sonnet 5.5's cache-read price. The default stays `claude-sonnet-5`. @mmcky's
@@ -593,7 +603,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- On `fix/review-gate-counts-every-finding`, from `9ec6a5c`: **3,341 tests across 92 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- On `fix/review-gate-counts-every-finding`, with `main` at `9c1c830` merged in: **3,429 tests across 94 suites**. At `9c1c830` (#503): 3,419 across 94. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the

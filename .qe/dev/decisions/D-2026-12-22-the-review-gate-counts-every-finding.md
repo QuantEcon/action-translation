@@ -1,8 +1,8 @@
 # The review gate counts every finding; the cap bounds only what is published
 
 **Status**: proposed. It changes what the gate counts while the shadow window is open, so it needs
-@mmcky's ruling, and none has been given as of 2026-12-22. It takes effect only if the PR that
-carries it is ruled on and merged.
+@mmcky's ruling. They approved opening its PR and one review of it on 2026-12-23, and merging it is
+a separate go: that merge is the ruling, and the record takes effect with it.
 
 **Context**: A review publishes at most 20 findings, worst first, because GitHub refuses a comment
 above 65,536 characters. The same cut ran before `computeRecommendation` counted anything, in
@@ -37,7 +37,7 @@ window, for a ruling.
   comment says how many it leaves out.
 - Which 20 are published is still decided by severity alone, so a gating `minor` can be counted
   and not shown.
-- Up to v0.34.1, a verdict that reads `auto-merge` with exactly 20 findings may have dropped a
+- Up to v0.35.0, a verdict that reads `auto-merge` with exactly 20 findings may have dropped a
   gating one. Calibration should treat it as unproven.
 - No prompt or request changes.
 
