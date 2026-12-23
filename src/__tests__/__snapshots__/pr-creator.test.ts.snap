@@ -53,11 +53,11 @@ This PR contains automated translations from [QuantEcon/lecture-python](https://
 ### Files Deleted
 - ❌ \`lectures/old_lecture.md\`
 
-### ⚠️ Files Failed to Translate
+### ⚠️ Files Failed
 
-The following new file(s) could not be translated and are **absent from this PR**. Their entries have been removed from \`lectures/_toc.yml\` so the target build stays green; the entries return with the files once they are delivered. The error details and recovery steps are in the failure issue this run opens on the source repository.
+This PR is partial: the file below was **not delivered**. It leaves that file as the edition has it, and does not advance its state file. The new file's entry has been removed from \`lectures/_toc.yml\` so the target build stays green. A later sync puts it back only if it changes that ToC again, so once the file is in the edition, add its entry back by hand, where the source's ToC lists it. The error details and recovery steps are in the failure issue this run opens on the source PR, \`Translation sync failed for PR #42 (zh-cn)\`: read it before merging.
 
-- ❌ \`lectures/new_lecture.md\`
+- ❌ \`lectures/new_lecture.md\` (new to the edition): its translation failed
 
 ### ⚠️ Sections Pending Earlier Translation PR
 
@@ -98,6 +98,14 @@ The following sections exist in the current translation but have **no counterpar
     {
       "path": "lectures/old_lecture.md",
       "type": "removed"
+    }
+  ],
+  "failed": [
+    {
+      "path": "lectures/new_lecture.md",
+      "type": "markdown",
+      "isNew": true,
+      "reason": "its translation failed"
     }
   ]
 }

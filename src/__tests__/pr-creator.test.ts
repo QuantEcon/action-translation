@@ -13,11 +13,15 @@
 
 import {
   buildPrBody,
+  MAX_PR_BODY_LENGTH,
   buildPrTitle,
   buildLabelSet,
   createTranslationPR,
+  FILES_FAILED_HEADING,
+  formatFailedFilesNotice,
   formatOverwrittenStatesNotice,
   formatStillOpenNotice,
+  NO_CHANGE_HEADING,
   OverwrittenState,
   parseTranslationSyncMetadata,
   PrCreatorConfig,
@@ -38,6 +42,7 @@ import {
   TOC_REMOVED_HEADING,
 } from '../sync-lecture-set.js';
 import { TranslatedFile } from '../types.js';
+import type { FailedFileNotice } from '../sync-delivery.js';
 
 // =============================================================================
 // TEST HELPERS
@@ -239,6 +244,11 @@ describe('buildPrBody', () => {
     ).not.toContain('Target-Only Sections Removed');
   });
 
+  /** A failed file for the notice: a new lecture whose translation failed. */
+  function failedNew(path: string): FailedFileNotice {
+    return { path, type: 'markdown', isNew: true, reason: 'its translation failed' };
+  }
+
   it('names the removed TOC entries when failed new files were filtered from a TOC (#156)', () => {
     const body = buildPrBody(
       [],
@@ -250,17 +260,22 @@ describe('buildPrBody', () => {
       undefined,
       undefined,
       {
-        files: ['lectures/failed-lecture.md', 'lectures/another-failed.md'],
+        failed: [failedNew('lectures/failed-lecture.md'), failedNew('lectures/another-failed.md')],
         filteredTocPaths: ['lectures/_toc.yml'],
+        failureIssue: 'Translation sync failed for PR #42 (zh-cn)',
       }
     );
 
-    expect(body).toContain('### ⚠️ Files Failed to Translate');
-    expect(body).toContain('`lectures/failed-lecture.md`');
+    expect(body).toContain(FILES_FAILED_HEADING);
+    expect(body).toContain(
+      '- ❌ `lectures/failed-lecture.md` (new to the edition): its translation failed'
+    );
     expect(body).toContain('`lectures/another-failed.md`');
-    expect(body).toContain('removed from `lectures/_toc.yml`');
+    expect(body).toContain("The new files' entries have been removed from `lectures/_toc.yml`");
     expect(body).not.toContain('No `_toc.yml` was part of this sync');
-    expect(body).toContain('failure issue');
+    expect(body).toContain(
+      'the failure issue this run opens on the source PR, `Translation sync failed for PR #42 (zh-cn)`'
+    );
   });
 
   it('says nothing was removed when the run had no TOC in its changeset (#156)', () => {
@@ -273,25 +288,253 @@ describe('buildPrBody', () => {
       undefined,
       undefined,
       undefined,
-      {
-        files: ['lectures/failed-lecture.md'],
-        filteredTocPaths: [],
-      }
+      { failed: [failedNew('lectures/failed-lecture.md')], filteredTocPaths: [] }
     );
 
-    expect(body).toContain('### ⚠️ Files Failed to Translate');
+    expect(body).toContain(FILES_FAILED_HEADING);
     expect(body).toContain('No `_toc.yml` was part of this sync');
     expect(body).not.toContain('have been removed from');
   });
 
-  it('omits the failed files notice when failedNewFiles is absent or empty', () => {
-    expect(buildPrBody([], [], baseConfig)).not.toContain('Files Failed to Translate');
+  it('omits the failed files notice when nothing failed', () => {
+    expect(buildPrBody([], [], baseConfig)).not.toContain(FILES_FAILED_HEADING);
     expect(
       buildPrBody([], [], baseConfig, undefined, undefined, undefined, undefined, undefined, {
-        files: [],
+        failed: [],
         filteredTocPaths: [],
       })
-    ).not.toContain('Files Failed to Translate');
+    ).not.toContain(FILES_FAILED_HEADING);
+  });
+});
+
+// =============================================================================
+// FILES FAILED AND NO CHANGE REQUIRED (#259)
+// =============================================================================
+
+describe('the failed and no-change notices (#259)', () => {
+  const existing: FailedFileNotice = {
+    path: 'lectures/a.md',
+    type: 'markdown',
+    isNew: false,
+    reason: 'its translation failed',
+    detail: 'Model refused: `stop_reason` @someone <b>x</b>',
+  };
+  const renamed: FailedFileNotice = {
+    path: 'lectures/c-new.md',
+    type: 'renamed',
+    previousPath: 'lectures/c.md',
+    isNew: false,
+    reason: 'its content could not be read',
+  };
+
+  it('lists an existing lecture that failed, with its reason and its error as code', () => {
+    const notice = formatFailedFilesNotice({
+      failed: [existing],
+      filteredTocPaths: [],
+      failureIssue: 'Translation sync failed for PR #42 (zh-cn)',
+    });
+
+    expect(notice).toContain(FILES_FAILED_HEADING);
+    // Backticks inside the error are replaced, so the code span holds it all
+    // and nothing in it renders or mentions anyone.
+    expect(notice.split('\n')).toContain(
+      "- ❌ `lectures/a.md`: its translation failed: `Model refused: 'stop_reason' @someone <b>x</b>`"
+    );
+    expect(notice).toContain('does not advance its state file');
+    // No new file failed, so there is no ToC sentence.
+    expect(notice).not.toContain('_toc.yml');
+  });
+
+  it('lists a rename by both paths', () => {
+    const notice = formatFailedFilesNotice({ failed: [renamed], filteredTocPaths: [] });
+
+    expect(notice.split('\n')).toContain(
+      '- ❌ `lectures/c-new.md` (renamed from `lectures/c.md`): its content could not be read'
+    );
+  });
+
+  it('warns, per ToC, that the entries naming failed renames must change back', () => {
+    const notice = formatFailedFilesNotice({
+      failed: [renamed],
+      filteredTocPaths: [],
+      renamedTocEntries: [
+        { toc: 'lectures/_toc.yml', listed: 'c-new', edition: 'c' },
+        { toc: 'lectures/_toc.yml', listed: 'd-new', edition: 'd' },
+        { toc: 'lectures/sub/_toc.yml', listed: 'e-new', edition: 'e' },
+      ],
+    });
+    const lines = notice.split('\n');
+
+    expect(lines).toContain(
+      "⚠️ **Change this PR's ToC before merging.** `lectures/_toc.yml` comes from the source, " +
+        'so it lists `c-new` and `d-new`, the new names of renames this PR did not deliver, and ' +
+        'not `c` and `d`, the names the edition has the lectures under. The target build fails ' +
+        'until the entries are changed back: `c-new` to `c`, `d-new` to `d`. Do it just before ' +
+        "merging: a rebase of this PR takes the source's ToC again and undoes the change. Once a " +
+        'rename is delivered, change its entry to the new name again.'
+    );
+    expect(lines.filter((line) => line.includes('`lectures/sub/_toc.yml` comes from'))).toEqual([
+      expect.stringContaining('lists `e-new`, the new name of a rename this PR did not deliver'),
+    ]);
+    // After the list of files, so the list stays one list.
+    expect(notice.indexOf('⚠️ **Change')).toBeGreaterThan(notice.indexOf('- ❌'));
+  });
+
+  it('says in test mode that no failure issue opens', () => {
+    const notice = formatFailedFilesNotice({ failed: [existing], filteredTocPaths: [] });
+
+    expect(notice).toContain('opens no failure issue');
+    expect(notice).not.toContain('opens on the source PR');
+  });
+
+  it('lists the files that needed no change, after the failed ones', () => {
+    const body = buildPrBody(
+      [{ path: 'lectures/_toc.yml', content: 'toc', sha: 'sha-toc' }],
+      [],
+      baseConfig,
+      undefined,
+      undefined,
+      undefined,
+      [{ path: 'lectures/_toc.yml', type: 'toc' }],
+      undefined,
+      {
+        failed: [existing],
+        explained: [{ path: 'lectures/gone.md', reason: 'the edition does not have it' }],
+        filteredTocPaths: [],
+      }
+    );
+
+    expect(body.split('\n')).toContain('- `lectures/gone.md`: the edition does not have it');
+    expect(body.indexOf(NO_CHANGE_HEADING)).toBeGreaterThan(body.indexOf(FILES_FAILED_HEADING));
+    expect(body.indexOf(NO_CHANGE_HEADING)).toBeLessThan(body.indexOf('### Details'));
+  });
+
+  it("declares the failed files in the metadata's failed, never in its files", () => {
+    const body = buildPrBody(
+      [{ path: 'lectures/b.md', content: 'b', sha: 'sha-b' }],
+      [],
+      baseConfig,
+      undefined,
+      undefined,
+      undefined,
+      [{ path: 'lectures/b.md', type: 'markdown' }],
+      undefined,
+      { failed: [existing, renamed], filteredTocPaths: [] }
+    );
+    const metadata = parseTranslationSyncMetadata(body);
+
+    expect(metadata?.files).toEqual([{ path: 'lectures/b.md', type: 'markdown' }]);
+    // The reason is the clause alone: the error is in the body, once.
+    expect(metadata?.failed).toEqual([
+      {
+        path: 'lectures/a.md',
+        type: 'markdown',
+        reason: 'its translation failed',
+      },
+      {
+        path: 'lectures/c-new.md',
+        type: 'renamed',
+        previousPath: 'lectures/c.md',
+        reason: 'its content could not be read',
+      },
+    ]);
+  });
+
+  it('keeps a metadata field that quotes --> inside the metadata comment', () => {
+    const body = buildPrBody(
+      [{ path: 'lectures/b.md', content: 'b', sha: 'sha-b' }],
+      [],
+      baseConfig,
+      undefined,
+      undefined,
+      undefined,
+      [{ path: 'lectures/b.md', type: 'markdown' }],
+      undefined,
+      {
+        failed: [{ ...existing, reason: 'parity: <!-- a comment --> was lost' }],
+        filteredTocPaths: [],
+      }
+    );
+    const block = body.slice(body.indexOf('<!-- translation-sync-metadata'));
+
+    // The block's only `-->` is the one that closes it.
+    expect(block.indexOf('-->')).toBe(block.length - '-->'.length);
+    expect(parseTranslationSyncMetadata(body)?.failed?.[0].reason).toBe(
+      'parity: <!-- a comment --> was lost'
+    );
+  });
+
+  it('carries each error once, in the body, so many failures stay within the size limit', () => {
+    const detail = 'x'.repeat(199);
+    const failed = Array.from({ length: 150 }, (_, i) => ({
+      ...existing,
+      path: `lectures/lecture-${String(i).padStart(3, '0')}.md`,
+      detail,
+    }));
+    const body = buildPrBody(
+      [{ path: 'lectures/b.md', content: 'b', sha: 'sha-b' }],
+      [],
+      baseConfig,
+      undefined,
+      undefined,
+      undefined,
+      [{ path: 'lectures/b.md', type: 'markdown' }],
+      undefined,
+      { failed, filteredTocPaths: [] }
+    );
+
+    expect(body.split(detail)).toHaveLength(151);
+    expect(body.length).toBeLessThan(65_536);
+  });
+
+  it('leaves the errors out, and nothing else, of a body GitHub would refuse as too long', () => {
+    const buildWith = (count: number) => {
+      const failed = Array.from({ length: count }, (_, i) => ({
+        ...renamed,
+        path: `lectures/renamed-lecture-${i}.md`,
+        previousPath: `lectures/lecture-${i}.md`,
+        detail: 'x'.repeat(199),
+      }));
+      const files = [{ path: 'lectures/b.md', content: 'b', sha: 'sha-b' }];
+      const declared = [{ path: 'lectures/b.md', type: 'markdown' }];
+      const notice = { failed, filteredTocPaths: [] };
+      return buildPrBody(
+        files,
+        [],
+        baseConfig,
+        undefined,
+        undefined,
+        undefined,
+        declared,
+        undefined,
+        notice
+      );
+    };
+
+    // 100 failed renames fit with their errors; 150 do not.
+    expect(buildWith(100).split('x'.repeat(199))).toHaveLength(101);
+    const body = buildWith(150);
+    expect(body.length).toBeLessThanOrEqual(MAX_PR_BODY_LENGTH);
+    expect(body).not.toContain('xxx');
+    expect(body.split('\n').filter((line) => line.startsWith('- ❌ '))).toHaveLength(150);
+    expect(parseTranslationSyncMetadata(body)?.failed).toHaveLength(150);
+  });
+
+  it('adds no failed field to the metadata when every file was delivered', () => {
+    const body = buildPrBody(
+      [{ path: 'lectures/b.md', content: 'b', sha: 'sha-b' }],
+      [],
+      baseConfig,
+      undefined,
+      undefined,
+      undefined,
+      [{ path: 'lectures/b.md', type: 'markdown' }],
+      undefined,
+      { failed: [], explained: [], filteredTocPaths: [] }
+    );
+
+    expect(body).not.toContain('"failed"');
+    expect(body).not.toContain(NO_CHANGE_HEADING);
   });
 });
 
@@ -312,8 +555,16 @@ describe('buildPrBody sync-scope notice (#344)', () => {
   const pendingSections = new Map([['lectures/functions.md', ['Exercises']]]);
   const droppedSections = new Map([['lectures/functions.md', ['Local Notes']]]);
   const failedNewFiles = {
-    files: ['lectures/new_lecture.md'],
+    failed: [
+      {
+        path: 'lectures/new_lecture.md',
+        type: 'markdown' as const,
+        isNew: true,
+        reason: 'its translation failed',
+      },
+    ],
     filteredTocPaths: ['lectures/_toc.yml'],
+    failureIssue: 'Translation sync failed for PR #42 (zh-cn)',
   };
 
   const scopeSkipped: ScopeSkip[] = [
@@ -408,7 +659,7 @@ describe('buildPrBody sync-scope notice (#344)', () => {
     // The whole notice sits between the other notices and the details.
     expect(body).toContain(`${formatScopeNotice(scopeSkipped)}\n\n### Details`);
     for (const notice of [
-      '### ⚠️ Files Failed to Translate',
+      FILES_FAILED_HEADING,
       '### ⚠️ Sections Pending Earlier Translation PR',
       '### ⚠️ Target-Only Sections Removed',
     ]) {

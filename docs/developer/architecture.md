@@ -105,6 +105,7 @@ src/
 ├── lecture-set.ts       # The lecture set: the ToC's documents plus the .md files they include, for init, sync and the CLI; _toc.yml's front end built, myst.yml's named (#449)
 ├── sync-lecture-set.ts  # Sync on the lecture set: keep the changed .md files in it, read at the commit; list the rest, the ToC's added and removed lectures, and includes the edition lacks (#449)
 ├── sync-premise.ts      # Update mode's premise: hold back a lecture whose translation does not start from the PR's old English, and say why; one behind an open translation PR still syncs, with a diagnosis (#420). Rebase runs it on main's state files and fails on what sync holds back (#276, #287)
+├── sync-delivery.ts     # The sync's delivery record (#259): every file ends delivered (with its companions), failed or explained; the PR commits, declares and lists from it, and a file or path it cannot account for fails the run
 ├── recovery-advice.ts   # Recovery text: the sync failure issue's body and the rebase-failure comment (CLI route; resync only under #276's precondition, #281)
 ├── toc-captions.ts      # _toc.yml part-caption preservation on sync (#254)
 ├── pr-creator.ts        # PR creation in target repo
@@ -242,6 +243,15 @@ PR merged in SOURCE repo
 │  │ file-processor.ts  │ │  Reconstruct full document
 │  │ heading-map.ts     │ │  Update heading-map in frontmatter
 │  └────────────────────┘ │
+└───────────┬─────────────┘
+            │
+            ▼
+┌─────────────────────────┐
+│ sync-delivery.ts        │  One record: each file delivered (with
+│ (delivery record)       │  its state file and other companions),
+│                         │  failed with a reason, or no change
+│                         │  required. A file or a written path it
+│                         │  cannot account for fails the run (#259)
 └───────────┬─────────────┘
             │
             ▼

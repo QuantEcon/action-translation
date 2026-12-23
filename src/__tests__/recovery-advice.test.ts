@@ -118,6 +118,41 @@ describe('failure issue (#281)', () => {
     expect(lines).toContain('    git rev-list --count <merge commit>..origin/main -- <path>');
   });
 
+  it("names each ToC entry the translation PR leaves for an undelivered lecture, from the ToC's folder (#259)", () => {
+    const body = buildFailureIssueBody({
+      ...BASE,
+      errors: [PARITY_ERROR],
+      failedLectures: [{ file: 'lectures/sub/n.md', inEdition: false }],
+      tocEntries: {
+        removed: [{ file: 'lectures/sub/n.md', toc: 'lectures/_toc.yml' }],
+        renamed: [{ toc: 'lectures/_toc.yml', listed: 'a-new', edition: 'a' }],
+      },
+    });
+    const recovery = section(body, '### Recovery');
+    expect(recovery).toContain(
+      "**The ToC.** The translation PR's `_toc.yml` needs a change by hand for the lectures " +
+        'this run did not deliver: `translate init -f` and `translate forward -f` do not change ' +
+        "a `_toc.yml` the edition has, and a later sync mirrors the source's ToC only when the " +
+        'source PR it syncs changes the ToC.'
+    );
+    expect(recovery.split('\n').slice(-2)).toEqual([
+      '- `sub/n` in `lectures/_toc.yml`: this sync left it out, as the edition does not have ' +
+        "`lectures/sub/n.md`. Add it back where the source's ToC lists it once the lecture is " +
+        'in the edition.',
+      '- `a-new` in `lectures/_toc.yml`: the translation PR lists the new name, which the ' +
+        'edition does not have. Change it back to `a` just before merging that PR, as a rebase ' +
+        'of it undoes the change, and to `a-new` again once the rename is delivered.',
+    ]);
+  });
+
+  it('says nothing of the ToC when the translation PR leaves no entry to change', () => {
+    for (const tocEntries of [undefined, { removed: [], renamed: [] }]) {
+      expect(buildFailureIssueBody({ ...BASE, errors: [PARITY_ERROR], tocEntries })).not.toContain(
+        'The ToC.'
+      );
+    }
+  });
+
   it('when the source moved its book, gives only the move advice (#398)', () => {
     const lines = failureRecoveryLines({
       ...BASE,

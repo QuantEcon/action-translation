@@ -30,6 +30,7 @@
  * text is tested directly.
  */
 
+import * as path from 'path';
 import { isResyncBranch } from './branch-naming.js';
 import { RESYNC_COMMAND } from './inputs.js';
 import type { TranslationSyncMetadata } from './pr-creator.js';
@@ -45,6 +46,7 @@ import {
 import { docsRelativePath } from './sync-scope.js';
 import { stateFileRelativePath } from './cli/translate-state.js';
 import type { AddedLecture, DeletedLecture } from './rebase-plan.js';
+import { tocStem, type RenamedTocEntry } from './sync-delivery.js';
 
 /** A lecture whose sync failed, for the per-lecture recovery lines. */
 export interface FailedLecture {
@@ -106,6 +108,13 @@ export interface FailureIssueInput {
    * is transient more often than not, so they get a resync, not the CLI.
    */
   unreadStates?: UnreadState[];
+  /**
+   * The ToC entries the translation PR leaves for a lecture it did not
+   * deliver, which nothing changes later (#259): a new lecture's entry it left
+   * out (#156), and a failed rename's entry it lists under the new name. Each
+   * gets a line saying what to change by hand, and when.
+   */
+  tocEntries?: { removed: Array<{ file: string; toc: string }>; renamed: RenamedTocEntry[] };
 }
 
 /** A lecture held back because its own state file could not be read (#290). */
@@ -394,7 +403,43 @@ export function buildFailureIssueBody(input: FailureIssueInput): string {
     `### Recovery`,
     '',
     ...failureRecoveryLines(input),
+    ...tocLines(input.tocEntries),
   ].join('\n');
+}
+
+/**
+ * The failure issue's lines for the ToC entries the translation PR leaves for
+ * the lectures it did not deliver (#259), or none. Neither `translate init -f`
+ * nor `translate forward -f` changes a `_toc.yml` the edition has, and a later
+ * sync mirrors the source's ToC only if it changes it, so each is changed by
+ * hand.
+ */
+function tocLines(entries: FailureIssueInput['tocEntries']): string[] {
+  const removed = entries?.removed ?? [];
+  const renamed = entries?.renamed ?? [];
+  if (removed.length === 0 && renamed.length === 0) return [];
+  const stem = (file: string, toc: string) => tocStem(file, path.posix.dirname(toc));
+  return [
+    '',
+    "**The ToC.** The translation PR's `_toc.yml` needs a change by hand for the lectures this " +
+      'run did not deliver: `translate init -f` and `translate forward -f` do not change a ' +
+      "`_toc.yml` the edition has, and a later sync mirrors the source's ToC only when the " +
+      'source PR it syncs changes the ToC.',
+    '',
+    ...removed.map(
+      ({ file, toc }) =>
+        `- \`${stem(file, toc)}\` in \`${toc}\`: this sync left it out, as the edition does not ` +
+        `have \`${file}\`. Add it back where the source's ToC lists it once the lecture is in the ` +
+        'edition.'
+    ),
+    ...renamed.map(
+      (entry) =>
+        `- \`${entry.listed}\` in \`${entry.toc}\`: the translation PR lists the new name, which ` +
+        `the edition does not have. Change it back to \`${entry.edition}\` just before merging ` +
+        `that PR, as a rebase of it undoes the change, and to \`${entry.listed}\` again once ` +
+        'the rename is delivered.'
+    ),
+  ];
 }
 
 /**
