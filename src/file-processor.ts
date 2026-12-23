@@ -28,7 +28,21 @@ import {
   normalizeHeadingForMatch,
   cleanHeadingText,
   HeadingMap,
+  PATH_SEPARATOR,
 } from './heading-map.js';
+
+/** Whether two subsection lists have the same shape, at every depth. */
+function sameSubsectionStructure(expected: Section[], parsed: Section[]): boolean {
+  return (
+    expected.length === parsed.length &&
+    expected.every((sub, i) => sameSubsectionStructure(sub.subsections, parsed[i].subsections))
+  );
+}
+
+/** A translated section's text with `heading` in place of its first line, its own heading. */
+function withHeading(translated: string, heading: string): string {
+  return [heading, ...translated.split('\n').slice(1)].join('\n');
+}
 
 export class FileProcessor {
   private parser: MystParser;
@@ -346,143 +360,38 @@ export class FileProcessor {
           newSection
         );
 
-        // Extract heading from target section (Chinese) and body from translated content
-        // This preserves the Chinese heading while using the new translated body
-        let finalContent = contentWithoutSubsections || targetSection.content;
-        if (contentWithoutSubsections) {
-          const translatedLines = contentWithoutSubsections.split('\n');
-          // Skip the first line (translated heading) and keep the rest
-          const bodyLines = translatedLines.slice(1);
-          // Combine target heading with translated body
-          finalContent = `${targetSection.heading}\n${bodyLines.join('\n')}`;
-        }
+        // The edition's heading stays, over the newly translated body
+        const finalContent = contentWithoutSubsections
+          ? withHeading(contentWithoutSubsections, targetSection.heading)
+          : targetSection.content;
 
-        // Determine final subsections based on what the translator returned
-        // If translator returned the expected subsection structure (recursively), use them
-        // Otherwise, preserve source structure with target translations where available
         let finalSubsections: Section[];
-        const expectedSubsectionCount = newSection.subsections.length;
-        const parsedSubsectionCount = subsections.length;
-
-        // Helper to recursively validate subsection structure
-        const validateSubsectionStructure = (expected: Section[], parsed: Section[]): boolean => {
-          if (expected.length !== parsed.length) {
-            return false;
-          }
-          for (let i = 0; i < expected.length; i++) {
-            // Check if nested subsections match recursively
-            if (!validateSubsectionStructure(expected[i].subsections, parsed[i].subsections)) {
-              return false;
-            }
-          }
-          return true;
-        };
-
-        // Helper to merge source subsections with target translations
-        // Takes source structure (English) and applies target headings/content where they exist
-        // Also checks heading-map for Chinese translations of subsections not in target array
-        const mergeSubsectionsWithTargetTranslations = (
-          sourceSubs: Section[],
-          targetSubs: Section[],
-          parentPath: string = ''
-        ): Section[] => {
-          return sourceSubs.map((sourceSub, i) => {
-            // Map keys are written role-stripped (cleanHeading), so the lookup
-            // path must be built the same way or role-wrapped headings miss.
-            const sourceHeading = cleanHeadingText(sourceSub.heading);
-            const targetSub = targetSubs[i];
-
-            if (targetSub) {
-              // Use target heading AND content (Chinese), but source structure
-              const currentPath = parentPath ? `${parentPath}::${sourceHeading}` : sourceHeading;
-              return {
-                ...targetSub, // Use target (Chinese heading + content)
-                subsections: mergeSubsectionsWithTargetTranslations(
-                  sourceSub.subsections, // Source structure (may have more subsections)
-                  targetSub.subsections, // Target translations
-                  currentPath // Track path for heading-map lookup
-                ),
-              };
-            }
-
-            // No target in array - check if it exists in heading-map
-            const sourcePath = parentPath ? `${parentPath}::${sourceHeading}` : sourceHeading;
-            const chineseHeading = headingMap.get(sourcePath);
-
-            if (chineseHeading) {
-              // Map values are role-stripped display text: substituting one
-              // into a role-wrapped heading would drop the {role} wrapper.
-              // Keep those as source (pre-existing behavior for map misses).
-              const bareHeading = sourceSub.heading.replace(/^#+\s+/, '').trim();
-              if (bareHeading !== cleanHeadingText(sourceSub.heading)) {
-                return sourceSub;
-              }
-              this.log(`Found translated heading in map for: ${sourcePath} → ${chineseHeading}`);
-              // Function replacers, here and below: a `$` in the heading (`$1+r$`)
-              // is text, where a replacement string reads `$1` and `$&` as patterns.
-              const translatedHeadingLine = sourceSub.heading.replace(
-                /^(#+\s+).*/,
-                (_line, marker: string) => `${marker}${chineseHeading}`
-              );
-              return {
-                ...sourceSub,
-                heading: translatedHeadingLine,
-                // serializeSection writes .content, whose first line is the
-                // heading — the substitution must land there too, or the body
-                // keeps the English heading while updateHeadingMap records the
-                // translated one and the next sync can't match the section.
-                content: sourceSub.content.replace(/^#+[^\n]*/, () => translatedHeadingLine),
-                subsections: mergeSubsectionsWithTargetTranslations(
-                  sourceSub.subsections,
-                  [],
-                  sourcePath
-                ),
-              };
-            }
-
-            // Not in heading-map - keep source as-is (will be English, truly new)
-            return sourceSub;
-          });
-        };
-
-        if (parsedSubsectionCount === expectedSubsectionCount && parsedSubsectionCount > 0) {
-          // Check if the full recursive structure matches
-          if (validateSubsectionStructure(newSection.subsections, subsections)) {
-            // Translation returned all expected subsections with correct structure
-            finalSubsections = subsections;
-            this.log(`Using ${parsedSubsectionCount} translated subsections (structure validated)`);
-          } else {
-            // Structure mismatch - merge source structure with target headings
-            this.log(
-              `Warning: Subsection structure mismatch (counts match but nested structure differs), merging with target headings`
-            );
-            const parentPath = cleanHeadingText(newSection.heading);
-            finalSubsections = mergeSubsectionsWithTargetTranslations(
-              newSection.subsections,
-              targetSection.subsections,
-              parentPath
-            );
-          }
-        } else if (parsedSubsectionCount === 0 && expectedSubsectionCount === 0) {
-          // No subsections expected or returned - correct
-          finalSubsections = [];
-        } else if (expectedSubsectionCount === 0) {
+        if (newSection.subsections.length === 0) {
           // Source has no subsections (deletion case) - always use empty array
           // Don't preserve target subsections when source explicitly has none
-          this.log(
-            `Source has no subsections (deletion), using empty array (ignoring ${parsedSubsectionCount} parsed subsections)`
-          );
+          if (subsections.length > 0) {
+            this.log(
+              `Source has no subsections (deletion), using empty array (ignoring ${subsections.length} parsed subsections)`
+            );
+          }
           finalSubsections = [];
+        } else if (sameSubsectionStructure(newSection.subsections, subsections)) {
+          finalSubsections = subsections;
+          this.log(`Using ${subsections.length} translated subsections (structure validated)`);
         } else {
-          // Mismatch: merge source structure with target headings
-          this.log(
-            `Warning: Expected ${expectedSubsectionCount} subsections but got ${parsedSubsectionCount}, merging with target headings`
+          // Always logged, not only in debug: how often a reply comes back like
+          // this can then be counted from the run logs.
+          core.info(
+            `The reply for "${newSection.heading}" does not have the subsections of the source ` +
+              `(${newSection.subsections.length} expected, ${subsections.length} returned): keeping ` +
+              `the unchanged ones and translating the others one by one`
           );
-          const parentPath = cleanHeadingText(newSection.heading);
-          finalSubsections = mergeSubsectionsWithTargetTranslations(
+          finalSubsections = await this.recoverSubsections(
+            change.oldSection!.subsections,
             newSection.subsections,
             targetSection.subsections,
-            parentPath
+            cleanHeadingText(change.oldSection!.heading),
+            { headingMap, sourceLanguage, targetLanguage, glossary }
           );
         }
 
@@ -603,6 +512,122 @@ export class FileProcessor {
     }
 
     return result.translatedSection || currentTranslation;
+  }
+
+  /**
+   * The subsections of a modified section whose reply came back without the
+   * source's structure (#90). Nothing in such a reply says which subsection is
+   * which, so each one is settled from the English: where that did not change,
+   * the edition keeps its translation, and where it did, or the subsection is
+   * new to the edition, it is translated on its own. No subsection is left in
+   * English, stale, or written with another one's text.
+   */
+  private async recoverSubsections(
+    oldSubs: Section[],
+    newSubs: Section[],
+    targetSubs: Section[],
+    oldParentPath: string,
+    context: {
+      headingMap: HeadingMap;
+      sourceLanguage: string;
+      targetLanguage: string;
+      glossary?: Glossary;
+    }
+  ): Promise<Section[]> {
+    const { headingMap, sourceLanguage, targetLanguage, glossary } = context;
+    const targetOf = this.pairSubsections(oldSubs, targetSubs, headingMap, oldParentPath);
+    const unclaimed = [...oldSubs];
+    const recovered: Section[] = [];
+
+    for (const newSub of newSubs) {
+      const at = unclaimed.findIndex((oldSub) => oldSub.id === newSub.id);
+      const oldSub = at === -1 ? undefined : unclaimed.splice(at, 1)[0];
+      const targetSub = oldSub && targetOf.get(oldSub);
+
+      let own: Section;
+      if (oldSub && targetSub && oldSub.content === newSub.content) {
+        own = targetSub;
+      } else {
+        const kind = oldSub && targetSub ? 'modified' : 'new';
+        const result = await this.translator.translateSection({
+          sourceLanguage,
+          targetLanguage,
+          glossary,
+          ...(oldSub && targetSub
+            ? {
+                mode: 'update',
+                oldEnglish: oldSub.content,
+                newEnglish: newSub.content,
+                currentTranslation: targetSub.content,
+              }
+            : { mode: 'new', englishSection: newSub.content }),
+        });
+        if (!result.success) {
+          throw new Error(`Translation failed for ${kind} subsection: ${result.error}`);
+        }
+        const translated = result.translatedSection || '';
+        const title = translated.match(/^#+\s+(.*)/)?.[1];
+        if (!title) {
+          throw new Error(
+            `Translation failed for ${kind} subsection "${newSub.heading}": the reply has no heading`
+          );
+        }
+        const heading = targetSub?.heading ?? `${'#'.repeat(newSub.level)} ${title}`;
+        own = { ...(targetSub ?? newSub), heading, content: withHeading(translated, heading) };
+      }
+
+      recovered.push({
+        ...own,
+        subsections: await this.recoverSubsections(
+          oldSub?.subsections ?? [],
+          newSub.subsections,
+          targetSub?.subsections ?? [],
+          `${oldParentPath}${PATH_SEPARATOR}${cleanHeadingText((oldSub ?? newSub).heading)}`,
+          context
+        ),
+      });
+    }
+
+    return recovered;
+  }
+
+  /**
+   * Which of the edition's subsections translates which old English one. The
+   * heading map and the ids come first, for all of them; position only fills
+   * the gaps, when both sides hold the same number and no other subsection has
+   * a better claim to the one standing there.
+   */
+  private pairSubsections(
+    oldSubs: Section[],
+    targetSubs: Section[],
+    headingMap: HeadingMap,
+    parentPath: string
+  ): Map<Section, Section> {
+    const targetOf = new Map<Section, Section>();
+    let free = targetSubs;
+    const pair = (oldSub: Section, targetSub: Section): void => {
+      targetOf.set(oldSub, targetSub);
+      free = free.filter((other) => other !== targetSub);
+    };
+
+    for (const oldSub of oldSubs) {
+      const found = this.findTargetSectionByHeadingMap(
+        oldSub,
+        free,
+        headingMap,
+        undefined,
+        parentPath
+      );
+      if (found) pair(oldSub, found);
+    }
+
+    if (oldSubs.length === targetSubs.length) {
+      oldSubs.forEach((oldSub, i) => {
+        if (!targetOf.has(oldSub) && free.includes(targetSubs[i])) pair(oldSub, targetSubs[i]);
+      });
+    }
+
+    return targetOf;
   }
 
   /**
@@ -909,15 +934,15 @@ ${translatedContent}`;
     sourceSection: Section,
     targetSections: Section[],
     headingMap: HeadingMap,
-    positionHint?: number // Optional position for fallback matching
+    positionHint?: number, // Optional position for fallback matching
+    parentPath: string = '' // Heading-map path of the parent; empty for a top-level section
   ): Section | undefined {
     this.log(
       `Finding target for source section: "${sourceSection.heading}" (id: ${sourceSection.id})`
     );
 
     // Strategy 1: Use heading map to find translated heading
-    // For top-level sections, parent path is empty
-    const translatedHeading = lookupTargetHeading(sourceSection.heading, headingMap, '');
+    const translatedHeading = lookupTargetHeading(sourceSection.heading, headingMap, parentPath);
     if (translatedHeading) {
       this.log(`  Strategy 1: Looking for translated heading: "${translatedHeading}"`);
 

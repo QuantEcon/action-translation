@@ -1711,98 +1711,334 @@ config: test
 });
 
 /**
- * A subsection the target holds no section for, but whose translated heading is
- * in the heading map (#90 defect 7, #171). It is reached when the source adds a
- * subsection ahead of an existing one and the model returns the section without
- * the structure asked for, so the merge falls back to the map.
+ * A reply that leaves out a section's subsections (#90). What the edition gets
+ * is settled from the English: an unchanged subsection keeps its translation,
+ * and a changed or new one is translated on its own. The merge this replaced
+ * paired the edition's subsections with the English by position, and lost text
+ * in every case below with no check noticing.
  */
-describe('a mapped heading of a subsection the translation left out', () => {
+describe('a reply without the subsections of the source', () => {
+  type Sub = [heading: string, body: string, nested?: Sub[]];
   const translateSection = jest.fn();
   const processor = new FileProcessor(
     { translateSection, translateFullDocument: jest.fn() } as any,
     false
   );
 
-  const source = (parent: string, subsections: string) =>
-    `# Title\n\nIntro.\n\n${parent}\n\nText.\n\n${subsections}\n`;
-  const sync = (o: {
-    parent: string;
-    before: string;
-    after: string;
-    key: string;
-    value: string;
-    reply: string;
+  const render = (subs: Sub[], marker = '###'): string =>
+    subs
+      .map(([heading, body, nested = []]) =>
+        [`${marker} ${heading}`, body, render(nested, `${marker}#`)].filter(Boolean).join('\n\n')
+      )
+      .join('\n\n');
+  const english = (subs: Sub[], parent = 'Returns') =>
+    `# Title\n\nIntro.\n\n## ${parent}\n\nText.\n\n${render(subs)}\n`;
+  const quote = (text: string) => `'${text.replace(/'/g, () => "''")}'`;
+  const edition = (subs: Sub[], map: Record<string, string>) =>
+    `---\ntranslation:\n  title: 标题\n  headings:\n    Returns: 收益\n` +
+    Object.entries(map)
+      .map(([key, value]) => `    ${quote(`Returns::${key}`)}: ${quote(value)}\n`)
+      .join('') +
+    `---\n\n# 标题\n\n介绍。\n\n## 收益\n\n正文。\n\n${render(subs)}\n`;
+
+  /** One subsection's translation, recognisable as fresh: `译<…>` around each paragraph. */
+  const fresh = (text: string) =>
+    text
+      .split('\n\n')
+      .map((part) =>
+        part.replace(/^(#+ )?([^]*)$/, (_all, marker = '', rest) => `${marker}译<${rest}>`)
+      )
+      .join('\n\n');
+
+  const sync = async (o: {
+    before: Sub[];
+    after: Sub[];
+    target: Sub[];
+    map?: Record<string, string>;
+    parent?: string;
+    reply?: string;
   }) => {
-    translateSection.mockResolvedValue({ success: true, translatedSection: o.reply });
-    // A single-quoted YAML scalar: a quote in the value is doubled.
-    const quote = (text: string) => `'${text.replace(/'/g, () => "''")}'`;
-    const target =
-      `---\ntranslation:\n  title: 标题\n  headings:\n    Returns: 收益\n` +
-      `    ${quote(o.key)}: ${quote(o.value)}\n---\n\n# 标题\n\n介绍。\n\n## 收益\n\n正文。\n\n` +
-      `### ${o.value}\n\n译文。\n`;
-    return processor.processSectionBased(
-      source(o.parent, o.before),
-      source(o.parent, o.after),
-      target,
+    translateSection.mockReset();
+    translateSection.mockImplementation(async ({ newEnglish, englishSection }) => {
+      const text = newEnglish ?? englishSection;
+      return {
+        success: true,
+        translatedSection: text.startsWith('## ')
+          ? (o.reply ?? '## 收益\n\n新正文。')
+          : fresh(text),
+      };
+    });
+    const out = await processor.processSectionBased(
+      english(o.before, o.parent),
+      english(o.after, o.parent),
+      edition(o.target, o.map ?? {}),
       'lectures/returns.md',
       'en',
       'zh-cn'
     );
+    return {
+      body: out.slice(out.indexOf('新正文。') + '新正文。'.length).trim(),
+      map: Object.fromEntries([...extractHeadingMap(out)].slice(1)),
+      modes: translateSection.mock.calls.slice(1).map(([request]) => request.mode),
+    };
   };
-  const GROSS = '### Gross return\n\nThe gross return.';
-  const LOG = '### Log return\n\nThe log return.';
 
-  // String.prototype.replace reads these in a replacement string, so a heading
-  // with math came out with the English line, or the rest of the section, in it.
-  it.each([
-    ['$1', '总回报 $1+r$'],
-    ['$&', '总回报 $&$'],
-    ['$`', '总回报 $`$'],
-    ["$'", "总回报 $'$"],
-    ['$$', '总回报 $$ 与 $r$'],
-  ])('writes a heading that contains %s as it is', async (_pattern, value) => {
-    const out = await sync({
-      parent: '## Returns',
-      before: GROSS,
-      after: `${LOG}\n\n${GROSS}`,
-      key: 'Returns::Gross return',
-      value,
-      reply: '## 收益\n\n新正文。',
-    });
+  const ONE: Sub = ['One', 'One body.'];
+  const TWO: Sub = ['Two', 'Two body.'];
+  const NEW: Sub = ['Zero', 'Zero body.'];
+  const UN: Sub = ['一', '一的译文。'];
+  const DEUX: Sub = ['二', '二的译文。'];
+  const FOUR: Sub = ['Four', 'Four body.'];
+  const QUATRE: Sub = ['四', '四的译文。'];
+  const MAP = { One: '一', Two: '二' };
+  const FRESH: Sub = ['译<Zero>', '译<Zero body.>'];
 
-    // Once for the target's own section, which the merge pairs with the added
-    // subsection by position, and once for the mapped one.
-    const lines = out.split('\n');
-    expect(lines.filter((line) => line === `### ${value}`)).toHaveLength(2);
-    expect(lines.filter((line) => line.startsWith('#'))).toEqual([
-      '# 标题',
-      '## 收益',
-      `### ${value}`,
-      `### ${value}`,
-    ]);
-    expect(out.split('The gross return.')).toHaveLength(2);
-    expect(extractHeadingMap(out).get('Returns::Gross return')).toBe(value);
+  it.each<[string, Sub[], Sub[], string[]]>([
+    ['added ahead of the others', [NEW, ONE, TWO], [FRESH, UN, DEUX], ['new']],
+    ['added between them', [ONE, NEW, TWO], [UN, FRESH, DEUX], ['new']],
+    ['added last', [ONE, TWO, NEW], [UN, DEUX, FRESH], ['new']],
+    ['put in the place of another', [NEW, TWO], [FRESH, DEUX], ['new']],
+    ['rewritten', [['One', 'Rewritten.'], TWO], [['一', '译<Rewritten.>'], DEUX], ['update']],
+    ['moved', [TWO, ONE], [DEUX, UN], []],
+    ['deleted ahead of another', [TWO], [DEUX], []],
+  ])('is right when a subsection is %s', async (_case, after, expected, modes) => {
+    const out = await sync({ before: [ONE, TWO], after, target: [UN, DEUX], map: MAP });
+
+    expect(out.body).toBe(render(expected));
+    expect(out.modes).toEqual(modes);
+    expect(out.map).toEqual(
+      Object.fromEntries(after.map(([heading], i) => [`Returns::${heading}`, expected[i][0]]))
+    );
   });
 
-  // The map's keys have no roles in them, so the path must have none either.
-  it.each([
-    ['fewer subsections than the source', '## 收益\n\n新正文。'],
-    [
-      'as many subsections, with another structure under them',
-      '## 收益\n\n新正文。\n\n### 对数回报\n\n甲。\n\n### 总回报\n\n乙。',
-    ],
-  ])('finds it under a parent heading that carries a role: %s', async (_case, reply) => {
-    const nested = `${GROSS}\n\n#### Net return\n\nThe net return.`;
-    const out = await sync({
-      parent: '## {index}`Returns <single: Returns>`',
-      before: nested,
-      after: `${LOG}\n\n${nested}`,
-      key: 'Returns::Gross return',
-      value: '总回报',
-      reply,
+  it('gives the update of a rewritten subsection its old English and its own translation', async () => {
+    await sync({
+      before: [ONE, TWO],
+      after: [ONE, ['Two', 'Rewritten.']],
+      target: [UN, DEUX],
+      map: MAP,
     });
 
-    expect(out).toContain('### 总回报\n\nThe gross return.');
-    expect(out).not.toContain('### Gross return');
+    expect(translateSection.mock.calls[1][0]).toMatchObject({
+      mode: 'update',
+      oldEnglish: render([TWO]),
+      newEnglish: '### Two\n\nRewritten.',
+      currentTranslation: render([DEUX]),
+    });
+  });
+
+  it('does the same one level down, and keeps the text above it', async () => {
+    const out = await sync({
+      before: [
+        ['One', 'One body.', [TWO, FOUR]],
+        ['Three', 'Three body.'],
+      ],
+      after: [
+        ['One', 'One body.', [NEW, TWO, FOUR]],
+        ['Three', 'Three body.', [NEW]],
+      ],
+      // 四 and 二 the other way round, so that position would pair them wrongly.
+      target: [
+        ['一', '一的译文。', [QUATRE, DEUX]],
+        ['三', '三的译文。'],
+      ],
+      map: { One: '一', 'One::Two': '二', 'One::Four': '四', Three: '三' },
+      // As many subsections as the source, with another structure under them.
+      reply: '## 收益\n\n新正文。\n\n### 甲\n\n甲文。\n\n### 乙\n\n乙文。',
+    });
+
+    expect(out.body).toBe(
+      render([
+        ['一', '一的译文。', [FRESH, DEUX, QUATRE]],
+        ['三', '三的译文。', [FRESH]],
+      ])
+    );
+    expect(out.modes).toEqual(['new', 'new']);
+    expect(out.map['Returns::One::Zero']).toBe('译<Zero>');
+    expect(out.map['Returns::One::Two']).toBe('二');
+  });
+
+  it('translates a new subsection and the ones under it', async () => {
+    const out = await sync({
+      before: [ONE],
+      after: [['Zero', 'Zero body.', [TWO]], ONE],
+      target: [UN],
+      map: { One: '一' },
+    });
+
+    expect(out.body).toBe(
+      render([['译<Zero>', '译<Zero body.>', [['译<Two>', '译<Two body.>']]], UN])
+    );
+  });
+
+  it('pairs by position only where the map and the ids say nothing', async () => {
+    // 二 was given another heading by hand, and the map was not updated.
+    const retitled: Sub = ['第二节', '二的译文。'];
+    const out = await sync({
+      before: [ONE, TWO],
+      after: [NEW, ONE, TWO],
+      target: [UN, retitled],
+      map: MAP,
+    });
+
+    expect(out.body).toBe(render([FRESH, UN, retitled]));
+    expect(out.modes).toEqual(['new']);
+  });
+
+  it.each<[string, Sub[], Sub[]]>([
+    // Two is mapped to 二, so One, missing by hand, may not take its place.
+    [
+      'that the map gives to another',
+      [DEUX, ['补充', '编者所加。']],
+      [['译<One>', '译<One body.>'], DEUX],
+    ],
+    // The numbers differ, so position says nothing.
+    [
+      'when the edition holds a different number',
+      [['补充', '编者所加。']],
+      [
+        ['译<One>', '译<One body.>'],
+        ['译<Two>', '译<Two body.>'],
+      ],
+    ],
+  ])('never takes a subsection by position %s', async (_case, target, expected) => {
+    const out = await sync({
+      before: [ONE, TWO],
+      after: [NEW, ONE, TWO],
+      target,
+      map: MAP,
+    });
+
+    expect(out.body).toBe(render([FRESH, ...expected]));
+  });
+
+  it('keeps subsections that share a heading apart', async () => {
+    const out = await sync({
+      before: [
+        ['Exercise', 'First.'],
+        ['Exercise', 'Second.'],
+      ],
+      after: [['Exercise', 'First.'], ['Exercise', 'Second.'], NEW],
+      target: [
+        ['练习', '第一。'],
+        ['练习', '第二。'],
+      ],
+      map: { Exercise: '练习' },
+    });
+
+    expect(out.body).toBe(render([['练习', '第一。'], ['练习', '第二。'], FRESH]));
+  });
+
+  // String.prototype.replace reads these in a replacement string.
+  it.each(['$1', '$&', '$`', "$'", '$$'])(
+    'writes a heading that contains %s as it is',
+    async (p) => {
+      const heading = `总回报 ${p}+r$`;
+      const out = await sync({
+        before: [ONE],
+        after: [NEW, ['One', 'Rewritten.']],
+        target: [[heading, '一的译文。']],
+        map: { One: heading },
+      });
+
+      expect(out.body).toBe(render([FRESH, [heading, '译<Rewritten.>']]));
+    }
+  );
+
+  // The map's keys have no roles in them, so the path must have none either (#171).
+  it('finds the edition’s subsections under a parent heading that carries a role', async () => {
+    const out = await sync({
+      parent: '{index}`Returns <single: Returns>`',
+      before: [ONE, TWO],
+      after: [NEW, ONE, TWO],
+      // Listed the other way round, so that position would pair them wrongly.
+      target: [DEUX, UN],
+      map: MAP,
+    });
+
+    expect(out.body).toBe(render([FRESH, UN, DEUX]));
+  });
+
+  it('keeps everything in a reply that adds a heading to the subsection it was asked for', async () => {
+    translateSection.mockReset();
+    translateSection
+      .mockResolvedValueOnce({ success: true, translatedSection: '## 收益\n\n新正文。' })
+      .mockResolvedValueOnce({
+        success: true,
+        translatedSection: '### 零\n\n甲。\n\n#### 多出的标题\n\n乙。',
+      });
+
+    const out = await processor.processSectionBased(
+      english([ONE]),
+      english([NEW, ONE]),
+      edition([UN], { One: '一' }),
+      'lectures/returns.md',
+      'en',
+      'zh-cn'
+    );
+
+    expect(out).toContain('### 零\n\n甲。\n\n#### 多出的标题\n\n乙。\n\n### 一\n\n一的译文。');
+    expect(extractHeadingMap(out).get('Returns::One')).toBe('一');
+  });
+
+  it('gives a new subsection the level it has in the source, whatever the reply used', async () => {
+    translateSection.mockReset();
+    translateSection
+      .mockResolvedValueOnce({ success: true, translatedSection: '## 收益\n\n新正文。' })
+      .mockResolvedValueOnce({ success: true, translatedSection: '## 零\n\n甲。' });
+
+    const out = await processor.processSectionBased(
+      english([ONE]),
+      english([NEW, ONE]),
+      edition([UN], { One: '一' }),
+      'lectures/returns.md',
+      'en',
+      'zh-cn'
+    );
+
+    expect(out).toContain('\n### 零\n\n甲。\n\n### 一\n');
+  });
+
+  it.each([
+    ['new', [NEW, ONE]],
+    ['modified', [['One', 'Rewritten.']]],
+  ] as [string, Sub[]][])(
+    'fails the file when a %s subsection cannot be translated',
+    async (kind, after) => {
+      for (const [reply, reason] of [
+        [{ success: false, error: 'overloaded' }, 'overloaded'],
+        // Its first line would be taken for the heading, and lost.
+        [{ success: true, translatedSection: '没有标题的正文。' }, 'the reply has no heading'],
+      ] as const) {
+        translateSection.mockReset();
+        translateSection
+          .mockResolvedValueOnce({ success: true, translatedSection: '## 收益\n\n新正文。' })
+          .mockResolvedValueOnce(reply);
+
+        await expect(
+          processor.processSectionBased(
+            english([ONE]),
+            english(after),
+            edition([UN], { One: '一' }),
+            'lectures/returns.md',
+            'en',
+            'zh-cn'
+          )
+        ).rejects.toThrow(new RegExp(`${kind} subsection.*: ${reason}`));
+      }
+    }
+  );
+
+  it('makes no further call when the reply has them all', async () => {
+    const out = await sync({
+      before: [ONE],
+      after: [NEW, ONE],
+      target: [UN],
+      map: { One: '一' },
+      reply: '## 收益\n\n新正文。\n\n### 零\n\n零文。\n\n### 一\n\n一的译文。',
+    });
+
+    expect(out.body).toBe(render([['零', '零文。'], UN]));
+    expect(out.modes).toEqual([]);
   });
 });

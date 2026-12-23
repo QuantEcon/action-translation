@@ -607,7 +607,7 @@ Contenu tout neuf.`;
   });
 });
 
-describe('subsection merge fallback substitutes headings consistently (#100 review)', () => {
+describe('subsections the edition never had are translated, not written in English (#100 review)', () => {
   let processor: FileProcessor;
   let mockTranslator: jest.Mocked<TranslationService>;
 
@@ -661,13 +661,18 @@ Intro fr.
 
 Contenu de section.`;
 
-  it('writes the map heading into the body for role-free subsections, keeps roles as source', async () => {
-    // Model returns the section without its subsections → count mismatch →
-    // merge fallback consults the heading map.
-    mockTranslator.translateSection.mockResolvedValue({
+  it('translates each one, and the map agrees with what is in the body', async () => {
+    const replies: Record<string, string> = {
+      '### Sub One': '### Sous-section un\n\nContenu un.',
+      '### {index}`Sub Two': '### {index}`Sous-section deux <single: Sub Two>`\n\nContenu deux.',
+    };
+    mockTranslator.translateSection.mockImplementation(async ({ mode, englishSection }) => ({
       success: true,
-      translatedSection: '## Section fr\n\nContenu de section, mis \u00e0 jour.',
-    });
+      translatedSection:
+        mode === 'update'
+          ? '## Section fr\n\nContenu de section, mis \u00e0 jour.'
+          : replies[Object.keys(replies).find((start) => englishSection!.startsWith(start))!],
+    }));
 
     const out = await processor.processSectionBased(
       oldSource,
@@ -678,22 +683,12 @@ Contenu de section.`;
       'fr'
     );
 
-    // Role-free subsection: the map's translated heading must land in the BODY
-    // (serializeSection writes .content), not just the .heading field — a
-    // field-only swap leaves the body English while the map records French,
-    // and the next sync cannot match the section.
-    expect(out).toContain('### Sous-section un');
-    expect(out).not.toContain('### Sub One');
-
-    // Role-wrapped subsection: map values are role-stripped, so substituting
-    // would drop the {index} wrapper — kept as source instead.
-    expect(out).toContain('{index}`Sub Two <single: Sub Two>`');
-    expect(out).not.toContain('### Sous-section deux');
-
-    // The frontmatter map must agree with what actually landed in the body.
+    expect(out).toContain('### Sous-section un\n\nContenu un.');
+    expect(out).toContain('### {index}`Sous-section deux <single: Sub Two>`\n\nContenu deux.');
+    expect(out).not.toContain('content.');
     const map = extractHeadingMap(out);
     expect(map.get('Sec::Sub One')).toBe('Sous-section un');
-    expect(map.get('Sec::Sub Two')).toBe('Sub Two');
+    expect(map.get('Sec::Sub Two')).toBe('Sous-section deux');
   });
 });
 
