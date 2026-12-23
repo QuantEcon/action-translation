@@ -182,7 +182,7 @@ program
     collectExclude,
     []
   )
-  .option('--resume', 'Resume a previous bulk run from checkpoint', false)
+  .option('--resume', 'Continue the last bulk run of the same source and language', false)
   .option('-j, --parallel <n>', 'Number of parallel translations (default: 5)', '5')
   .action(async (opts) => {
     const apiKey = process.env.ANTHROPIC_API_KEY;

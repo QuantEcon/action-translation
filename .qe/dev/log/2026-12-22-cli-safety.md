@@ -77,3 +77,14 @@ most errors from these commands do; and a bulk `backward` with nothing to analys
 a folder, now a new one each time.
 
 3,384 tests across 93 suites after the fixes.
+
+A second review (Fable, at `1c019c1`; the harness script and the workflow template put the PR in
+class E): ready with nits. Two of them are fixed with the merge below, both text: the README says
+where the three commands take the language from, and `backward --help` says which run `--resume`
+continues.
+
+## Merged with `main` (2026-12-23, at `facc5e2`)
+
+Only `STATE.md` conflicted. `setup.ts` merged by itself: its workflow values go in through #504's
+function replacer, so a `$` in `docs-folder` is text. The bundle is `main`'s, byte for byte.
+3,697 tests across 96 suites.
