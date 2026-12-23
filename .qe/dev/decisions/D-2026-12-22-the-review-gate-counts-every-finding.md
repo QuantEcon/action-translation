@@ -38,7 +38,8 @@ window, for a ruling.
 - Which 20 are published is still decided by severity alone, so a gating `minor` can be counted
   and not shown.
 - Up to v0.35.0, a verdict that reads `auto-merge` with exactly 20 findings may have dropped a
-  gating one. Calibration should treat it as unproven.
+  gating one. Calibration should treat it as unproven. A malformed `syntaxErrors` reply from those
+  versions left no trace in the block, so no such sign exists for it.
 - No prompt or request changes.
 
 **Refs**: #477, #487, #284, `D-2026-11-26-a-model-reported-diff-failure-gates-by-a-reason`, and

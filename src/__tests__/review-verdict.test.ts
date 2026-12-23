@@ -1352,6 +1352,19 @@ describe('reviewPR verdict block emission', () => {
     );
   });
 
+  // The engine's own findings are added after the model's, so the block needs
+  // the sort as well as the cut, or its worst entry would be the one left out.
+  it('publishes a syntax error ahead of twenty minor findings', async () => {
+    const captured: { comment?: string } = {};
+    const findings = Array.from({ length: 20 }, () => finding());
+    const syntaxErrors = ['Unclosed code fence in the Model section'];
+    await runReview({ ...CLEAN_RESPONSE, findings, syntaxErrors }, 'shadow', captured);
+
+    const published = parseReviewVerdict(captured.comment!)!.findings;
+    expect(published).toHaveLength(20);
+    expect(published[0]).toMatchObject({ severity: 'blocker', category: 'syntax' });
+  });
+
   it('counts every finding in the reasons and keeps the comment postable', async () => {
     const captured: { comment?: string } = {};
     const findings = Array.from({ length: 300 }, (_, i) =>

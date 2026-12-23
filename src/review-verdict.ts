@@ -696,8 +696,8 @@ export interface RecommendationInput {
  *
  * `auto-merge` requires ALL of: verdict PASS, zero syntax errors, all four
  * diff checks passing, well-formed `syntaxErrors` and findings payloads, zero
- * blocker/major findings, zero minor findings in gating categories
- * (accuracy/terminology/other), and every criterion at or above its
+ * blocker/major findings, zero minor findings in the gating categories
+ * (`GATING_CATEGORIES`), and every criterion at or above its
  * provisional floor. `nit` findings never gate. Anything else — including
  * anything malformed — is `editor`, with the reasons recorded for shadow-mode
  * calibration.

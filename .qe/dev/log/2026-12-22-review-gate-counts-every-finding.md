@@ -25,5 +25,11 @@ does not change.
 go, after v0.35.0. `main` at `9c1c830` is merged in, and the docs and the record now name v0.35.0
 as the last version that counted after the cap.
 
+The Fable review at `af2f065` (#507): ready with nits. Fixed: the docs and the record say that a
+malformed `syntaxErrors` reply left no trace in older verdicts, a test pins that the block sorts
+before it cuts, and a comment names the gating categories' constant. Left for a separate change, and
+not new here: the comment lists syntax errors, strengths and diff issues without a limit, so on a
+model with the 32,768-token cap about 300 long syntax errors could pass GitHub's comment size.
+
 **Open.** Which 20 findings are published is still decided by severity alone, so a gating `minor`
 can be counted without being listed; the comment then gives the number left out.
