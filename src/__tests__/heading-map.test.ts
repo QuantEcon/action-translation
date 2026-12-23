@@ -625,6 +625,14 @@ Content`;
       ])('still writes the right frontmatter for %s', (_what, yamlText) => {
         expect(inject(yamlText)).toBe(doc(`title: Test\n${BLOCK}`));
       });
+
+      // Here the edited text parses, with the old entry left under `jupytext`:
+      // only the comparison with the intended frontmatter refuses it.
+      it('does not leave an old entry under the key above when the edit still parses', () => {
+        expect(inject('jupytext:\n  a: 1.10\nheading-map:\n# note\n  Old: 旧')).toBe(
+          doc(`jupytext:\n  a: 1.1\n${BLOCK}`)
+        );
+      });
     });
   });
 

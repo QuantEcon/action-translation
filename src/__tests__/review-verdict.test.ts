@@ -1157,7 +1157,13 @@ describe('reviewPR verdict block emission', () => {
     (reviewer as any).callWithRetry = async (p: string, m: number, operation: string) => {
       const reply = await answer(p, m, operation);
       return operation === 'evaluateDiff'
-        ? { ...reply, summary: value, scopeDetails: value, positionDetails: value }
+        ? {
+            ...reply,
+            summary: value,
+            scopeDetails: value,
+            positionDetails: value,
+            structureDetails: value,
+          }
         : reply;
     };
 
@@ -1179,6 +1185,7 @@ describe('reviewPR verdict block emission', () => {
     expect(result.diffQuality.summary).toBe(shown);
     expect(result.diffQuality.scopeDetails).toBe(shown);
     expect(result.diffQuality.positionDetails).toBe(shown);
+    expect(result.diffQuality.structureDetails).toBe(shown);
   });
 
   it('diff-quality prose does not gate on its own; the diffChecks booleans do', async () => {

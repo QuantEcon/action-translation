@@ -54,8 +54,8 @@ MyST-Parser), and the walk took it for code, so an exercise in one was not seen.
 and lost the one after the div instead. Both are seen now. No lecture in the source series uses
 that form.
 
-**Tests.** 3,440 across 92 suites (3,331 at `9ec6a5c`). Every new guard was mutated, and a test
-caught each mutation.
+**Tests.** 3,440 across 92 suites (3,331 at `9ec6a5c`). The new guards were mutated, and a test caught
+each mutation tried. The audit below found two that none caught.
 
 **Not done.**
 - A supported language with no edition for that source (`\translate-resync ja`) still leaves
@@ -73,4 +73,15 @@ and the first two link to the latest release. `action.yml` said bibliography ent
 appended", which holds for what is copied and not for rebase's merge of `main` (#503); it now says
 both.
 
-**Tests.** 3,643 across 95 suites.
+**The merge audit** (a fresh Opus review, at `4d14d57`) found no fault in the code, and two should-fix:
+
+- The changelog said an exercise _inside_ `::: note` was missed. `main` finds that one and misses the
+  blocks after it; it misses one inside only for a bare `:::`.
+- No test failed when `parsesTo` only checked that the text parses, without comparing it. A column-0
+  comment in a `heading-map:` block then leaves the old entry under the key above. That has a test
+  now, and so has the `structureDetails` field of the review, which had none either.
+
+Left for later: an opener-like line that nothing closes hides the exercises after it, such as an
+unclosed `::: note` between `{exercise-start}` and `{exercise-end}`. No lecture scanned has one.
+
+**Tests.** 3,644 across 95 suites.
