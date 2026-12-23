@@ -1707,17 +1707,20 @@ describe("rebase mode, a file the PR carries that the source's commit cannot ser
 
       expect(written(log)).toBe(toc('a', 'new'));
       expect(log.modelRequests).toBe(0);
-      expect(run.stdout).toContain(`${TOC}: merged with what main changed since this PR opened`);
+      expect(run.stdout).toContain(
+        `${TOC}: merged with what main changed since this PR opened, by its entries alone`
+      );
     });
 
     it('takes out a lecture that main gained and the PR deletes', () => {
       const run = runRebase(
         'toc-gained-then-deleted',
-        moved({ [`${TOC}@${OLD_BASE}`]: toc('a'), [`${TOC}@${BASE}`]: toc('a', 'old') })
+        moved({ [`${TOC}@${OLD_BASE}`]: toc('a'), [`${TOC}@${BASE}`]: toc('new', 'a', 'old') })
       );
       const log = checkedLog(run, 0);
 
-      expect(written(log)).toBe(toc('a'));
+      expect(written(log)).toBe(toc('new', 'a'));
+      expect(run.stdout).toMatch(/merged with what main changed since this PR opened$/m);
       expect(log.trees[0].tree).toContainEqual(
         expect.objectContaining({ path: 'lectures/old.md', sha: null })
       );

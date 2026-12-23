@@ -548,7 +548,11 @@ describe('rebase-failure comment (#281)', () => {
     });
 
     it.each([
-      ['a failed read', { failedReads: [{ file: 'a', read: 'a on b', status: 's' }] }, 're-run'],
+      [
+        'a failed read',
+        { failedReads: [{ file: 'a', read: 'a on b', status: 's' }] },
+        'but a re-run stops again at the merge above',
+      ],
       [
         'a lecture deleted since the PR opened',
         { deletedSinceOpened: [{ editionPath: 'lectures/a.md', path: 'lectures/a.md' }] },

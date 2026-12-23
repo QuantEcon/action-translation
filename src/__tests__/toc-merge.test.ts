@@ -244,6 +244,60 @@ describe('rebuildToc', () => {
     });
   });
 
+  describe("with main's other changes beside a lecture this PR deletes", () => {
+    const FAR = ['b', 'c', 'd', 'e'];
+    const titled = (text: string) => text.replace('- file: e\n', '- file: e\n  title: E\n');
+    const [fork, source] = [ENDS(...FAR), ENDS(...FAR)];
+
+    it("keeps a title of main's", () => {
+      expect(rebuilt(fork, titled(ENDS('q', ...FAR)), source, ['q'])).toBe(titled(source));
+    });
+
+    it("keeps this PR's title beside a lecture that main gained", () => {
+      const main = ENDS('q', 'new', ...FAR);
+      expect(rebuilt(fork, main, titled(source), ['q'])).toBe(titled(ENDS('new', ...FAR)));
+    });
+
+    it('leaves a lecture that main nested under it to a person', () => {
+      const main = ENDS('q', ...FAR).replace(
+        '- file: q\n',
+        '- file: q\n  sections:\n  - file: n\n'
+      );
+      expect(() => rebuilt(fork, main, source, ['q'])).toThrow('it does not list n');
+    });
+  });
+
+  describe('leaves a list with nothing in it to a person, since it does not build', () => {
+    const parts = (...lists: string[][]) =>
+      'format: jb-book\nroot: intro\nparts:\n' +
+      lists
+        .map(([caption, ...files]) => {
+          const entries = files.map((f) => `  - file: ${f}\n`).join('');
+          return `- caption: ${caption}\n  chapters:\n${entries}`;
+        })
+        .join('');
+    it.each([
+      [
+        'the sections of a lecture',
+        ENDS('b'),
+        ENDS('b', 'new').replace('- file: a\n', '- file: a\n  sections:\n  - file: old\n'),
+        ENDS('b'),
+        ['old'],
+      ],
+      [
+        'a part',
+        parts(['One', 'a', 'b'], ['Two', 'last']),
+        parts(['One', 'a', 'b', 'new'], ['Two', 'last']),
+        parts(['One', 'a', 'b']),
+        ['last'],
+      ],
+    ])('%s', (_what, fork, main, source, deleted) => {
+      expect(() => rebuilt(fork, main, source, deleted)).toThrow(
+        'it has a list with nothing in it'
+      );
+    });
+  });
+
   it('says when only the entries were merged', () => {
     const [fork, main, source] = [ENDS('old'), ENDS('old', 'new'), ENDS()];
     expect(rebuildToc(fork, main, source).entriesOnly).toBe(true);

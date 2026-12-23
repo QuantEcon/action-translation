@@ -57109,7 +57109,7 @@ function rebaseFailureComment(input) {
   }
   if (failedReads.length > 0) {
     const one = failedReads.length === 1;
-    const rerun = heldBack.length > 0 ? `once it reads again, and ${heldBack.length === 1 ? "the lecture above is" : "the lectures above are"} settled, re-run the failed rebase workflow run.` : "once it reads again, re-run the failed rebase workflow run, which rebuilds this PR on the current `main`.";
+    const rerun = tocConflicts.length > 0 ? "but a re-run stops again at the merge above, so settle this in that merge too." : heldBack.length > 0 ? `once it reads again, and ${heldBack.length === 1 ? "the lecture above is" : "the lectures above are"} settled, re-run the failed rebase workflow run.` : "once it reads again, re-run the failed rebase workflow run, which rebuilds this PR on the current `main`.";
     lines.push(`The rebase stopped before the branch moved, and translated nothing: ${one ? "the read below" : "each read below"} answered something other than "not found", and what the rebase does with the lecture depends on it. A failed read is transient more often than not: ${rerun}`, "", ...failedReads.map((read) => `- \`${read.file}\`: ${read.read} (${read.status})`));
     if (!input.otherErrors)
       return lines.join("\n");
@@ -57180,6 +57180,12 @@ function countEntries(node) {
     return 0;
   return Object.entries(node).reduce((count, [key, value]) => count + (["file", "glob", "url"].includes(key) && typeof value === "string" ? 1 : countEntries(value)), 0);
 }
+function hasEmptyList(node) {
+  if (typeof node !== "object" || node === null)
+    return false;
+  return Object.entries(node).some(([key, value]) => ["parts", "chapters", "sections"].includes(key) && !value?.length || hasEmptyList(value));
+}
+var without = (toc, entries) => removeTocFileEntries(toc, new Set(entries.flatMap((entry) => [entry, `${entry}.md`])));
 function listed(toc, whose) {
   try {
     const entries = TOC_YML.entries(toc);
@@ -57220,12 +57226,19 @@ function faults(got, wanted) {
     ...[...wanted].filter((entry) => !got.includes(entry)).map((entry) => `does not list ${entry}`)
   ];
 }
+function mergeFaults(merged, wanted) {
+  const wrong = faults(listed(merged, "the merged file"), wanted);
+  return hasEmptyList(load(merged)) ? [...wrong, "has a list with nothing in it"] : wrong;
+}
 var FORK = "the file where the two parted";
 var MAIN = "the default branch's file";
-function mergeTocs(fork, main, branch, deleted = []) {
+function mergeTocs(fork, main, branch) {
   const merged = mergeLines(fork, main, branch);
-  const wanted = wantedEntries(listed(fork, FORK), listed(main, MAIN), listed(branch, "this PR's file"), deleted);
-  const wrong = faults(listed(merged, "the merged file"), wanted);
+  const wanted = wantedEntries(listed(fork, FORK), listed(main, MAIN), listed(branch, "this PR's file"), []);
+  return checked(merged, wanted);
+}
+function checked(merged, wanted) {
+  const wrong = mergeFaults(merged, wanted);
   if (wrong.length > 0)
     throw new Error(`merged line by line, it ${wrong.join("; it ")}`);
   return merged;
@@ -57292,20 +57305,20 @@ function rebuildToc(fork, main, source, deleted = []) {
   const whole = (content) => ({ content, entriesOnly: false });
   if (main === fork)
     return whole(source);
+  const [theirs, before] = [listed(main, MAIN), listed(fork, FORK)];
+  const ours = listed(source, "the source's file");
+  const wanted = wantedEntries(before, theirs, ours, deleted);
+  const removed = theirs.filter((entry) => !wanted.has(entry));
   let why;
   try {
-    return whole(mergeTocs(fork, main, source, deleted));
+    const gained = removed.filter((entry) => !before.includes(entry));
+    return whole(checked(mergeLines(fork, without(main, gained), source), wanted));
   } catch (error4) {
     why = error4 instanceof Error ? error4.message : String(error4);
   }
-  const theirs = listed(main, MAIN);
-  const ours = listed(source, "the source's file");
-  const wanted = wantedEntries(listed(fork, FORK), theirs, ours, deleted);
   if (faults(ours, wanted).length === 0)
     return whole(source);
-  const removed = theirs.filter((entry) => !wanted.has(entry));
-  const kept = removeTocFileEntries(main, new Set(removed.flatMap((e) => [e, `${e}.md`])));
-  let lines = kept.split("\n");
+  let lines = without(main, removed).split("\n");
   for (const entry of ours) {
     if (!wanted.has(entry) || theirs.includes(entry) || linesOf(lines, entry))
       continue;
@@ -57317,7 +57330,7 @@ function rebuildToc(fork, main, source, deleted = []) {
       throw new Error(`${why}, and ${entry} has no neighbour in ${MAIN} to go beside`);
   }
   const edited = lines.join("\n");
-  const wrong = faults(listed(edited, "the merged file"), wanted);
+  const wrong = mergeFaults(edited, wanted);
   if (wrong.length > 0)
     throw new Error(`${why}, and merged entry by entry, it ${wrong.join("; it ")}`);
   return { content: edited, entriesOnly: true };

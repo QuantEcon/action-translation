@@ -33,6 +33,20 @@ function countEntries(node: unknown): number {
   );
 }
 
+/** Whether a parsed ToC has a list with nothing in it, which does not build. */
+function hasEmptyList(node: unknown): boolean {
+  if (typeof node !== 'object' || node === null) return false;
+  return Object.entries(node).some(
+    ([key, value]) =>
+      (['parts', 'chapters', 'sections'].includes(key) && !(value as unknown[] | null)?.length) ||
+      hasEmptyList(value)
+  );
+}
+
+/** A ToC without these entries, and without what is nested under them. */
+const without = (toc: string, entries: string[]): string =>
+  removeTocFileEntries(toc, new Set(entries.flatMap((entry) => [entry, `${entry}.md`])));
+
 /**
  * What a ToC lists, its `root` included, without `.md`. Throws on a layout the
  * reader does not know, and on one it reads only in part (`sections:` directly
@@ -100,6 +114,12 @@ function faults(got: string[], wanted: ReadonlySet<string>): string[] {
   ];
 }
 
+/** What is wrong with a merged file: how its entries differ, and a list left empty. */
+function mergeFaults(merged: string, wanted: ReadonlySet<string>): string[] {
+  const wrong = faults(listed(merged, 'the merged file'), wanted);
+  return hasEmptyList(yaml.load(merged)) ? [...wrong, 'has a list with nothing in it'] : wrong;
+}
+
 const FORK = 'the file where the two parted';
 const MAIN = "the default branch's file";
 
@@ -107,22 +127,22 @@ const MAIN = "the default branch's file";
  * Merge a `_toc.yml` both sides changed. Throws, saying why, when a person has
  * to do it. The result must be a ToC the reader can read in full, and list once
  * each the entries both sides list and the ones either side added, and nothing
- * else. Where in the ToC an entry lands is git's choice, and is not checked.
+ * else, with no list left empty. Where in the ToC an entry lands is git's choice, and is not checked.
  */
-export function mergeTocs(
-  fork: string,
-  main: string,
-  branch: string,
-  deleted: readonly string[] = []
-): string {
+export function mergeTocs(fork: string, main: string, branch: string): string {
   const merged = mergeLines(fork, main, branch);
   const wanted = wantedEntries(
     listed(fork, FORK),
     listed(main, MAIN),
     listed(branch, "this PR's file"),
-    deleted
+    []
   );
-  const wrong = faults(listed(merged, 'the merged file'), wanted);
+  return checked(merged, wanted);
+}
+
+/** The line merge, when it is what it should be. */
+function checked(merged: string, wanted: ReadonlySet<string>): string {
+  const wrong = mergeFaults(merged, wanted);
   if (wrong.length > 0) throw new Error(`merged line by line, it ${wrong.join('; it ')}`);
   return merged;
 }
@@ -223,7 +243,8 @@ export function entriesTakenAway(
  * renames goes, unless the source's file still lists it.
  *
  * In order, the first that lists what the merge should:
- * 1. the merge line by line, as `mergeTocs` makes it;
+ * 1. the merge line by line, as `mergeTocs` makes it, with what goes for
+ *    `deleted` taken out of `main`'s first, so that its other changes stay;
  * 2. the source's file, when the two changed the same lines and it has all of
  *    `main`'s too: PRs merged in source order that add neighbouring lectures;
  * 3. `main`'s file, with the entries this PR removes taken out and those it adds
@@ -241,20 +262,20 @@ export function rebuildToc(
 ): { content: string; entriesOnly: boolean } {
   const whole = (content: string) => ({ content, entriesOnly: false });
   if (main === fork) return whole(source);
+  const [theirs, before] = [listed(main, MAIN), listed(fork, FORK)];
+  const ours = listed(source, "the source's file");
+  const wanted = wantedEntries(before, theirs, ours, deleted);
+  const removed = theirs.filter((entry) => !wanted.has(entry));
   let why: string;
   try {
-    return whole(mergeTocs(fork, main, source, deleted));
+    const gained = removed.filter((entry) => !before.includes(entry));
+    return whole(checked(mergeLines(fork, without(main, gained), source), wanted));
   } catch (error) {
     why = error instanceof Error ? error.message : String(error);
   }
-  const theirs = listed(main, MAIN);
-  const ours = listed(source, "the source's file");
-  const wanted = wantedEntries(listed(fork, FORK), theirs, ours, deleted);
   if (faults(ours, wanted).length === 0) return whole(source);
 
-  const removed = theirs.filter((entry) => !wanted.has(entry));
-  const kept = removeTocFileEntries(main, new Set(removed.flatMap((e) => [e, `${e}.md`])));
-  let lines: string[] | undefined = kept.split('\n');
+  let lines: string[] | undefined = without(main, removed).split('\n');
   for (const entry of ours) {
     // An entry put in brings the ones nested under it.
     if (!wanted.has(entry) || theirs.includes(entry) || linesOf(lines, entry)) continue;
@@ -265,7 +286,7 @@ export function rebuildToc(
     if (!lines) throw new Error(`${why}, and ${entry} has no neighbour in ${MAIN} to go beside`);
   }
   const edited = lines.join('\n');
-  const wrong = faults(listed(edited, 'the merged file'), wanted);
+  const wrong = mergeFaults(edited, wanted);
   if (wrong.length > 0)
     throw new Error(`${why}, and merged entry by entry, it ${wrong.join('; it ')}`);
   return { content: edited, entriesOnly: true };

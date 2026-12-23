@@ -25,7 +25,7 @@ Built on `a167e1b` (v0.35.0), for the next release. Decision record
   `main` and the PR changed the same lines.
 - **On the lane's case:** a deletion and a rename beside a lecture `main` gained, in unit tests and,
   for the deletion, through the built bundle.
-- 34 more tests: 3,453 across 94 suites. Each of 25 breaks of the new code fails a test.
+- 39 more tests: 3,458 across 94 suites. Each of 33 breaks of the new code fails a test.
 
 ## Review
 
@@ -39,6 +39,11 @@ One Fable review at `ff78e4b` (class E): should-fix first. Two findings, both pu
 
 Of its nits, the log now says when only the entries were merged, and the message for a changed `root`
 names the right reason.
+
+One Opus re-review at `b1fc511`: ready with nits, all four taken. A merge that leaves a part or a
+`sections:` list empty, which does not build, is now for a person, in `mergeTocs` too. A lecture this
+PR deletes is taken out of `main`'s file before the line merge, so `main`'s other changes are kept.
+The advice for a failed read beside a clash no longer offers a re-run, and the log line has a test.
 
 ## Left
 
