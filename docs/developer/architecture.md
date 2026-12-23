@@ -4,8 +4,6 @@ title: Architecture
 
 # Architecture
 
-**Last Updated**: 17 August 2026 — v0.26.0  
-
 This document covers the complete system architecture: design philosophy, operational modes, module structure, data flow, and key design decisions.
 
 ## Design philosophy
@@ -105,6 +103,7 @@ src/
 ├── lecture-set.ts       # The lecture set: the ToC's documents plus the .md files they include, for init, sync and the CLI; _toc.yml's front end built, myst.yml's named (#449)
 ├── sync-lecture-set.ts  # Sync on the lecture set: keep the changed .md files in it, read at the commit; list the rest, the ToC's added and removed lectures, and includes the edition lacks (#449)
 ├── sync-premise.ts      # Update mode's premise: hold back a lecture whose translation does not start from the PR's old English, and say why; one behind an open translation PR still syncs, with a diagnosis (#420). Rebase runs it on main's state files and fails on what sync holds back (#276, #287)
+├── sync-delivery.ts     # The sync's delivery record (#259): every file ends delivered (with its companions), failed or explained; the PR commits, declares and lists from it, and a file or path it cannot account for fails the run
 ├── recovery-advice.ts   # Recovery text: the sync failure issue's body and the rebase-failure comment (CLI route; resync only under #276's precondition, #281)
 ├── toc-captions.ts      # _toc.yml part-caption preservation on sync (#254)
 ├── pr-creator.ts        # PR creation in target repo
@@ -124,11 +123,13 @@ src/
 ├── structural-parity.ts # Deterministic directive/anchor parity guard on every write path
 ├── whole-document.ts    # Whole-document response repairs in code: the code-fence unwrap (#363), the head region taken from the source (#326); checkWrittenDocument, every write path's check (parity, #288's front-matter rule, and no fence left open that the source closes)
 ├── verbatim-directives.ts # Per-language verbatim directive families (ml exercise blocks), restored in code on every write path
-├── bibliography.ts      # Citation-key extraction + bibliography backfill for shared .bib assets (#117)
+├── bibliography.ts      # Citation-key extraction + bibliography backfill for shared .bib assets (#117), a rebased PR's carried lectures and its branch's own entries included (#368)
 ├── review-verdict.ts    # Verdict v2 block: build/parse/sanitize + recommendation logic
 ├── diff-checks.ts       # Deterministic halves of the four review diffChecks (#148)
 ├── rebase-siblings.ts   # Stale-sibling branch refresh for rebase mode (#123)
 ├── rebase-plan.ts       # What rebase does with a lecture, from main, the PR's baseline and its branch: update, carry, translate as new, or fail (#389, #351, #467)
+├── rebase-merge.ts      # A sibling that conflicts on the bibliography alone: main merged into its branch, .bib files by entry, instead of a rebuild; its comment names the lectures the PR declares and does not change (#368)
+├── toc-merge.ts         # A _toc.yml main and a PR both changed, checked as a ToC before it is used: that merge's, by `git merge-file` (#368), and a rebuilt PR's, by line and then by entry (#259)
 ├── git-commit.ts       # Rebase mode's branch write: one Git Data API commit on a pinned base, one ref move (#280)
 ├── inputs.ts            # Action input validation + resync trigger
 └── types.ts             # TypeScript type definitions
@@ -241,6 +242,15 @@ PR merged in SOURCE repo
 │  │ file-processor.ts  │ │  Reconstruct full document
 │  │ heading-map.ts     │ │  Update heading-map in frontmatter
 │  └────────────────────┘ │
+└───────────┬─────────────┘
+            │
+            ▼
+┌─────────────────────────┐
+│ sync-delivery.ts        │  One record: each file delivered (with
+│ (delivery record)       │  its state file and other companions),
+│                         │  failed with a reason, or no change
+│                         │  required. A file or a written path it
+│                         │  cannot account for fails the run (#259)
 └───────────┬─────────────┘
             │
             ▼

@@ -363,6 +363,24 @@ describe('buildCommit', () => {
     }
   });
 
+  it('retries the commit, and only the commit, when GitHub does not see the new tree yet', async () => {
+    const notYet = httpError(422, 'Tree SHA does not exist - https://docs.github.com/rest');
+    const github = fakeGitHub({ failures: { createCommit: [notYet, notYet] } });
+    const policy = testPolicy();
+
+    await expect(
+      buildCommit(github.octokit, commitParams(), testLogger(), policy)
+    ).resolves.toEqual({ unchanged: false, sha: NEW_COMMIT, treeSha: NEW_TREE });
+    expect(github.methods().slice(1)).toEqual(['createTree', ...Array(3).fill('createCommit')]);
+    expect(policy.sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 2000]);
+
+    const base = fakeGitHub({ failures: { createTree: [notYet] } });
+    await expect(
+      buildCommit(base.octokit, commitParams(), testLogger(), testPolicy())
+    ).rejects.toBe(notYet);
+    expect(base.paramsOf('createTree')).toHaveLength(1);
+  });
+
   it("gives up after the policy's attempts", async () => {
     const error = httpError(503);
     const github = fakeGitHub({ failures: { createCommit: [error, error, error] } });

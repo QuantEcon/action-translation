@@ -25,6 +25,7 @@
  *   editionStatus  optional status for the read of the target repository
  *   issues         optional: the source repository's open issues, as
  *                  `issues.listForRepo` lists them ([{ number, title }])
+ *   commentStatus  optional status that every new comment is refused with
  *   compare        optional { "<base>...<head>": status | { status: code } }:
  *                  the source's commit comparisons. A string is the
  *                  comparison's `status` (`ahead`, `behind`, ...); an object
@@ -45,9 +46,22 @@
  *                  without `head.repo` is served with the edition as its head
  *                  repository, a branch in the edition itself, and one without
  *                  `base` as targeting `main`
- *   pullStates     optional { "<number>": state } a PR reads back as; "open"
+ *   pullStates     optional { "<number>": answer | [answers, in turn] } a PR
+ *                  reads back as: a state, or { state, ref } for one whose head
+ *                  branch was renamed. "open", on its own branch, when not listed
  *   treeUnchanged  optional: a new tree comes back as its base tree
  *   gitFailures    optional { trees | commits | refs: status } that call answers
+ *   pullFiles      optional { "<number>": [paths] | { status } }: the files an
+ *                  open PR changes, as `pulls.listFiles` lists them; a PR not
+ *                  listed changes none
+ *   commits        optional { "<sha>": { "<path>": content } | { status } |
+ *                  { truncated: { "<path>": content } } }: the edition's whole tree
+ *                  at a commit, whose blobs are then served too (#368), or the part
+ *                  of one that GitHub lists when it cuts it. { content, mode, type }
+ *                  in place of a content is a file that is not a plain one.
+ *                  Directories are listed as well, as GitHub lists them
+ *   mergeBase      optional: the SHA where the edition's `main` and a PR's
+ *                  branch parted, as a comparison of the two reports it
  *
  * A path the scenario does not list answers 404. In an array of answers, the
  * last one answers every later read. An update to an issue the source
@@ -72,6 +86,7 @@
 /* eslint-disable @typescript-eslint/no-var-requires */
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 
 const [scenarioPath, logPath] = process.argv.slice(2);
@@ -99,7 +114,8 @@ if (
 }
 
 const scenario = JSON.parse(fs.readFileSync(scenarioPath, 'utf8'));
-const PR_NUMBER = JSON.parse(fs.readFileSync(GITHUB_EVENT_PATH, 'utf8')).pull_request.number;
+const event = JSON.parse(fs.readFileSync(GITHUB_EVENT_PATH, 'utf8'));
+const PR_NUMBER = (event.pull_request ?? event.issue).number;
 /** Each GitHub request, one line apiece, appended as it comes in. */
 const REQUEST_TRAIL_PATH = `${logPath}.requests`;
 
@@ -206,12 +222,40 @@ function readSourceTree(ref) {
   return json(200, { sha: ref, tree, truncated: Boolean(answer && answer.truncated) });
 }
 
+/** How many times each edition PR has been read. */
+const pullReads = new Map();
+
+/** The edition's blobs, by SHA, for the files of `scenario.commits`. */
+const blobs = new Map();
+function readEditionTree(sha) {
+  const answer = (scenario.commits ?? {})[sha];
+  if (answer === undefined) return notFound();
+  if (typeof answer.status === 'number') return json(answer.status, { message: 'tree unread' });
+  const sha1 = (text) => crypto.createHash('sha1').update(text).digest('hex');
+  const directories = new Map();
+  const tree = Object.entries(answer.truncated ?? answer).map(([path, file]) => {
+    const { content, mode, type } = typeof file === 'string' ? { content: file } : file;
+    const blob = sha1(content);
+    blobs.set(blob, content);
+    // A directory's SHA changes with anything under it.
+    for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
+      const directory = path.slice(0, end);
+      directories.set(directory, sha1(`${directories.get(directory)}${path}${mode}${blob}`));
+    }
+    return { path, mode: mode ?? '100644', type: type ?? 'blob', sha: blob };
+  });
+  for (const [path, sha] of directories) tree.push({ path, mode: '040000', type: 'tree', sha });
+  return json(200, { sha, tree, truncated: answer.truncated !== undefined });
+}
+
 const CONTENTS = /^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/;
 const GIT_TREE = /^\/repos\/([^/]+\/[^/]+)\/git\/trees\/(.+)$/;
 const ISSUE = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
 const ISSUE_LABELS = /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/labels$/;
 const ISSUE_COMMENTS = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/;
 const PULL = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/;
+const PULL_FILES = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/files$/;
+const GIT_BLOB = /^\/repos\/([^/]+\/[^/]+)\/git\/blobs\/(.+)$/;
 const GIT_COMMIT = /^\/repos\/([^/]+\/[^/]+)\/git\/commits\/([^/]+)$/;
 const GIT_REF = /^\/repos\/([^/]+\/[^/]+)\/git\/refs\/(.+)$/;
 const COMPARE = /^\/repos\/([^/]+\/[^/]+)\/compare\/(.+)$/;
@@ -269,6 +313,31 @@ function answerGitHub(request) {
   if (method === 'GET' && scenario.mergedPrFiles && path === mergedPrFilesPath) {
     return json(200, scenario.mergedPrFiles);
   }
+  const pullFiles = path.match(PULL_FILES);
+  if (method === 'GET' && pullFiles && pullFiles[1] === TARGET) {
+    const answer = scenario.pullFiles?.[pullFiles[2]] ?? [];
+    return Array.isArray(answer)
+      ? json(
+          200,
+          answer.map((filename) => ({ filename, status: 'modified' }))
+        )
+      : json(answer.status, { message: 'files unread' });
+  }
+  const headOf = (scenario.openPulls ?? []).find(
+    (open) => path === `/repos/${TARGET}/git/ref/heads/${open.head.ref}`
+  );
+  if (method === 'GET' && headOf) {
+    return json(200, { ref: `refs/heads/${headOf.head.ref}`, object: { sha: headOf.head.sha } });
+  }
+  if (method === 'GET' && compare && compare[1] === TARGET && scenario.mergeBase) {
+    return json(200, { merge_base_commit: { sha: scenario.mergeBase }, files: [], commits: [] });
+  }
+  if (method === 'GET' && gitTree && gitTree[1] === TARGET) return readEditionTree(gitTree[2]);
+  const blob = path.match(GIT_BLOB);
+  if (method === 'GET' && blob && blob[1] === TARGET && blobs.has(blob[2])) {
+    const content = Buffer.from(blobs.get(blob[2])).toString('base64');
+    return json(200, { sha: blob[2], encoding: 'base64', content });
+  }
   if (method === 'GET' && path === `/repos/${TARGET}/pulls`) {
     // GitHub names every PR's head repository; a fixture that leaves it out is
     // a PR from a branch in the edition itself. `head.repo` set (to a fork, or
@@ -284,7 +353,13 @@ function answerGitHub(request) {
   }
   if (method === 'GET' && pull && pull[1] === TARGET) {
     const number = Number(pull[2]);
-    return json(200, { number, state: scenario.pullStates?.[number] ?? 'open' });
+    const answers = [scenario.pullStates?.[number] ?? 'open'].flat();
+    const reads = pullReads.get(number) ?? 0;
+    pullReads.set(number, reads + 1);
+    const answer = answers[Math.min(reads, answers.length - 1)];
+    const { state, ref } = typeof answer === 'string' ? { state: answer } : answer;
+    const listed = (scenario.openPulls ?? []).find((open) => open.number === number);
+    return json(200, { number, state, head: { ref: ref ?? listed?.head.ref } });
   }
   if (method === 'PATCH' && pull && pull[1] === TARGET) {
     const number = Number(pull[2]);
@@ -342,6 +417,7 @@ function answerGitHub(request) {
   }
   if (method === 'POST' && ISSUE_LABELS.test(path)) return json(200, []);
   if (method === 'POST' && comments) {
+    if (scenario.commentStatus) return json(scenario.commentStatus, { message: 'refused' });
     log.comments.push({ on: `${comments[1]}#${comments[2]}`, body: body.body });
     return json(201, { id: 1 });
   }

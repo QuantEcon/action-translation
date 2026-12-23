@@ -51,21 +51,21 @@ Check that:
 
 Yes. Comment `\translate-resync` on the **merged** PR in the source repo. The workflow will re-run the sync for that PR's changed files.
 
-To retrigger only a specific language, add the language code:
+To retrigger only a specific language, add the language code. The command is the comment's first line, with nothing else on it:
 
-```
-\translate-resync fa        # retrigger Farsi only
-\translate-resync zh-cn     # retrigger Chinese only
-\translate-resync            # retrigger all languages (default)
-```
+| First line of the comment | What it retriggers |
+|---|---|
+| `\translate-resync` | All languages |
+| `\translate-resync fa` | Farsi only |
+| `\translate-resync zh-cn` | Chinese only |
 
 Requirements:
 - The workflow must include the `issue_comment` trigger (see [Action Reference](action-reference.md) for the YAML)
 - The comment must be on a pull request, not a plain issue — GitHub raises `issue_comment` for both
 - You must be an `OWNER`, `MEMBER` or `COLLABORATOR` of the source repo. A resync run spends Anthropic credits and uses the target-repo PAT, so comments from anyone else are ignored — at the workflow level (no job starts) and again inside the action. `CONTRIBUTOR` (anyone with one merged PR) is deliberately not enough
-- The PR must be merged (resync on open PRs is ignored)
+- The PR must be merged (on an open PR, nothing is translated)
 - The comment body must start with `\translate-resync`
-- The language code (if provided) must match a supported language; unsupported values are ignored with a warning and fall back to all-language resync
+- The language code, if you give one, must be one supported language. For anything else on that line, such as a mistyped code (`\translate-resync frr`) or a second language (`\translate-resync fa zh-cn`), nothing is translated, and each language's workflow run says so in a comment on the PR. For two languages, post two comments. A note goes on a line of its own below the command, where it is not read
 
 A resync rebuilds every file the PR changed from the PR's merge-time snapshot, not from the source as it is now. Use it only when none of those files has changed on the source's default branch since the PR merged (`git rev-list --count <merge sha>..origin/main -- <path>` prints 0 for each); otherwise it reverts the later changes (#276). For anything else, including drift recovery beyond a single PR, use the CLI `forward` command — it works on any file regardless of PR history.
 
@@ -143,7 +143,7 @@ See [Language Configuration](language-config.md) for details.
 
 ### Why did the translated section captions in `_toc.yml` revert to English after a sync?
 
-They should no longer. A sync mirrors the source `_toc.yml` so that lecture additions, removals and reorderings propagate, and in v0.29.3 and earlier it mirrored the part captions too, overwriting whatever the edition had translated — silently, because English captions build fine and review mode never looks at the TOC. The sync now reads the target's current `_toc.yml` and carries each part's translated caption forward, matching parts by the lectures they contain rather than by name or position, so a part that gains or loses a lecture keeps its caption. Only the caption lines change; the rest of the TOC is byte-identical to the source, unless the same run failed to deliver a new lecture, whose entry is also removed (see *A sync PR says some files "failed to translate"* below).
+They should no longer. A sync mirrors the source `_toc.yml` so that lecture additions, removals and reorderings propagate, and in v0.29.3 and earlier it mirrored the part captions too, overwriting whatever the edition had translated — silently, because English captions build fine and review mode never looks at the TOC. The sync now reads the target's current `_toc.yml` and carries each part's translated caption forward, matching parts by the lectures they contain rather than by name or position, so a part that gains or loses a lecture keeps its caption. Only the caption lines change; the rest of the TOC is byte-identical to the source, unless the same run failed to deliver a new lecture, whose entry is also removed (see *A sync PR lists files under "Files Failed"* below).
 
 Two cases still land in English, both on purpose. A **new part** — one sharing no lectures with any part in the target — arrives with its source caption, and the run log warns `has no counterpart in the target TOC`; translate it in the sync PR before merging. A part whose caption was **never translated** (byte-identical to the source in the target already) stays that way and is logged as `not localised`; that is the state to fix once in the edition, after which every later sync preserves it.
 
@@ -155,13 +155,15 @@ Do **not** add extra sections inside a synced file. The sync mirrors the source 
 
 If the addition is an *improvement to existing content* rather than new material, consider contributing it to the source repository instead (`translate backward` helps capture such improvements) — then every language edition benefits and the sync carries it back to yours.
 
-### A sync PR says some files "failed to translate" — is the PR safe to merge?
+### A sync PR lists files under "Files Failed" — is the PR safe to merge?
 
-Yes, as far as the build goes. When a _new_ lecture in the source PR cannot be delivered (most often the structural-parity guard refusing a translation whose directive sequence came back scrambled, sometimes a failed content fetch), the sync PR is opened without it and lists it under **Files Failed to Translate**. The lecture's `_toc.yml` entry is removed from the same PR so the target builds cleanly, and the removal takes out only that entry's lines — nothing else in the TOC changes because of it (the translated part captions are still carried forward as usual). The entry comes back with the file when a later rebase delivers it; the machine-readable metadata block still declares the file for exactly that reason.
+Usually, but it is partial: read the failure issue it names first, and look for a ToC warning under the list of failed files, which a failed rename can bring (below). The PR carries the files the run delivered and lists every file it did not under **Files Failed**, each with its reason (#259): a lecture held back before translation, such as one whose translation is behind the change (see [How sync mode works](action-reference.md#how-sync-mode-works)), or one whose translation failed, most often the structural-parity guard refusing a translation whose directive sequence came back scrambled. A failed lecture the edition already has keeps its current translation and its state file, which the PR does not advance, so a later sync still sees the change as owed. The PR's machine-readable metadata declares only the files the PR delivers, with the failed ones in a separate `failed` list, so neither rebase mode nor a later sync's premise check reads the PR as carrying a failed lecture.
 
-Read the notice's second sentence carefully. If it names the TOC the entry was removed from, the PR is self-consistent. If it says _no `_toc.yml` was part of this sync_, nothing was removed because nothing needed to be in this changeset — but the target's existing TOC may already list the file (for example, from a concurrent sync that mirrored the whole source TOC), and the build will fail until the file arrives. The failure issue opened on the source repository carries the error details and the recovery steps.
+A failed lecture that is _new_ to the edition is marked _(new to the edition)_. Its `_toc.yml` entry is removed from the same PR so the target builds cleanly, and the removal takes out only that entry's lines — nothing else in the TOC changes because of it (the translated part captions are still carried forward as usual). A rebase of the PR keeps the entry out while the edition lacks the lecture; it does not retry the lecture, which the failure issue's recovery steps deliver (`translate init -f <file>`). Nothing puts the entry back: a later sync mirrors the source's ToC only when the source PR it syncs changes the ToC, and `translate init -f` does not change a `_toc.yml` the edition has. Once the lecture is in the edition, add its entry back by hand where the source's ToC lists it; the failure issue names the entry and the ToC. A renamed lecture counts as new only when the edition has it under neither name, so one the edition already has under its new name, as on a resync after the rename was delivered, keeps its entry.
 
-Only new files are ever removed from the TOC. A lecture that already exists in the target and merely failed to _update_ keeps its entry — the previous translation is still there and still correct to link.
+A failed **rename** of a lecture the edition has needs a change by hand when the same PR changes a `_toc.yml`. That ToC comes from the source, so it lists the lecture under its new name, which the edition does not have, and no longer under the old name, which it has, and the target build fails. The PR body warns about it under the list of failed files, naming each entry to change back, the ToC's `root` included, and the failure issue repeats it: change the entry back to the old name just before merging, and to the new name again once the rename is delivered. Leave it until then, because a rebase of the PR, which the merge of another PR changing the same file starts, takes the source's ToC again and undoes the change. The warning comes only when the run read that the edition lacks the new name: when the edition has it, the entry is right, and when that read fails, the run cannot tell, so it says nothing rather than ask for a change that could break a correct ToC. The PR does not repair the ToC itself yet; that is the remaining part of #259.
+
+Read the section's ToC sentence carefully. If it names the TOC the entry was removed from, the PR is self-consistent. If it says _no `_toc.yml` was part of this sync_, nothing was removed because nothing needed to be in this changeset — but the target's existing TOC may already list the file (for example, from a concurrent sync that mirrored the whole source TOC), and the build will fail until the file arrives. The failure issue opened on the source repository carries the error details and the recovery steps.
 
 ### The `forward` command changed too many lines
 

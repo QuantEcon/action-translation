@@ -184,6 +184,7 @@ export const MODEL_REQUEST_POLICIES: Readonly<Record<string, ModelRequestPolicy>
   'claude-opus-5-5': ADAPTIVE_MEDIUM,
   'claude-fable-5': ADAPTIVE_MEDIUM,
   'claude-fable-5-1': ADAPTIVE_MEDIUM,
+  'claude-fable-5-2': ADAPTIVE_MEDIUM,
 };
 
 /**
@@ -201,7 +202,8 @@ export const VALID_MODEL_PATTERNS: RegExp[] = [
   /^claude-opus-5-6$/, // claude-opus-5-6 (current-generation Opus; Opus 5.5's settings)
   /^claude-sonnet-5-5$/, // claude-sonnet-5-5 (previous-generation Sonnet)
   /^claude-opus-5-5$/, // claude-opus-5-5 (previous-generation Opus)
-  /^claude-fable-5-1$/, // claude-fable-5-1 (current Fable, highest-capability tier)
+  /^claude-fable-5-2$/, // claude-fable-5-2 (current Fable, highest-capability tier)
+  /^claude-fable-5-1$/, // claude-fable-5-1 (previous-generation Fable)
   /^claude-haiku-5-5$/, // claude-haiku-5-5 (current-generation Haiku; accepts thinking disabled at effort <= high, so no table entry)
   /^claude-fable-5$/, // claude-fable-5 (previous-generation Fable)
   /^claude-opus-5$/, // claude-opus-5 (previous-generation Opus) — absent until #230: priced at $0.000 by the glossary scripts while passing validation nowhere

@@ -9,7 +9,7 @@
  */
 
 import { SuggestionWithContext } from './commands/review.js';
-import { CATEGORY_STYLES, confidenceTier } from './review-formatter.js';
+import { categoryStyle, confidenceTier } from './review-formatter.js';
 
 // ============================================================================
 // LABEL HELPERS
@@ -59,7 +59,10 @@ export function getIssueLabels(item: SuggestionWithContext): string[] {
   const { category } = item.suggestion;
   const labels = [
     'translate',
-    CATEGORY_LABEL[category] ?? `translate:${category.toLowerCase().replace(/_/g, '-')}`,
+    // Own properties only: a bare index would resolve 'constructor' up the prototype chain.
+    Object.hasOwn(CATEGORY_LABEL, category)
+      ? CATEGORY_LABEL[category]
+      : `translate:${category.toLowerCase().replace(/_/g, '-')}`,
   ];
 
   if (item.targetRepo) {
@@ -131,7 +134,6 @@ export function formatIssueBody(item: SuggestionWithContext): string {
   const { file, timestamp, sourceRepo, targetRepo, suggestion } = item;
   const { sectionHeading, category, confidence, summary, reasoning, specificChanges } = suggestion;
 
-  const categoryStyle = CATEGORY_STYLES[category] ?? { label: category };
   const tier = confidenceTier(confidence);
   const pct = (confidence * 100).toFixed(0) + '%';
   const date = timestamp ? timestamp.slice(0, 10) : new Date().toISOString().slice(0, 10);
@@ -151,7 +153,7 @@ export function formatIssueBody(item: SuggestionWithContext): string {
   lines.push('|-------|-------|');
   lines.push(`| **File** | \`${file}\` |`);
   lines.push(`| **Section** | \`${sectionHeading}\` |`);
-  lines.push(`| **Category** | ${categoryStyle.label} |`);
+  lines.push(`| **Category** | ${categoryStyle(category).label} |`);
   lines.push(`| **Confidence** | ${pct} (${tier}) |`);
   if (sourceRepo) lines.push(`| **Source repo** | ${sourceRepo} |`);
   if (targetRepo) lines.push(`| **Target repo** | ${targetRepo} |`);

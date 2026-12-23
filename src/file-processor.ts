@@ -418,9 +418,11 @@ export class FileProcessor {
                 return sourceSub;
               }
               this.log(`Found translated heading in map for: ${sourcePath} → ${chineseHeading}`);
+              // Function replacers, here and below: a `$` in the heading (`$1+r$`)
+              // is text, where a replacement string reads `$1` and `$&` as patterns.
               const translatedHeadingLine = sourceSub.heading.replace(
                 /^(#+\s+).*/,
-                `$1${chineseHeading}`
+                (_line, marker: string) => `${marker}${chineseHeading}`
               );
               return {
                 ...sourceSub,
@@ -429,7 +431,7 @@ export class FileProcessor {
                 // heading — the substitution must land there too, or the body
                 // keeps the English heading while updateHeadingMap records the
                 // translated one and the next sync can't match the section.
-                content: sourceSub.content.replace(/^#+[^\n]*/, translatedHeadingLine),
+                content: sourceSub.content.replace(/^#+[^\n]*/, () => translatedHeadingLine),
                 subsections: mergeSubsectionsWithTargetTranslations(
                   sourceSub.subsections,
                   [],
@@ -454,7 +456,7 @@ export class FileProcessor {
             this.log(
               `Warning: Subsection structure mismatch (counts match but nested structure differs), merging with target headings`
             );
-            const parentPath = newSection.heading.replace(/^#+\s+/, '');
+            const parentPath = cleanHeadingText(newSection.heading);
             finalSubsections = mergeSubsectionsWithTargetTranslations(
               newSection.subsections,
               targetSection.subsections,
@@ -476,7 +478,7 @@ export class FileProcessor {
           this.log(
             `Warning: Expected ${expectedSubsectionCount} subsections but got ${parsedSubsectionCount}, merging with target headings`
           );
-          const parentPath = newSection.heading.replace(/^#+\s+/, '');
+          const parentPath = cleanHeadingText(newSection.heading);
           finalSubsections = mergeSubsectionsWithTargetTranslations(
             newSection.subsections,
             targetSection.subsections,

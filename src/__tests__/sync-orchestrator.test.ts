@@ -1219,6 +1219,41 @@ parts:
       expect(stateFile!.sha).toBe('existing-state-blob-sha');
     });
 
+    it('writes no state file for an existing lecture that fails, and records its error by path (#259)', async () => {
+      // The translation drops the source's note, so the parity check fails the
+      // lecture after the model call, just before its state would be written.
+      const processor = (
+        stateOrchestrator as unknown as {
+          processor: { processSectionBased: jest.Mock; processWholeFile: jest.Mock };
+        }
+      ).processor;
+      const dropped = async () => '# 介绍\n\n## 第一节\n\n没有注释\n';
+      processor.processSectionBased.mockImplementation(dropped);
+      processor.processWholeFile.mockImplementation(dropped);
+      const files: FileToSync[] = [
+        {
+          filename: 'lectures/intro.md',
+          type: 'markdown',
+          newContent: '# Introduction\n\n## Section One\n\n```{note}\nA note\n```\n',
+          oldContent: '# Introduction\n\n## Section One\n\nOld\n',
+          targetContent: '# 介绍\n\n## 第一节\n\n旧的\n',
+          existingFileSha: 'target-sha',
+          isNewFile: false,
+        },
+      ];
+
+      const result = await stateOrchestrator.processFiles(files);
+
+      expect(result.processedFiles).toEqual([]);
+      expect(result.translatedFiles).toEqual([]);
+      expect(result.fileErrors?.get('lectures/intro.md')).toEqual(expect.any(String));
+      expect(result.errors).toEqual([
+        expect.stringContaining('Error processing lectures/intro.md:'),
+      ]);
+      // The path-keyed error is the message alone, without that prefix.
+      expect(result.fileErrors?.get('lectures/intro.md')).not.toContain('Error processing');
+    });
+
     it('should not generate state files when stateConfig is absent', async () => {
       // Use the default orchestrator (no stateConfig)
       const files: FileToSync[] = [
@@ -1899,6 +1934,32 @@ chapters:
     expect(result.failedNewFiles).toEqual(['lectures/failed-a.md', 'lectures/failed-b.md']);
     const tocEntry = result.translatedFiles.find((f) => f.path === 'lectures/_toc.yml');
     expect(tocEntry!.content).toBe('format: jb-book\nroot: intro\nchapters:\n- file: good\n');
+  });
+
+  it('records each entry it drops from a ToC at the repository root, and only those (#259)', async () => {
+    const toc = `format: jb-book
+root: intro
+chapters:
+- file: failed-a
+- file: sub/failed-b
+- file: good
+`;
+    const files: FileToSync[] = [
+      { filename: 'failed-a.md', type: 'markdown', isNewFile: true },
+      { filename: 'sub/failed-b.md', type: 'markdown', isNewFile: true },
+      { filename: 'unlisted.md', type: 'markdown', isNewFile: true },
+      { filename: '_toc.yml', type: 'toc', newContent: toc, isNewFile: false },
+    ];
+
+    const result = await orchestrator.processFiles(files);
+
+    expect(result.translatedFiles.find((f) => f.path === '_toc.yml')!.content).toBe(
+      'format: jb-book\nroot: intro\nchapters:\n- file: good\n'
+    );
+    expect(result.droppedTocEntries).toEqual([
+      { toc: '_toc.yml', file: 'failed-a.md' },
+      { toc: '_toc.yml', file: 'sub/failed-b.md' },
+    ]);
   });
 
   it('also removes entries for new files whose source fetch failed (never reached the loop)', async () => {

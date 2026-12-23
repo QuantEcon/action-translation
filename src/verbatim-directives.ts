@@ -14,8 +14,9 @@
  * forward), and `diff-checks.ts` fails a review whose target diverges.
  *
  * Block extents come from a nesting-aware fence walk (the same stack discipline
- * as `typography.ts`): backtick, tilde and colon fences; a closer is the same
- * character, at least as long, with no directive name. A block of the family
+ * as `typography.ts`): backtick, tilde and colon fences, with a directive, a
+ * language name or neither; a closer is the same character, at least as long,
+ * with nothing after it. A block of the family
  * that is nested inside another family block (a `{hint}` inside an
  * `{exercise}`) rides along with its parent; a code cell between
  * `{exercise-start}` and `{exercise-end}` is part of the region.
@@ -26,7 +27,8 @@
 
 import { PROSE_DIRECTIVES } from './typography.js';
 
-const FENCE_OPEN = /^(\s{0,3})(`{3,}|~{3,}|:{3,})\s*(?:\{([\w:+.-]+)\}.*)?$/;
+/** A fence line: marker, directive name if it has one, and the rest of the line. */
+const FENCE_LINE = /^\s{0,3}(`{3,}|~{3,}|:{3,})\s*(?:\{([\w:+.-]+)\})?(.*)$/;
 
 /** Simple directives: opener, options, body, closer — one region. */
 const SIMPLE_DIRECTIVES = new Set(['exercise', 'hint', 'solution']);
@@ -91,13 +93,14 @@ export function extractVerbatimBlocks(content: string): VerbatimBlock[] {
       continue;
     }
 
-    const open = FENCE_OPEN.exec(line);
-    if (!open) continue;
-    const [, , marker, rawDirective] = open;
+    const fence = FENCE_LINE.exec(line);
+    if (!fence) continue;
+    const [, marker, rawDirective, rest] = fence;
     const top = stack[stack.length - 1];
+    const bare = !rawDirective && rest.trim() === '';
 
-    // Closer: same character, at least as long, no directive name.
-    if (top && !rawDirective && marker[0] === top.marker[0] && marker.length >= top.marker.length) {
+    // Closer: same character, at least as long, nothing after the marker.
+    if (top && bare && marker[0] === top.marker[0] && marker.length >= top.marker.length) {
       const popped = stack.pop() as Fence;
       if (region && stack.length === region.depth) {
         const closes = region.endName ? popped.directive === region.endName : true;
@@ -113,8 +116,13 @@ export function extractVerbatimBlocks(content: string): VerbatimBlock[] {
     // a ```{hint} line there is code, exactly as typography.ts reads it.
     if (top && top.literal) continue;
 
+    // ```x = 1``` at the start of a line is inline code: a backtick fence that
+    // names a language has no backtick after its marker (CommonMark).
+    if (!rawDirective && marker[0] === '`' && rest.includes('`')) continue;
+
     const directive = rawDirective ? rawDirective.toLowerCase() : null;
-    const literal = !directive || !PROSE_DIRECTIVES.has(directive);
+    // Colons without a directive are a div, whose content MyST parses.
+    const literal = directive ? !PROSE_DIRECTIVES.has(directive) : marker[0] !== ':';
     if (!region && directive) {
       if (SIMPLE_DIRECTIVES.has(directive)) {
         region = { kind: directive, start: i, depth: stack.length, endName: null };

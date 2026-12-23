@@ -39,7 +39,7 @@ Everything here is a contained fix with an obvious correct behaviour. Ship as on
       return a status and only comment/count on an actual push
 - [x] **[M]** Glossary terms missing the target language render as `"term" → "undefined"` in
       prompts (`src/translator.ts:664`) — skip such terms (and log)
-- [ ] **[L]** `\translate-resync zh` (unsupported code) proceeds with **all** languages
+- [x] **[L]** `\translate-resync zh` (unsupported code) proceeds with **all** languages
       (`src/inputs.ts:281`) — fail closed with an explanatory comment instead.
       Observed live 2026-07-26 during the #192 step-2 verification, and the manifestation is
       wider than "user typos a language code": the parser splits the **whole body** on

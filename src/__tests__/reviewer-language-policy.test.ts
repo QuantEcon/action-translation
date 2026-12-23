@@ -69,6 +69,14 @@ describe('review prompt language policy', () => {
     expect(prompt).not.toContain('## Language-Specific Translation Policy');
   });
 
+  // Every object inherits these, so a plain index finds them, and the source
+  // text of a function went into the prompt as the language's name.
+  it.each(['constructor', '__proto__'])('takes %s as a code it does not know', async (code) => {
+    const unknown = await evaluate('xx');
+    expect(unknown).toContain('English to xx.');
+    expect(await evaluate(code)).toBe(unknown.replace(/\bxx\b/g, code));
+  });
+
   it('omits the policy section when no target language is known', async () => {
     const prompt = await evaluate(undefined);
     expect(prompt).not.toContain('## Language-Specific Translation Policy');

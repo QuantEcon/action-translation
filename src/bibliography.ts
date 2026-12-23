@@ -115,6 +115,18 @@ export interface BibliographySources {
   targets: BibFile[];
   /** Source bibliographies at the same docs-relative paths. */
   sources: BibFile[];
+  /**
+   * In a rebase, the target bibliographies as the PR's branch has them. An
+   * entry the target lacks is taken from here before the source, in the
+   * branch's text, which a reviewer may have written or edited.
+   */
+  branch?: BibFile[];
+  /**
+   * In a rebase, the lectures the PR adds, which are carried from its branch
+   * and so are not among the run's translated files. Their citations are
+   * resolved with the others'.
+   */
+  carried?: CitationDoc[];
 }
 
 /** One document this run produced: what will be committed, and what the target had before. */
@@ -332,6 +344,9 @@ export function bibKeySet(parsed: ParsedBib): Set<string> {
   return new Set(parsed.byKey.keys());
 }
 
+/** The line `appendBibEntries` puts above the first entry it adds to a bibliography. */
+const BACKFILL_HEADER = '% --- Entries below added automatically by action-translation (#117) ---';
+
 /**
  * Append entries to a bibliography, preserving everything already there.
  *
@@ -343,9 +358,80 @@ export function appendBibEntries(targetBib: string, entries: BibEntry[]): string
   if (entries.length === 0) return targetBib;
   const base = targetBib.replace(/\s*$/, '');
   const block = entries.map((e) => e.raw.trim()).join('\n\n');
-  const header = '% --- Entries below added automatically by action-translation (#117) ---';
-  const needsHeader = !targetBib.includes(header);
-  return `${base}\n\n${needsHeader ? `${header}\n\n` : ''}${block}\n`;
+  const needsHeader = !targetBib.includes(BACKFILL_HEADER);
+  return `${base}\n\n${needsHeader ? `${BACKFILL_HEADER}\n\n` : ''}${block}\n`;
+}
+
+/**
+ * Merge a branch's bibliography with `main`'s, entry by entry (#368). Two
+ * branches that each append an entry conflict as text and not as bibliographies.
+ *
+ * `fork` is the file where the two parted. An entry one side added, edited or
+ * removed is taken from that side. What both changed, each in its own way, is in
+ * `conflicts` for a person to settle, by key: nothing is dropped quietly. The
+ * text outside the entries (comments, `@string`s) counts as one more of them.
+ *
+ * An entry with no closing brace cannot be compared, so one in any of the three
+ * files stops the merge. The merged text is parsed again before it is returned,
+ * and a key that does not hold the text the merge meant for it is a conflict.
+ *
+ * The result is `main`'s file with the branch's changes made to it, so the PR's
+ * diff shows those alone; or the reverse, when the branch is the side that
+ * changed the text outside the entries.
+ */
+export function mergeBibliographies(
+  fork: string,
+  main: string,
+  branch: string
+): { merged: string; conflicts: string[] } {
+  const sides = { main, 'this PR': branch, 'the commit where the two parted': fork };
+  const unclosed = Object.entries(sides).flatMap(([side, content]) =>
+    parseBib(content).unterminated.map((key) => `${key} has no closing brace in ${side}`)
+  );
+  if (unclosed.length > 0) return { merged: main, conflicts: unclosed };
+
+  const outside = (content: string) =>
+    parseBib(content)
+      .entries.reduce(
+        (text, entry) => text.replace(entry.raw, ''),
+        content.replace(BACKFILL_HEADER, '')
+      )
+      .replace(/\s+/g, ' ')
+      .trim();
+  const onMain = outside(branch) === outside(fork) || outside(branch) === outside(main);
+  const [start, other] = onMain ? [main, branch] : [branch, main];
+  const conflicts: string[] = [];
+  if (!onMain && outside(main) !== outside(fork)) conflicts.push('the text outside its entries');
+
+  const [forkBib, startBib, otherBib] = [fork, start, other].map(parseBib);
+  const textOf = (bib: ParsedBib, key: string) =>
+    bib.byKey
+      .get(key)
+      ?.map((entry) => entry.raw)
+      .join('\n');
+  const startKeys = new Set([...startBib.byKey.keys()].map((key) => key.toLowerCase()));
+
+  let merged = start;
+  const added: BibEntry[] = [];
+  const expected = new Map([...startBib.byKey.keys()].map((key) => [key, textOf(startBib, key)]));
+  for (const key of new Set([...forkBib.byKey.keys(), ...otherBib.byKey.keys()])) {
+    const [before, mine, theirs] = [forkBib, startBib, otherBib].map((bib) => textOf(bib, key));
+    if (theirs === before || theirs === mine) continue;
+    if (mine !== before || (mine === undefined && startKeys.has(key.toLowerCase()))) {
+      conflicts.push(key);
+      continue;
+    }
+    expected.set(key, theirs);
+    if (mine === undefined) added.push(...(otherBib.byKey.get(key) ?? []));
+    else merged = merged.replace(mine, () => theirs ?? '');
+  }
+  merged = appendBibEntries(merged, added);
+
+  const result = parseBib(merged);
+  for (const key of new Set([...expected.keys(), ...result.byKey.keys()])) {
+    if (textOf(result, key) !== expected.get(key)) conflicts.push(key);
+  }
+  return { merged, conflicts };
 }
 
 /**
@@ -448,6 +534,15 @@ export function planCitationBackfill(input: {
     }
   }
 
+  // The PR branch's own entries (rebase only). A key it declares twice is
+  // ambiguous, so that one is left to the source.
+  const branchByKey = new Map<string, BibEntry[]>();
+  for (const file of bib.branch ?? []) {
+    for (const [key, list] of parseBib(file.content).byKey) {
+      branchByKey.set(key, [...(branchByKey.get(key) ?? []), ...list]);
+    }
+  }
+
   const toAppend: BibEntry[] = [];
   const appended = new Set<string>();
 
@@ -482,7 +577,9 @@ export function planCitationBackfill(input: {
         continue;
       }
 
-      const sourceEntries = sourceByKey.get(key);
+      const own = branchByKey.get(key);
+      const fromBranch = own?.length === 1;
+      const sourceEntries = fromBranch ? own : sourceByKey.get(key);
 
       if (!sourceEntries || sourceEntries.length === 0) {
         push(plan.unresolved, doc.file, key);
@@ -511,7 +608,8 @@ export function planCitationBackfill(input: {
         continue;
       }
 
-      if (mode === 'backfill') {
+      // `lint` stops copies from the source. The branch's entry is the PR's own.
+      if (mode === 'backfill' || fromBranch) {
         toAppend.push(sourceEntries[0]);
         appended.add(key);
         ledger?.add(key);

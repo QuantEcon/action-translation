@@ -5,10 +5,12 @@ import {
   getInputs,
   getRebaseInputs,
   validatePREvent,
+  RESYNC_COMMAND,
   mergedIntoDefaultBranch,
 } from './inputs.js';
 import {
   SyncOrchestrator,
+  isNewToEdition,
   classifyChangedFiles,
   findRenamesOut,
   isDocsMarkdownPath,
@@ -32,6 +34,9 @@ import { isOwnTranslationPull, isTranslationBranch, PullHeadRef } from './branch
 import { FAILURE_ISSUE_LABEL } from './contracts.js';
 import { refreshStaleBranch } from './rebase-siblings.js';
 import { writeRebasedBranch } from './git-commit.js';
+import { mergeSharedBibliography } from './rebase-merge.js';
+import { mergeTargetCaptions } from './toc-captions.js';
+import { entriesTakenAway, rebuildToc } from './toc-merge.js';
 import {
   AddedLecture,
   DeletedLecture,
@@ -61,6 +66,20 @@ import {
   StateReads,
   takesUpdateMode,
 } from './sync-premise.js';
+import {
+  computeDelivery,
+  declaredFiles,
+  explainedFiles,
+  failedFiles,
+  filesDropped,
+  heldBackBy,
+  NOT_DELIVERED_REASONS,
+  NOTHING_TO_CHANGE_REASONS,
+  NotDelivered,
+  renamedTocEntries,
+  runFileOf,
+  runFilesOf,
+} from './sync-delivery.js';
 import {
   buildFailureIssueBody,
   failureIssueTitle,
@@ -121,6 +140,9 @@ async function run(): Promise<void> {
  * 3. For each conflicted PR, parse metadata and re-run the sync pipeline
  * 4. Force-push the result to the existing PR branch
  * 5. Post a comment explaining the rebase
+ *
+ * A PR that conflicts on the bibliography alone gets `main` merged into its
+ * branch instead of steps 3 and 4 (#368, rebase-merge.ts).
  */
 async function runRebase(): Promise<void> {
   core.info('Getting rebase mode inputs...');
@@ -174,7 +196,9 @@ async function runRebase(): Promise<void> {
     pull_number: mergedPrNumber,
     per_page: 100,
   });
-  const mergedFilePaths = new Set(mergedPrFiles.map((f: { filename: string }) => f.filename));
+  const mergedFilePaths = new Set<string>(
+    mergedPrFiles.map((f: { filename: string }) => f.filename)
+  );
 
   // List all open PRs in this repo (paginate — sibling PRs beyond 100 must still rebase)
   const openPRs = await octokit.paginate(octokit.rest.pulls.list, {
@@ -230,6 +254,7 @@ async function runRebase(): Promise<void> {
 
   let rebasedCount = 0;
   let refreshedCount = 0;
+  let mergedCount = 0;
   let closedCount = 0;
   let skippedCount = 0;
   let errorCount = 0;
@@ -294,6 +319,32 @@ async function runRebase(): Promise<void> {
       const prFilePaths = metadata.files.map((f) => f.path);
       overlapping = prFilePaths.filter((p) => mergedFilePaths.has(p));
       if (overlapping.length === 0) {
+        // The bibliography is never declared, so two PRs that conflict on it alone
+        // do not overlap here (#368). `main` is merged into the sibling instead of
+        // the sibling being rebuilt, which would undo reviewers' edits to its
+        // lectures. A `translate forward` PR is left to its usual treatment.
+        if (!isResyncPull(metadata, pr.head.ref)) {
+          const outcome = await mergeSharedBibliography(
+            octokit,
+            {
+              owner,
+              repo,
+              pullNumber: pr.number,
+              branch: pr.head.ref,
+              baseBranch: defaultBranch,
+              metadata,
+              docsFolder: inputs.docsFolder,
+              mergedPrNumber,
+              mergedFiles: mergedFilePaths,
+            },
+            coreLogger
+          );
+          if (outcome === 'merged') mergedCount++;
+          if (outcome === 'failed') errorCount++;
+          if (outcome === 'closed') skippedCount++;
+          if (outcome !== 'none') continue;
+        }
+
         // No overlap means no merge conflict, so there is nothing to re-translate. The
         // branch is still behind the new base though, and its checks are now stale —
         // which is the whole complaint in #115 for a `forward` wave, where every PR
@@ -412,6 +463,7 @@ async function runRebase(): Promise<void> {
             unreadStates: error instanceof RebaseReadError ? error.unreadStates : undefined,
             failedReads: error instanceof RebaseReadError ? error.failedReads : undefined,
             heldBack: error instanceof RebaseReadError ? error.heldBack : undefined,
+            tocConflicts: error instanceof RebaseReadError ? error.tocConflicts : undefined,
             otherErrors: error instanceof RebaseReadError ? error.otherErrors : undefined,
           }),
         });
@@ -422,8 +474,9 @@ async function runRebase(): Promise<void> {
   }
 
   const refreshedNote = inputs.rebaseStaleSiblings ? `, ${refreshedCount} refreshed` : '';
+  const mergedNote = mergedCount > 0 ? `, ${mergedCount} merged with ${defaultBranch}` : '';
   const closedNote = closedCount > 0 ? `, ${closedCount} closed (nothing left to carry)` : '';
-  const summary = `♻️ Rebase complete: ${rebasedCount} rebased${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
+  const summary = `♻️ Rebase complete: ${rebasedCount} rebased${mergedNote}${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
   if (errorCount > 0) {
     // A rebase run that failed PRs must fail the workflow — every error above
     // was caught per-PR, so without this the run reports green (#160/F37).
@@ -487,6 +540,8 @@ async function rebaseSinglePR(
   const addedOnMainSinceOpened: AddedLecture[] = [];
   // Reads the plan needed that failed, for the re-run advice (#467).
   const failedReads: FailedRead[] = [];
+  // Each `_toc.yml` that could not be merged with `main`'s (#259).
+  const tocConflicts: string[] = [];
   // Each lecture's read at the PR's baseline, by the path read, for the cache.
   const baselineReads = new Map<string, EditionRead>();
 
@@ -551,7 +606,8 @@ async function rebaseSinglePR(
 
       if (fileType === 'toc') {
         // TOC files: mirrored from source, with the target's localised part
-        // captions carried forward (#254) — same as the sync path.
+        // captions carried forward (#254) — same as the sync path — and merged
+        // with what main's has gained since the PR opened (#259).
         const newContent = await readSourceAtCommit(file.path);
 
         let existingFileSha: string | undefined;
@@ -570,6 +626,60 @@ async function rebaseSinglePR(
                 `(status ${status ?? 'unknown'}): ${error}`
             );
           }
+        }
+
+        // The edition's file when the PR opened, which says what main gained.
+        const name = `${file.path} at this PR's baseline ${metadata.targetBaseSha?.slice(0, 7)}`;
+        const atOpening =
+          targetContent !== undefined && metadata.targetBaseSha
+            ? await readEditionFile(octokit, owner, repo, file.path, metadata.targetBaseSha)
+            : undefined;
+        if (atOpening?.status === 'error') {
+          failedReads.push({ file: file.path, read: name, status: atOpening.message });
+          throw new Error(`Could not read ${name} (${atOpening.message})`);
+        }
+        // The rebase cache takes this read rather than make it again.
+        if (atOpening) baselineReads.set(file.path, atOpening);
+        if (targetContent !== undefined && atOpening?.status === 'found') {
+          const mirrored = mergeTargetCaptions(newContent, targetContent, coreLogger);
+          let merged: ReturnType<typeof rebuildToc>;
+          try {
+            merged = rebuildToc(
+              atOpening.content,
+              targetContent,
+              mirrored,
+              entriesTakenAway(metadata.files, file.path)
+            );
+          } catch (error) {
+            const why = error instanceof Error ? error.message : String(error);
+            tocConflicts.push(file.path);
+            throw new Error(
+              `${baseBranch} and this PR have both changed it, and the two could not be merged: ${why}`
+            );
+          }
+          if (merged.content !== mirrored) {
+            core.info(
+              `${file.path}: merged with what ${baseBranch} changed since this PR opened` +
+                (merged.entriesOnly
+                  ? `, by its entries alone: a title or a move in this PR's change is not in it`
+                  : '')
+            );
+          }
+          // No `targetContent`: the captions are carried already.
+          filesToSync.push({
+            filename: file.path,
+            type: 'toc',
+            newContent: merged.content,
+            existingFileSha,
+            isNewFile: false,
+          });
+          continue;
+        }
+        if (targetContent !== undefined) {
+          core.warning(
+            `${file.path}: the edition's file when this PR opened is not known, so it is taken ` +
+              `from the source as it is. Check that it lists every lecture ${baseBranch} does`
+          );
         }
 
         filesToSync.push({
@@ -843,15 +953,21 @@ async function rebaseSinglePR(
   // rebasing without a file the metadata says the PR carries would drop it.
   if (fetchErrors.length > 0) {
     throw new RebaseReadError(
-      `content fetch failed for ${fetchErrors.length} file(s); branch left untouched: ${fetchErrors.join('; ')}`,
+      `${tocConflicts.length === fetchErrors.length ? 'merge' : 'content fetch'} failed for ` +
+        `${fetchErrors.length} file(s); branch left untouched: ${fetchErrors.join('; ')}`,
       deletedSinceOpened,
       addedOnMainSinceOpened,
       [],
       // A lecture deleted or added on `main` since the PR opened has advice
       // of its own, so it is not one of the other errors.
       fetchErrors.length >
-        failedReads.length + deletedSinceOpened.length + addedOnMainSinceOpened.length,
-      failedReads
+        failedReads.length +
+          deletedSinceOpened.length +
+          addedOnMainSinceOpened.length +
+          tocConflicts.length,
+      failedReads,
+      [],
+      tocConflicts
     );
   }
 
@@ -1027,10 +1143,46 @@ async function rebaseSinglePR(
           // The source at the commit this PR translates, as sync mode reads it.
           { owner: sourceOwner, repo: sourceRepoName, ref: sourceCommitSha },
           { owner, repo, ref: baseSha },
-          inputs.docsFolder
+          inputs.docsFolder,
+          // The lectures the PR adds are committed as its branch has them, so
+          // the entries they cite go with them, in the branch's own text (#368).
+          { branch: pr.head.ref, carried }
         );
 
-  const result = await orchestrator.processFiles(filesToSync, glossary, rebaseCache, bibliography);
+  // A new lecture the PR did not deliver (#259) is not in its `files`, so the
+  // rebuild does not retry it: the failure issue on the source PR has its
+  // recovery. Sync left its entry out of the PR's ToC (#156), and a rebuilt
+  // ToC, mirrored from the source again, leaves it out too while `main` still
+  // lacks the lecture. Only a 404 means `main` lacks it; a failed read stops
+  // the rebuild, with the re-run advice.
+  const undeliveredNew: string[] = [];
+  if (filesToSync.some((file) => file.type === 'toc')) {
+    for (const entry of metadata.failed ?? []) {
+      if (entry.isNew !== true || !isDocsMarkdownPath(entry.path, inputs.docsFolder)) continue;
+      const read = await readEditionFile(octokit, owner, repo, entry.path, baseSha);
+      if (read.status === 'error') {
+        const what = `${entry.path} from ${owner}/${repo} at ${baseSha.slice(0, 7)}`;
+        throw new RebaseReadError(
+          `Could not read ${what}, which says whether the rebuilt ToC lists it ` +
+            `(${read.message}); branch left untouched`,
+          [],
+          [],
+          [],
+          false,
+          [{ file: entry.path, read: what, status: read.message }]
+        );
+      }
+      if (read.status === 'missing') undeliveredNew.push(entry.path);
+    }
+  }
+
+  const result = await orchestrator.processFiles(
+    filesToSync,
+    glossary,
+    rebaseCache,
+    bibliography,
+    undeliveredNew
+  );
 
   // Throw before the branch is touched: a commit of only the successful files
   // drops the errored files' previous translations from the PR, then the
@@ -1100,10 +1252,18 @@ async function runSync(): Promise<void> {
 
   // Validate this is a merged PR event, test mode, or resync comment
   core.info('Validating PR event...');
-  const { merged, prNumber, isTestMode, isResync, resyncLanguage } = validatePREvent(
-    github.context,
-    inputs.testMode
-  );
+  const { merged, prNumber, isTestMode, isResync, resyncLanguage, refusedCommand } =
+    validatePREvent(github.context, inputs.testMode);
+
+  if (refusedCommand) {
+    await refuseResync(
+      github.getOctokit(inputs.githubToken),
+      prNumber,
+      inputs.targetLanguage,
+      refusedCommand
+    );
+    return;
+  }
 
   if (!merged) {
     core.info('PR was not merged. Exiting.');
@@ -1378,11 +1538,35 @@ async function runSync(): Promise<void> {
     coreLogger
   );
 
+  // The delivery record (#259): every file the run sets out to sync ends
+  // delivered, failed with a reason, or with no change required. Those the
+  // lecture set or the scope check left out are listed under their own
+  // headings, so they are not among them. Each check below that holds a file
+  // back records why.
+  const listedElsewhere = new Set([
+    ...placement.outside.map((file) => file.path),
+    ...placement.tocRemoved,
+    ...(scope?.skipped ?? []).map((skip) => skip.path),
+  ]);
+  const runFiles = runFilesOf(classified).filter((file) => !listedElsewhere.has(file.path));
+  const notDelivered: NotDelivered[] = [
+    ...filesDropped(runFiles, runFilesOf(placement.classified), listedElsewhere).map((file) => ({
+      file,
+      reason: NOT_DELIVERED_REASONS.lectureSetUnread,
+    })),
+    ...filesDropped(runFilesOf(placement.classified), runFilesOf(remaining), listedElsewhere).map(
+      (file) => ({ file, reason: NOT_DELIVERED_REASONS.scopeUnread })
+    ),
+  ];
+  const nothingToChange: NotDelivered[] = [];
+
   // Fetch content and build FileToSync array
   const {
     files: fetchedFiles,
     errors: fetchErrors,
     fetchFailedNewFiles,
+    absent,
+    newPathNotAbsent,
   } = await fetchAllFileContents(
     octokit,
     remaining,
@@ -1392,6 +1576,14 @@ async function runSync(): Promise<void> {
     effectiveSha,
     placement.toc
   );
+  const absentPaths = new Set(absent);
+  for (const file of filesDropped(runFilesOf(remaining), fetchedFiles.map(runFileOf))) {
+    if (absentPaths.has(file.path)) {
+      nothingToChange.push({ file, reason: NOTHING_TO_CHANGE_REASONS.absent });
+    } else {
+      notDelivered.push({ file, reason: NOT_DELIVERED_REASONS.contentUnread });
+    }
+  }
 
   // A changed file whose place in the lecture set could not be read fails the
   // run. Under scope, so does a lecture whose scope could not be read, and an
@@ -1402,10 +1594,16 @@ async function runSync(): Promise<void> {
   if (scope) {
     const held = refuseUnreadLectures(fetchedFiles);
     for (const error of held.errors) core.error(error);
+    notDelivered.push(
+      ...heldBackBy(fetchedFiles, held.files, NOT_DELIVERED_REASONS.editionCopyUnread)
+    );
     filesToSync = held.files;
     heldErrors.push(...held.errors);
   }
   fetchErrors.unshift(...placeErrors, ...heldErrors);
+  // The files the checks below may hold back. One the scope check refused is
+  // not among them: the scope check saw it in the edition (see sync-scope.ts).
+  const checkedFiles = filesToSync;
 
   // Fetch existing state file SHAs from target repo for state generation
   const { shas: existingStateShas, reads: stateReads } = await fetchExistingStateShas(
@@ -1427,6 +1625,9 @@ async function runSync(): Promise<void> {
     takesUpdateMode
   );
   for (const error of unreadStates.errors) core.error(error);
+  notDelivered.push(
+    ...heldBackBy(filesToSync, unreadStates.files, NOT_DELIVERED_REASONS.deletedStateUnread)
+  );
   filesToSync = unreadStates.files;
   fetchErrors.push(...unreadStates.errors);
 
@@ -1442,6 +1643,9 @@ async function runSync(): Promise<void> {
     (file) => file.type === 'markdown' && takesUpdateMode(file)
   );
   for (const error of unreadWritten.errors) core.error(error);
+  notDelivered.push(
+    ...heldBackBy(filesToSync, unreadWritten.files, NOT_DELIVERED_REASONS.writtenStateUnread)
+  );
   filesToSync = unreadWritten.files;
   fetchErrors.push(...unreadWritten.errors);
 
@@ -1470,8 +1674,33 @@ async function runSync(): Promise<void> {
     ),
     coreLogger
   );
+  notDelivered.push(
+    ...heldBackBy(filesToSync, premise.files, (file) => {
+      const held = premise.heldBack.find((lecture) => lecture.file === file.filename);
+      if (held) {
+        return held.case === 'ahead'
+          ? NOT_DELIVERED_REASONS.premiseAhead
+          : NOT_DELIVERED_REASONS.premiseBehind;
+      }
+      return (premise.unreadStates ?? []).some((unread) => unread.file === file.filename)
+        ? NOT_DELIVERED_REASONS.premiseStateUnread
+        : NOT_DELIVERED_REASONS.premiseUnread;
+    })
+  );
   filesToSync = premise.files;
   fetchErrors.push(...premise.errors);
+
+  // A new lecture a check held back is as absent from the edition as one
+  // whose fetch failed, whichever check held it, so it goes the same way
+  // (#156, #259): its ToC entry is left out, and the body and the metadata
+  // mark it new.
+  const sentPaths = new Set(filesToSync.map((file) => file.filename));
+  const undeliveredNew = [
+    ...fetchFailedNewFiles,
+    ...checkedFiles
+      .filter((file) => isNewToEdition(file) && !sentPaths.has(file.filename))
+      .map((file) => file.filename),
+  ];
 
   const stateConfig: StateGenerationConfig = {
     sourceCommitSha: effectiveSha,
@@ -1522,6 +1751,7 @@ async function runSync(): Promise<void> {
         filesToDelete: [],
         processedFiles: [],
         errors: [bibliographyError],
+        fileErrors: new Map(),
         skippedSections: new Map(),
         droppedTargetSections: new Map(),
       }
@@ -1530,7 +1760,7 @@ async function runSync(): Promise<void> {
         glossary,
         undefined,
         bibliography,
-        fetchFailedNewFiles
+        undeliveredNew
       );
 
   // Fetch failures count as processing errors: they fail the run and open a
@@ -1560,6 +1790,28 @@ async function runSync(): Promise<void> {
   );
   result.errors.push(...gaps.errors);
 
+  // The delivery record (#259) and its two checks: a file that ends in no
+  // state, and a path the run wrote or deleted that no delivered file
+  // accounts for, each fail the run. A bibliography hold sent nothing.
+  const delivery = computeDelivery({
+    files: runFiles,
+    heldBack: bibliographyError
+      ? [
+          ...notDelivered,
+          ...filesToSync.map((file) => ({
+            file: runFileOf(file),
+            reason: NOT_DELIVERED_REASONS.bibliographyUnread,
+          })),
+        ]
+      : notDelivered,
+    nothingToChange,
+    sent: bibliographyError ? [] : filesToSync,
+    result,
+    docsFolder: inputs.docsFolder,
+  });
+  for (const error of delivery.errors) core.error(error);
+  result.errors.push(...delivery.errors);
+
   // Report results
   const hasErrors = result.errors.length > 0;
   if (hasErrors) {
@@ -1577,9 +1829,20 @@ async function runSync(): Promise<void> {
   core.setOutput('api-calls', String(usage.apiCalls));
   core.info(`API usage: ${formatUsage(usage)}`);
 
-  // Create PR in target repo with translated content
+  // Create PR in target repo with translated content. It commits the paths
+  // the delivery record accounts for and nothing else (#259).
   let prUrl: string | undefined;
-  if (result.translatedFiles.length > 0 || result.filesToDelete.length > 0) {
+  const commitFiles = result.translatedFiles.filter((file) => delivery.accounted.has(file.path));
+  const commitDeletes = result.filesToDelete.filter((file) => delivery.accounted.has(file.path));
+  // The failed files, and the ToC entries the PR leaves for them: a new
+  // lecture's, left out (#156), and a failed rename's, which the PR's ToC
+  // lists under the new name the edition does not have (#259).
+  const failedNotice = failedFiles(delivery, result.failedNewFiles ?? []);
+  const renamedEntries = renamedTocEntries(
+    failedNotice.filter((file) => !newPathNotAbsent.includes(file.path)),
+    commitFiles
+  );
+  if (commitFiles.length > 0 || commitDeletes.length > 0) {
     try {
       core.info('Creating PR in target repository...');
 
@@ -1601,36 +1864,27 @@ async function runSync(): Promise<void> {
         prTeamReviewers: inputs.prTeamReviewers,
       };
 
-      // Build file metadata with type info for rebase mode. A removal that
-      // deleted nothing, a lecture already gone with no state file left, is
-      // not something the PR delivers.
-      const delivered = filesToSync.filter(
-        (f) => f.type !== 'removed' || result.processedFiles.includes(f.filename)
-      );
-      const fileMetadata = delivered.map((f) => {
-        const entry: { path: string; type: string; previousPath?: string } = {
-          path: f.filename,
-          type: f.type,
-        };
-        if (f.type === 'renamed' && f.previousFilename) {
-          entry.previousPath = f.previousFilename;
-        }
-        return entry;
-      });
-
+      // The metadata declares the files the PR delivers and nothing else
+      // (#259): rebase rebuilds them, and a later sync's premise check reads
+      // them as carried. A failed file goes in the body's Files Failed, with
+      // its reason; a removal of a file already gone, under No Change Required.
       const prResult = await createTranslationPR(
         octokit,
-        result.translatedFiles,
-        result.filesToDelete,
+        commitFiles,
+        commitDeletes,
         prConfig,
         coreLogger,
         sourcePrInfo,
         result.skippedSections,
-        fileMetadata,
+        declaredFiles(delivery),
         result.droppedTargetSections,
-        result.failedNewFiles
-          ? { files: result.failedNewFiles, filteredTocPaths: result.filteredTocPaths ?? [] }
-          : undefined,
+        {
+          failed: failedNotice,
+          explained: explainedFiles(delivery),
+          filteredTocPaths: result.filteredTocPaths ?? [],
+          renamedTocEntries: renamedEntries,
+          failureIssue: isTestMode ? undefined : failureIssueTitle(prNumber, inputs.targetLanguage),
+        },
         scope?.skipped,
         // Only the lectures this PR delivers: one that failed is in the
         // failure issue instead.
@@ -1641,7 +1895,7 @@ async function runSync(): Promise<void> {
 
       prUrl = prResult.prUrl;
       core.setOutput('pr-url', prResult.prUrl);
-      core.setOutput('files-synced', result.processedFiles.length.toString());
+      core.setOutput('files-synced', declaredFiles(delivery).length.toString());
     } catch (prError) {
       core.setFailed(
         `Failed to create PR: ${prError instanceof Error ? prError.message : String(prError)}`
@@ -1670,10 +1924,14 @@ async function runSync(): Promise<void> {
         )
         .map((f) => ({
           file: f.filename,
-          ...(f.type === 'renamed' && f.previousFilename
+          // A rename the edition has under its new name is recovered there. When
+          // that read failed, the old copy is moved only if there is one.
+          ...(f.type === 'renamed' &&
+          f.previousFilename &&
+          (!f.newPathInEdition || (f.newPathInEdition === 'unread' && !f.isNewFile))
             ? { previousPath: f.previousFilename }
             : {}),
-          inEdition: !f.isNewFile,
+          inEdition: !isNewToEdition(f),
         }));
       await createFailureIssue(
         octokit,
@@ -1693,6 +1951,13 @@ async function runSync(): Promise<void> {
           stillOpen: bibliographyError
             ? []
             : premise.stillOpen.filter((lecture) => !result.processedFiles.includes(lecture.file)),
+          // The ToC entries the translation PR leaves, when there is one.
+          tocEntries: prUrl
+            ? {
+                removed: result.droppedTocEntries ?? [],
+                renamed: renamedEntries,
+              }
+            : undefined,
         }
       );
     } else if (prUrl) {
@@ -1797,8 +2062,17 @@ async function fetchAllFileContents(
   targetRepo: string,
   commitSha?: string,
   sourceToc?: { path: string; content: string }
-): Promise<{ files: FileToSync[]; errors: string[]; fetchFailedNewFiles: string[] }> {
+): Promise<{
+  files: FileToSync[];
+  errors: string[];
+  fetchFailedNewFiles: string[];
+  absent: string[];
+  newPathNotAbsent: string[];
+}> {
   const filesToSync: FileToSync[] = [];
+  // Removed files the target does not have, and with nothing left to delete
+  // under their name: nothing to change, for the delivery record (#259).
+  const absent: string[] = [];
   // Fetch failures are returned, not swallowed: a transient 5xx on one file
   // used to yield a PR missing that file plus a success comment and a green
   // check (#165/F121 — #90 defect 3).
@@ -1809,6 +2083,10 @@ async function fetchAllFileContents(
   // files are not classified here — dropping the new stem would orphan the
   // old file from the toctree, which fails the strict build just the same.
   const fetchFailedNewFiles: string[] = [];
+  // Renames whose new path the edition has, or whose read of it failed: the
+  // PR's ToC may be right to list the new name, so no warning says to change
+  // it back (#259).
+  const newPathNotAbsent: string[] = [];
   const sourceOwner = github.context.repo.owner;
   const sourceRepo = github.context.repo.repo;
   const sha = commitSha || github.context.sha;
@@ -1874,7 +2152,7 @@ async function fetchAllFileContents(
     } catch (error) {
       core.error(`Error fetching content for ${file.filename}: ${error}`);
       fetchErrors.push(`Fetch failed (markdown): ${file.filename}: ${error}`);
-      if (await targetFileIsMissing(octokit, targetOwner, targetRepo, file.filename)) {
+      if ((await editionRead(octokit, targetOwner, targetRepo, file.filename)) === 'absent') {
         fetchFailedNewFiles.push(file.filename);
       }
     }
@@ -1934,6 +2212,13 @@ async function fetchAllFileContents(
         }
       }
 
+      // The edition can have the new path too, with or without the old one: a
+      // rename is new to it only if both answer 404, and its ToC entry is wrong
+      // only if the new path does (#259). This decides its ToC entry and how
+      // the run reports it, not how it is translated.
+      const newPath = await editionRead(octokit, targetOwner, targetRepo, file.filename);
+      if (newPath !== 'absent') newPathNotAbsent.push(file.filename);
+
       filesToSync.push({
         filename: file.filename,
         type: 'renamed',
@@ -1943,11 +2228,21 @@ async function fetchAllFileContents(
         previousFilename,
         oldFileSha,
         isNewFile: !targetContent,
+        ...(newPath !== 'absent' ? { newPathInEdition: newPath } : {}),
         sourceCommitSha: sha,
       });
     } catch (error) {
       core.error(`Error fetching content for renamed file ${file.filename}: ${error}`);
       fetchErrors.push(`Fetch failed (renamed): ${file.filename}: ${error}`);
+      if ((await editionRead(octokit, targetOwner, targetRepo, file.filename)) !== 'absent') {
+        newPathNotAbsent.push(file.filename);
+      } else if (
+        !file.previous_filename ||
+        (await editionRead(octokit, targetOwner, targetRepo, file.previous_filename)) === 'absent'
+      ) {
+        // Under neither name: new to the edition, as a new file that failed is.
+        fetchFailedNewFiles.push(file.filename);
+      }
     }
   }
 
@@ -2041,6 +2336,8 @@ async function fetchAllFileContents(
           existingFileSha,
           isNewFile: false,
         });
+      } else {
+        absent.push(file.filename);
       }
     } catch (error) {
       core.error(`Error checking removal of ${file.filename}: ${error}`);
@@ -2048,27 +2345,26 @@ async function fetchAllFileContents(
     }
   }
 
-  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles };
+  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles, absent, newPathNotAbsent };
 }
 
 /**
- * True only when the target repo answers 404 for `filePath`.  Any other
- * failure (rate limit, network, 5xx) reads as "unknown" — an outage must never
- * remove a live TOC entry, so the caller keeps the entry and lets the run's
- * fetch error fail it instead.
+ * Whether the target repo has `filePath`: 'absent' only when it answers 404.
+ * Any other failure (rate limit, network, 5xx) is 'unread' — an outage must
+ * never remove a live TOC entry, so the caller keeps the entry.
  */
-async function targetFileIsMissing(
+async function editionRead(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   octokit: any,
   owner: string,
   repo: string,
   filePath: string
-): Promise<boolean> {
+): Promise<'found' | 'absent' | 'unread'> {
   try {
     await fetchFileContent(octokit, owner, repo, filePath);
-    return false;
+    return 'found';
   } catch (error) {
-    return (error as { status?: number } | null)?.status === 404;
+    return (error as { status?: number } | null)?.status === 404 ? 'absent' : 'unread';
   }
 }
 
@@ -2306,6 +2602,41 @@ async function postSuccessComment(
 }
 
 /**
+ * Tell the author of a `\translate-resync` comment that its command was refused
+ * (`validatePREvent`). Each language's run sees the comment and answers for
+ * itself, as `postSuccessComment` does. The run passes, since nothing went
+ * wrong in it, unless the reply cannot be posted: then its failure is all the
+ * commenter can see.
+ */
+async function refuseResync(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  octokit: any,
+  prNumber: number,
+  targetLanguage: string,
+  refusedCommand: string
+): Promise<void> {
+  // The comment's own text: cut to a length, by whole characters, and kept
+  // inside its code span.
+  const characters = Array.from(refusedCommand.replace(/`/g, "'"));
+  const command = characters.slice(0, 60).join('') + (characters.length > 60 ? '…' : '');
+  const reason =
+    `\`${command}\` is not a command this action knows, so nothing was translated. ` +
+    `Comment \`${RESYNC_COMMAND} ${targetLanguage}\` to resync this language, ` +
+    `or \`${RESYNC_COMMAND}\` alone to resync every language.`;
+  try {
+    await octokit.rest.issues.createComment({
+      owner: github.context.repo.owner,
+      repo: github.context.repo.repo,
+      issue_number: prNumber,
+      body: `### Translation resync not run (${targetLanguage})\n\n${reason}`,
+    });
+    core.warning(`Resync not run: ${reason}`);
+  } catch (error) {
+    core.setFailed(`Resync not run: ${reason} Could not say so on PR #${prNumber}: ${error}`);
+  }
+}
+
+/**
  * Close open failure issues for this PR once a sync succeeds.
  *
  * Close-on-recovery is the deliberate half of the issue lifecycle: every failed
@@ -2402,6 +2733,7 @@ async function createFailureIssue(
     | 'lectureSetUnread'
     | 'heldRemovals'
     | 'folderMoved'
+    | 'tocEntries'
   > = { docsFolder: '' }
 ): Promise<void> {
   try {
@@ -2459,6 +2791,9 @@ run();
  * harness targets DO carry a minimal `_config.yml` + `references.bib` since
  * scenario 27, precisely so this path is exercisable end-to-end.)
  *
+ * `rebase` adds what a rebuilt PR brings with it: the bibliographies as its
+ * branch has them, and the lectures it carries from there.
+ *
  * Fails closed on a configured-but-unreadable bibliography: silently skipping
  * would restore the exact silence this guard exists to remove.
  */
@@ -2467,7 +2802,8 @@ export async function fetchBibliographies(
   octokit: any,
   source: { owner: string; repo: string; ref?: string },
   target: { owner: string; repo: string; ref?: string },
-  docsFolder: string
+  docsFolder: string,
+  rebase?: { branch: string; carried: Array<{ path: string; content: string }> }
 ): Promise<BibliographySources | undefined> {
   const configPath = `${docsFolder}_config.yml`;
 
@@ -2505,9 +2841,34 @@ export async function fetchBibliographies(
 
   const targets: BibFile[] = [];
   const sources: BibFile[] = [];
+  const branch: BibFile[] = [];
 
   for (const rel of bibPaths) {
     const repoPath = `${docsFolder}${rel}`;
+
+    if (rebase) {
+      // Without the file the branch has no entry of its own. A failed read
+      // cannot say that, and could cost a reviewer's edit, so it stops the rebase.
+      const read = await readEditionFile(
+        octokit,
+        target.owner,
+        target.repo,
+        repoPath,
+        rebase.branch
+      );
+      if (read.status === 'error') {
+        const what = `${repoPath} on ${rebase.branch}`;
+        throw new RebaseReadError(
+          `Could not read ${what} (${read.message}); branch left untouched`,
+          [],
+          [],
+          [],
+          false,
+          [{ file: repoPath, read: what, status: read.message }]
+        );
+      }
+      if (read.status === 'found') branch.push({ path: repoPath, content: read.content });
+    }
 
     try {
       const { data } = await octokit.rest.repos.getContent({
@@ -2561,5 +2922,14 @@ export async function fetchBibliographies(
   core.info(
     `Bibliography: ${targets.length} target file(s), ${sources.length} source file(s) available for backfill`
   );
-  return { targets, sources };
+  return {
+    targets,
+    sources,
+    branch,
+    // A carried lecture is new to the edition, so every key it cites is one
+    // the PR introduces. State files are carried beside them; they cite nothing.
+    carried: rebase?.carried
+      .filter((file) => file.path.endsWith('.md'))
+      .map((file) => ({ file: file.path, before: '', after: file.content })),
+  };
 }

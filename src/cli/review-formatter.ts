@@ -42,8 +42,15 @@ export const CATEGORY_STYLES: Record<string, CategoryStyle> = {
   NO_CHANGE: { label: 'NO CHANGE', badge: (t) => chalk.dim(t) },
 };
 
+/** A category's style, or its own name unstyled. Own properties only, so `constructor` is unknown. */
+export function categoryStyle(category: string): CategoryStyle {
+  return Object.hasOwn(CATEGORY_STYLES, category)
+    ? CATEGORY_STYLES[category]
+    : { label: category, badge: (t) => t };
+}
+
 function categoryBadge(category: string): string {
-  const style = CATEGORY_STYLES[category] ?? { label: category, badge: (t: string) => t };
+  const style = categoryStyle(category);
   return style.badge(`[${style.label}]`);
 }
 

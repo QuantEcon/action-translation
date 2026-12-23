@@ -246,6 +246,8 @@ export interface PREventResult {
   isTestMode: boolean;
   isResync: boolean;
   resyncLanguage?: string;
+  /** The line of a resync command that is refused, as the comment wrote it. Nothing runs. */
+  refusedCommand?: string;
 }
 
 /** The magic comment that triggers a resync */
@@ -397,18 +399,13 @@ function validateResyncComment(payload: any): PREventResult {
   }
 
   // Parse optional language argument: \translate-resync fa
-  const parts = commentBody.split(/\s+/);
-  const requestedLang = parts.length > 1 ? parts[1].toLowerCase() : undefined;
-  const supportedLanguages = new Set(getSupportedLanguages());
+  // Only the first line is the command. A note below it is prose, and may well
+  // start with a language's code.
+  const commandLine = commentBody.split(/\r\n|\r|\n/, 1)[0].trim();
+  const [command, argument, ...rest] = commandLine.split(/\s+/);
+  const requestedLang = rest.length === 0 ? argument?.toLowerCase() : undefined;
   const resyncLanguage =
-    requestedLang && supportedLanguages.has(requestedLang) ? requestedLang : undefined;
-
-  if (requestedLang && !resyncLanguage) {
-    core.warning(
-      `Ignoring unsupported language '${requestedLang}' in ${RESYNC_COMMAND}. ` +
-        'Proceeding with resync for all languages.'
-    );
-  }
+    requestedLang && getSupportedLanguages().includes(requestedLang) ? requestedLang : undefined;
 
   // Authorization: only trusted actors can trigger resync
   const association = payload.comment?.author_association || '';
@@ -423,6 +420,19 @@ function validateResyncComment(payload: any): PREventResult {
   const prNumber = payload.issue?.number;
   if (!prNumber) {
     throw new Error('Could not determine PR number from issue_comment payload');
+  }
+
+  // The command takes one supported language, or nothing. Anything else on its
+  // line asks for something other than what would run: a mistyped language would
+  // resync, and bill, every one, and of two languages only the first. Refuse it.
+  if (commandLine !== RESYNC_COMMAND && !(command === RESYNC_COMMAND && resyncLanguage)) {
+    return {
+      merged: false,
+      prNumber,
+      isTestMode: false,
+      isResync: true,
+      refusedCommand: commandLine,
+    };
   }
 
   // Note: issue_comment payload doesn't include merged status directly.

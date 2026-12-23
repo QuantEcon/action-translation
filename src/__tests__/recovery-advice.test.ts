@@ -118,6 +118,41 @@ describe('failure issue (#281)', () => {
     expect(lines).toContain('    git rev-list --count <merge commit>..origin/main -- <path>');
   });
 
+  it("names each ToC entry the translation PR leaves for an undelivered lecture, from the ToC's folder (#259)", () => {
+    const body = buildFailureIssueBody({
+      ...BASE,
+      errors: [PARITY_ERROR],
+      failedLectures: [{ file: 'lectures/sub/n.md', inEdition: false }],
+      tocEntries: {
+        removed: [{ file: 'lectures/sub/n.md', toc: 'lectures/_toc.yml' }],
+        renamed: [{ toc: 'lectures/_toc.yml', listed: 'a-new', edition: 'a' }],
+      },
+    });
+    const recovery = section(body, '### Recovery');
+    expect(recovery).toContain(
+      "**The ToC.** The translation PR's `_toc.yml` needs a change by hand for the lectures " +
+        'this run did not deliver: `translate init -f` and `translate forward -f` do not change ' +
+        "a `_toc.yml` the edition has, and a later sync mirrors the source's ToC only when the " +
+        'source PR it syncs changes the ToC.'
+    );
+    expect(recovery.split('\n').slice(-2)).toEqual([
+      '- `sub/n` in `lectures/_toc.yml`: this sync left it out, as the edition does not have ' +
+        "`lectures/sub/n.md`. Add it back where the source's ToC lists it once the lecture is " +
+        'in the edition.',
+      '- `a-new` in `lectures/_toc.yml`: the translation PR lists the new name, which the ' +
+        'edition does not have. Change it back to `a` just before merging that PR, as a rebase ' +
+        'of it undoes the change, and to `a-new` again once the rename is delivered.',
+    ]);
+  });
+
+  it('says nothing of the ToC when the translation PR leaves no entry to change', () => {
+    for (const tocEntries of [undefined, { removed: [], renamed: [] }]) {
+      expect(buildFailureIssueBody({ ...BASE, errors: [PARITY_ERROR], tocEntries })).not.toContain(
+        'The ToC.'
+      );
+    }
+  });
+
   it('when the source moved its book, gives only the move advice (#398)', () => {
     const lines = failureRecoveryLines({
       ...BASE,
@@ -530,6 +565,41 @@ describe('rebase-failure comment (#281)', () => {
     });
     expect(comment).toContain('re-run the failed rebase workflow run');
     expect(comment).toContain('Resolve the conflicts by hand');
+  });
+
+  describe('for a `_toc.yml` it could not merge (#259)', () => {
+    const toc = { ...input, metadata: metadata(1101), tocConflicts: ['lectures/_toc.yml'] };
+    const byHand =
+      "Merge `main` into this PR's branch by hand, and in `lectures/_toc.yml` keep each lecture " +
+      'that either side lists and the other did not take out.';
+
+    it('asks for a merge by hand and nothing else, and says what a later rebase does to it', () => {
+      const [advice, ...rest] = rebaseFailureComment(toc).split('\n').slice(4);
+      expect(rest).toEqual([]);
+      expect(advice).toContain(byHand);
+      expect(advice).toContain('no lecture needs to be regenerated');
+      expect(advice).toContain('it stops here again or, if it can merge the two by then, replaces');
+      expect(advice).toContain(`A \`${RESYNC_COMMAND}\` does not help here`);
+    });
+
+    it.each([
+      [
+        'a failed read',
+        { failedReads: [{ file: 'a', read: 'a on b', status: 's' }] },
+        'but a re-run stops again at the merge above',
+      ],
+      [
+        'a lecture deleted since the PR opened',
+        { deletedSinceOpened: [{ editionPath: 'lectures/a.md', path: 'lectures/a.md' }] },
+        'no longer on `main`',
+      ],
+      ['anything else', { otherErrors: true }, 'Resolve the conflicts by hand'],
+    ])('keeps the advice for %s beside it, but offers no resync', (_what, others, expected) => {
+      const comment = rebaseFailureComment({ ...toc, ...others });
+      expect(comment).toContain(byHand);
+      expect(comment).toContain(expected);
+      expect(comment).not.toContain('This PR syncs');
+    });
   });
 
   it('for a read the plan needed that failed, advises a re-run and nothing else (#467)', () => {

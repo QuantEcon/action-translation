@@ -171,6 +171,12 @@ describe('generateTargetWorkflowYaml', () => {
     expect(yaml).toBe(REVIEW_TEMPLATE);
   });
 
+  // In a replacement string `$1` is the matched key and `$&` the whole line.
+  test('writes a value with a $ in it as it is (#90)', () => {
+    const yaml = generateTargetWorkflowYaml(REVIEW_TEMPLATE, 'Owner/repo', 'docs$1/$&', 'en');
+    expect(yaml).toContain("docs-folder: 'docs$1/$&'\n");
+  });
+
   test('throws when the template loses a substitution key', () => {
     const broken = REVIEW_TEMPLATE.replace(/^\s*source-repo:.*$/m, '');
     expect(() => generateTargetWorkflowYaml(broken, 'Owner/repo', 'lectures')).toThrow(

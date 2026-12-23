@@ -74,9 +74,10 @@ inputs:
     description: >-
       How to handle citations a run introduces that the target bibliography lacks:
       "backfill" (default) copies the entry from the source bibliography, "lint"
-      reports and fails without copying, "off" disables the check. Entries are only
-      ever appended — a key that already resolves in the target is never touched,
-      so localised entries are safe.
+      reports and fails without copying, "off" disables the check. Copying only ever
+      appends — a key that already resolves in the target is never touched, so
+      localised entries are safe. A rebase also merges the default branch's
+      bibliography changes into an open PR that shares only the bibliography.
     required: false
     # Keep in sync with DEFAULT_BIBLIOGRAPHY_MODE in src/bibliography.ts
     default: 'backfill'

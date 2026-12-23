@@ -252,7 +252,7 @@ describe('validateSyncMetadata', () => {
   it('accepts any Claude model ID, newer ones included, and refuses what is not one', () => {
     // Sync and `translate forward` only warn on a model the engine does not
     // list, so a block may carry a newer one; rebase uses it with a warning.
-    for (const claudeModel of ['claude-fable-5-2', 'claude-sonnet-4-5-20250929', 'claude-3.7-x']) {
+    for (const claudeModel of ['claude-fable-99', 'claude-sonnet-4-5-20250929', 'claude-3.7-x']) {
       expect(problemsWith({ claudeModel })).toEqual([]);
     }
     for (const claudeModel of ['gpt-9', 'claude-', 'claude-opus-5-5; rm', 'Claude-Opus', '']) {

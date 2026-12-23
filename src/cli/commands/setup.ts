@@ -278,7 +278,8 @@ function substituteWorkflowInputs(
         `Canonical ${workflow} workflow template has no \`${key}:\` line to substitute`
       );
     }
-    rendered = rendered.replace(pattern, `$1 '${value}'`);
+    // A function: a `$` in the value is text, not a replacement pattern.
+    rendered = rendered.replace(pattern, (_line, start: string) => `${start} '${value}'`);
   }
   return rendered;
 }

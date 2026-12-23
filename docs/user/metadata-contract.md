@@ -49,9 +49,12 @@ Embedded at the end of every sync and resync PR body:
 | `targetBaseSha` | string | Target branch SHA the PR was based on |
 | `sourceLanguage` / `targetLanguage` | string | Language codes |
 | `claudeModel` | string | Model used for the translation |
-| `files[]` | array | Files the PR touches; `type` is one of `markdown`, `renamed`, `removed`, `toc`; renames carry `previousPath`. `path` is repo-relative in canonical single-slash form (`lectures/aiyagari.md` — never `lectures//aiyagari.md`); rebase mode matches these paths byte-for-byte against the merged PR's file list, so a doubled separator silently defeats the overlap check ([#163](https://github.com/QuantEcon/action-translation/issues/163)) |
+| `files[]` | array | The files the PR delivers, and nothing else ([#259](https://github.com/QuantEcon/action-translation/issues/259)): a file the sync set out to sync and did not deliver is in `failed`, a removal of a file the edition no longer has is in neither, and a lecture's state file and the bibliography entries its citations need go with it undeclared. `type` is one of `markdown`, `renamed`, `removed`, `toc`; renames carry `previousPath`. `path` is repo-relative in canonical single-slash form (`lectures/aiyagari.md` — never `lectures//aiyagari.md`); rebase mode matches these paths byte-for-byte against the merged PR's file list, so a doubled separator silently defeats the overlap check ([#163](https://github.com/QuantEcon/action-translation/issues/163)) |
+| `failed[]` | array (optional) | Sync PRs only: the files the sync set out to sync and did not deliver, each with `path`, `type`, `previousPath` for a rename, `isNew: true` for a file the edition did not have, and `reason`, a fixed clause saying why, such as `its translation failed`. The first line of a translation error is in the failure issue and the PR body, not here, and the body leaves it out too when it would pass GitHub's size limit. Absent when every file was delivered, and on PRs written before the field was added. The PR body lists the same files under **Files Failed**. A consumer may treat a non-empty `failed` as a partial PR. Rebase reads only the `isNew` paths: sync left their entries out of the PR's `_toc.yml`, and a rebuilt `_toc.yml` leaves them out too while the edition's `main` lacks the file. Rebase does not retry a failed file: the failure issue on the source PR has its recovery |
 
-Internal consumers: rebase mode reconstructs pipeline inputs from it, and review mode uses it to review resync PRs (which have no source PR reference).
+Internal consumers: rebase mode reconstructs pipeline inputs from `files`, and review mode uses it to review resync PRs (which have no source PR reference). A sync's premise check reads `files` too: an open translation PR that declares a lecture there is taken to carry it ([#420](https://github.com/QuantEcon/action-translation/issues/420)), which is why a lecture the PR did not deliver must not be declared.
+
+`<` and `>` in the block are written as the JSON escapes `\u003c` and `\u003e`, so a `failed` reason that quotes `-->` cannot end the comment early; `JSON.parse` returns the original text.
 
 Rebase mode acts only on PRs whose head branch is in the edition itself and that target its default branch, and checks the block before it fetches, translates or commits anything from it. It refuses a block:
 
@@ -60,7 +63,8 @@ Rebase mode acts only on PRs whose head branch is in the edition itself and that
 - whose `sourceCommitSha`, or a non-empty `targetBaseSha`, is not a full 40-character SHA, except that a resync block's `sourceCommitSha` may be `unknown`, which `translate forward` records for a source file with no git history;
 - whose `sourceLanguage` is not a language code, or `targetLanguage` has no language configuration;
 - whose `claudeModel` is not a Claude model ID (one the engine does not list is used, with a warning, as sync and `translate forward` use it);
-- whose `files` is empty, or names a type outside the list above, a `toc` entry that is not a `_toc.yml`, or a `path` or `previousPath` that is not canonical, lies under `.github/`, or is outside `docs-folder` and `.translate/state/`.
+- whose `files` is empty, or names a type outside the list above, a `toc` entry that is not a `_toc.yml`, or a `path` or `previousPath` that is not canonical, lies under `.github/`, or is outside `docs-folder` and `.translate/state/`;
+- whose `failed`, when present, is not an array, or has a `path` that fails the same path checks, or an `isNew` that is not `true` or `false`.
 
 The blocks the action and `translate forward` write pass, given a Claude model ID. External consumers group sync PRs by `sourcePR`/`sourceRepo` and language.
 
