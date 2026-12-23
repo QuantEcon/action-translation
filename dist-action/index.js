@@ -51812,17 +51812,20 @@ function isRetryableGitHubError(error4) {
     return true;
   return status === 403 && /secondary rate limit/i.test(messageOf2(error4));
 }
+function isTreeNotVisibleYet(error4) {
+  return /\btree sha does not exist\b/i.test(messageOf2(error4));
+}
 function retryAfterMs(error4) {
   const headers = error4?.response?.headers;
   const seconds = Number(headers?.["retry-after"]);
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, RETRY_AFTER_CAP_S) * 1e3 : void 0;
 }
-async function withRetry(what, call, logger, policy) {
+async function withRetry(what, call, logger, policy, isRetryable = isRetryableGitHubError) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await call();
     } catch (error4) {
-      if (attempt >= policy.attempts || !isRetryableGitHubError(error4))
+      if (attempt >= policy.attempts || !isRetryable(error4))
         throw error4;
       const wait = retryAfterMs(error4) ?? policy.delayMs(attempt);
       logger.warning(`${what} failed (${statusOf2(error4)}: ${messageOf2(error4)}); attempt ${attempt + 1} of ${policy.attempts} in ${Math.round(wait / 1e3)} s`);
@@ -51876,7 +51879,7 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
     message: params.message,
     tree: created.data.sha,
     parents: [...params.parents ?? [baseSha]]
-  }), logger, policy);
+  }), logger, policy, (error4) => isRetryableGitHubError(error4) || isTreeNotVisibleYet(error4));
   return { unchanged: false, sha: commit.data.sha, treeSha: created.data.sha };
 }
 function rebaseCommitMessage(params) {
