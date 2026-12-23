@@ -10,8 +10,9 @@
 # modifying the same files. See: https://github.com/QuantEcon/action-translation/issues/63
 #
 # Place this file at: .github/workflows/rebase-translations.yml, and set
-# source-repo below to the edition's source repository. `translate setup`
-# scaffolds new target repos from this file, substituting source-repo.
+# source-repo below to the edition's source repository and docs-folder to the
+# folder its lectures are in. `translate setup` scaffolds new target repos from
+# this file, substituting both.
 
 name: Rebase Translation PRs
 
@@ -61,6 +62,9 @@ jobs:
           # another is not rebuilt (action-translation#495); without this line the
           # run warns and does not check the repository.
           source-repo: 'QuantEcon/lecture-python-intro'
+          # The folder the edition's lectures are in ('.' for the repository's
+          # root). A PR whose files are outside it is refused, not rebased.
+          docs-folder: 'lectures'
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Commits pushed with the default GITHUB_TOKEN do not trigger workflows
           # (GitHub's recursion guard), so rebased/refreshed branches will get their

@@ -12,6 +12,7 @@ import {
   getFileGitMetadata,
   fileChangedSince,
   commitsSince,
+  hasUncommittedChanges,
   parseTimelineEntry,
   getRepoCommits,
   getFileTimeline,
@@ -26,7 +27,8 @@ import { execFileSync } from 'child_process';
 /**
  * Run git in a fixture repository, cut off from the machine's git config and
  * GIT_* environment so that signing, hooks or a GIT_DIR cannot reach it.
- * `date` ("YYYY-MM-DD") sets the author and committer dates, at noon UTC.
+ * `date` sets the author and committer dates: "YYYY-MM-DD" is noon UTC there,
+ * and "YYYY-MM-DD HH:MM:SS +ZZZZ" is used as it is.
  */
 function git(repo: string, args: string[], date?: string): string {
   const env: NodeJS.ProcessEnv = {};
@@ -42,8 +44,9 @@ function git(repo: string, args: string[], date?: string): string {
     GIT_COMMITTER_EMAIL: 'test@example.com',
   });
   if (date) {
-    env.GIT_AUTHOR_DATE = `${date} 12:00:00 +0000`;
-    env.GIT_COMMITTER_DATE = `${date} 12:00:00 +0000`;
+    const instant = date.includes(' ') ? date : `${date} 12:00:00 +0000`;
+    env.GIT_AUTHOR_DATE = instant;
+    env.GIT_COMMITTER_DATE = instant;
   }
   return execFileSync('git', args, {
     cwd: repo,
@@ -237,6 +240,29 @@ describe('git-metadata', () => {
     });
   });
 
+  describe('hasUncommittedChanges (#175)', () => {
+    it('is true for changes to that file, staged or not, and false otherwise', async () => {
+      const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'git-uncommitted-test-'));
+      const lecture = path.join(repo, 'lectures', 'a.md');
+      try {
+        git(repo, ['init', '-q']);
+        commit(repo, 'lectures/a.md', 'v1\n', '2026-10-01', 'Add lecture');
+        fs.writeFileSync(path.join(repo, 'README.md'), 'not the lecture\n', 'utf-8');
+        expect(await hasUncommittedChanges(repo, 'lectures/a.md')).toBe(false);
+
+        fs.writeFileSync(lecture, 'v2\n', 'utf-8');
+        expect(await hasUncommittedChanges(repo, 'lectures/a.md')).toBe(true);
+        git(repo, ['add', '--all']);
+        expect(await hasUncommittedChanges(repo, 'lectures/a.md')).toBe(true);
+
+        // Not a repository: git cannot tell, and nothing is claimed
+        expect(await hasUncommittedChanges('/nonexistent/path', 'lectures/a.md')).toBe(false);
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe('parseTimelineEntry', () => {
     it('should parse a standard git log line', () => {
       const entry = parseTimelineEntry(
@@ -305,9 +331,38 @@ describe('git-metadata', () => {
       expect(timeline).not.toBeNull();
       expect(timeline!.sourceCommitCount).toBeGreaterThan(0);
       expect(timeline!.targetCommitCount).toBeGreaterThan(0);
-      // Entries should be sorted newest-first (by fullDate)
-      for (let i = 1; i < timeline!.entries.length; i++) {
-        expect(timeline!.entries[i - 1].fullDate >= timeline!.entries[i].fullDate).toBe(true);
+      // Entries should be sorted newest-first (by instant, whatever the offsets)
+      const instants = timeline!.entries.map((e) => new Date(e.fullDate).getTime());
+      expect(instants).toEqual([...instants].sort((a, b) => b - a));
+    });
+
+    it('orders and counts commits by instant, not by their local times (#175)', async () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'git-timeline-test-'));
+      const [source, target] = ['source', 'target'].map((name) => path.join(root, name));
+      try {
+        for (const repo of [source, target]) {
+          fs.mkdirSync(repo);
+          git(repo, ['init', '-q']);
+        }
+        // 13:30, 14:00 and 20:00 UTC on 9 March; the first two are on the 10th in Melbourne
+        commit(source, 'a.md', 'v1\n', '2026-03-10 00:30:00 +1100', 'Add lecture');
+        commit(target, 'a.md', 'zh\n', '2026-03-10 01:00:00 +1100', 'Translate it');
+        commit(source, 'a.md', 'v2\n', '2026-03-09 20:00:00 +0000', 'Revise lecture');
+
+        const timeline = await getFileTimeline(source, target, 'a.md');
+
+        expect(timeline!.entries.map((e) => e.message)).toEqual([
+          'Revise lecture',
+          'Translate it',
+          'Add lecture',
+        ]);
+        // The model sees the days alone, so they are all in UTC: 10 March for the
+        // first two would put the later revision before the sync point
+        expect(timeline!.entries.map((e) => e.date)).toEqual(Array(3).fill('2026-03-09'));
+        expect(timeline!.estimatedSyncDate).toBe('2026-03-09');
+        expect(timeline!.sourceCommitsAfterSync).toBe(1);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
       }
     });
 

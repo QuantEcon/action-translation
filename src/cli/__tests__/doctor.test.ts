@@ -147,6 +147,8 @@ describe('checkConfig', () => {
     const result = checkConfig(tmpDir);
     expect(result.status).toBe('fail');
     expect(result.message).toContain('not found');
+    // With no config, `status` needs the language from the flag (#175)
+    expect(result.details![0]).toContain('status --write-state -l <code>');
   });
 
   test('fails when config is malformed', () => {

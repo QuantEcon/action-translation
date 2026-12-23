@@ -47,7 +47,12 @@ import {
   writeConfig,
   writeFileState,
 } from '../translate-state.js';
-import { getFileGitMetadata } from '../git-metadata.js';
+import { docsFilePath, pathExists } from '../shared-flags.js';
+import {
+  getFileGitMetadata,
+  hasUncommittedChanges,
+  UNCOMMITTED_SOURCE_WARNING,
+} from '../git-metadata.js';
 import { loadGlossary } from '../glossary-loader.js';
 import { LectureSet } from '../../lecture-set.js';
 import { readRepoLectures } from '../lecture-discovery.js';
@@ -282,11 +287,12 @@ function shellArg(value: string): string {
 
 /**
  * The `translate status --write-state` run that records one lecture's state
- * file, with the edition's own flags. `status` reads no config: its language
- * and docs folder come from its flags, which default to `zh-cn` and
- * `lectures`, and `--write-state` rewrites `.translate/config.yml` from them,
- * so a bare `status -f <file> --write-state` resets an `fa` edition's config
- * to `zh-cn`. The paths are absolute, so the command runs from any folder.
+ * file, with the edition's own flags. `status` reads only the target language
+ * from the config: its docs folder and source language come from its flags,
+ * which default to `lectures` and `en`, and `--write-state` rewrites
+ * `.translate/config.yml` from them, so a bare `status -f <file> --write-state`
+ * resets the docs folder of an edition whose lectures are elsewhere. The paths
+ * are absolute, so the command runs from any folder.
  */
 export function writeStateCommand(edition: EditionFlags, lecture: string): string {
   const sourceLanguage =
@@ -334,16 +340,6 @@ export function planNonMarkdownCopy(
 
   walk(sourceDocsDir);
   return plan;
-}
-
-/** Whether anything is at `p`, a dangling symlink included. */
-function pathExists(p: string): boolean {
-  try {
-    fs.lstatSync(p);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -494,12 +490,9 @@ export async function translateLecture(
 ): Promise<{ tokensUsed: number; elapsedMs: number; outputChars: number; headRestored: boolean }> {
   const startTime = Date.now();
 
-  // Validate lecture path doesn't escape docs folder (path traversal protection)
-  const sourceBaseDir = path.resolve(sourceRepoPath, docsFolder);
-  const sourceFilePath = path.resolve(sourceRepoPath, docsFolder, lectureFile);
-  if (!sourceFilePath.startsWith(sourceBaseDir + path.sep) && sourceFilePath !== sourceBaseDir) {
-    throw new Error(`Invalid lecture path (path traversal detected): ${lectureFile}`);
-  }
+  // Neither path may leave its docs folder; both are checked before the model call
+  const sourceFilePath = docsFilePath(sourceRepoPath, docsFolder, lectureFile);
+  const targetFilePath = docsFilePath(targetPath, docsFolder, lectureFile);
   if (!fs.existsSync(sourceFilePath)) {
     throw new Error(`Source file not found: ${sourceFilePath}`);
   }
@@ -583,11 +576,6 @@ export async function translateLecture(
   }
 
   // Write to target folder
-  const targetBaseDir = path.resolve(targetPath, docsFolder);
-  const targetFilePath = path.resolve(targetPath, docsFolder, lectureFile);
-  if (!targetFilePath.startsWith(targetBaseDir + path.sep) && targetFilePath !== targetBaseDir) {
-    throw new Error(`Invalid target path (path traversal detected): ${lectureFile}`);
-  }
   fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
   fs.writeFileSync(targetFilePath, finalContent, 'utf-8');
   // An earlier run's refusal of this lecture no longer holds.
@@ -1023,6 +1011,8 @@ export async function runInit(options: InitOptions): Promise<TranslationStats> {
             '`source-sha: unknown`, and `translate status` will report it OUTDATED once it is ' +
             'committed. Commit the lecture in the source first, or correct the state file.'
         );
+      } else if (await hasUncommittedChanges(options.source, docsRelPath)) {
+        stateWarnings.push(`${lecture}: ${UNCOMMITTED_SOURCE_WARNING}`);
       }
 
       record = {

@@ -157,6 +157,7 @@ src/cli/
 ├── forward-pr-creator.ts  # Forward: git ops + PR creation via gh CLI
 ├── glossary-loader.ts     # Shared glossary resolution: --glossary > repo-local > built-in (#149)
 ├── lecture-discovery.ts   # Each repository's lecture set from disk, for init and the bulk modes; no _toc.yml, no bulk run (#449)
+├── shared-flags.ts        # -l: the flag, else the edition's config, else an error. -f: a path inside the docs folder (#175)
 ├── target-local-reads.ts  # Pins target-only data-source reads through resync (#140)
 ├── translate-state.ts     # .translate/ config + per-file state
 ├── components/
@@ -293,6 +294,7 @@ npx translate backward -s SOURCE -t TARGET
 ┌─────────────────────────────────────┐
 │ Report Generation                   │  Markdown + JSON per file
 │ (report-generator.ts)               │  Aggregate summary
+│                                     │  A bulk run has its own folder
 └─────────────────────────────────────┘
 ```
 
