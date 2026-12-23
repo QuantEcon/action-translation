@@ -459,7 +459,7 @@ export function classifyChangedFiles(
  * quotings, with an optional trailing comment.  Group 1 is the indent of the
  * dash; groups 2-4 carry the stem.
  */
-const TOC_FILE_LINE_RE = /^(\s*)-\s+file:\s*(?:"([^"]*)"|'([^']*)'|([^\s#]+))\s*(?:#.*)?$/;
+export const TOC_FILE_LINE_RE = /^(\s*)-\s+file:\s*(?:"([^"]*)"|'([^']*)'|([^\s#]+))\s*(?:#.*)?$/;
 
 /**
  * Splice the lines of the dropped entries out of the original TOC text.  An

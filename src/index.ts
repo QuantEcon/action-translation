@@ -33,6 +33,8 @@ import { FAILURE_ISSUE_LABEL } from './contracts.js';
 import { refreshStaleBranch } from './rebase-siblings.js';
 import { writeRebasedBranch } from './git-commit.js';
 import { mergeSharedBibliography } from './rebase-merge.js';
+import { mergeTargetCaptions } from './toc-captions.js';
+import { entriesTakenAway, rebuildToc } from './toc-merge.js';
 import {
   AddedLecture,
   DeletedLecture,
@@ -445,6 +447,7 @@ async function runRebase(): Promise<void> {
             unreadStates: error instanceof RebaseReadError ? error.unreadStates : undefined,
             failedReads: error instanceof RebaseReadError ? error.failedReads : undefined,
             heldBack: error instanceof RebaseReadError ? error.heldBack : undefined,
+            tocConflicts: error instanceof RebaseReadError ? error.tocConflicts : undefined,
             otherErrors: error instanceof RebaseReadError ? error.otherErrors : undefined,
           }),
         });
@@ -521,6 +524,8 @@ async function rebaseSinglePR(
   const addedOnMainSinceOpened: AddedLecture[] = [];
   // Reads the plan needed that failed, for the re-run advice (#467).
   const failedReads: FailedRead[] = [];
+  // Each `_toc.yml` that could not be merged with `main`'s (#259).
+  const tocConflicts: string[] = [];
   // Each lecture's read at the PR's baseline, by the path read, for the cache.
   const baselineReads = new Map<string, EditionRead>();
 
@@ -585,7 +590,8 @@ async function rebaseSinglePR(
 
       if (fileType === 'toc') {
         // TOC files: mirrored from source, with the target's localised part
-        // captions carried forward (#254) — same as the sync path.
+        // captions carried forward (#254) — same as the sync path — and merged
+        // with what main's has gained since the PR opened (#259).
         const newContent = await readSourceAtCommit(file.path);
 
         let existingFileSha: string | undefined;
@@ -604,6 +610,60 @@ async function rebaseSinglePR(
                 `(status ${status ?? 'unknown'}): ${error}`
             );
           }
+        }
+
+        // The edition's file when the PR opened, which says what main gained.
+        const name = `${file.path} at this PR's baseline ${metadata.targetBaseSha?.slice(0, 7)}`;
+        const atOpening =
+          targetContent !== undefined && metadata.targetBaseSha
+            ? await readEditionFile(octokit, owner, repo, file.path, metadata.targetBaseSha)
+            : undefined;
+        if (atOpening?.status === 'error') {
+          failedReads.push({ file: file.path, read: name, status: atOpening.message });
+          throw new Error(`Could not read ${name} (${atOpening.message})`);
+        }
+        // The rebase cache takes this read rather than make it again.
+        if (atOpening) baselineReads.set(file.path, atOpening);
+        if (targetContent !== undefined && atOpening?.status === 'found') {
+          const mirrored = mergeTargetCaptions(newContent, targetContent, coreLogger);
+          let merged: ReturnType<typeof rebuildToc>;
+          try {
+            merged = rebuildToc(
+              atOpening.content,
+              targetContent,
+              mirrored,
+              entriesTakenAway(metadata.files, file.path)
+            );
+          } catch (error) {
+            const why = error instanceof Error ? error.message : String(error);
+            tocConflicts.push(file.path);
+            throw new Error(
+              `${baseBranch} and this PR have both changed it, and the two could not be merged: ${why}`
+            );
+          }
+          if (merged.content !== mirrored) {
+            core.info(
+              `${file.path}: merged with what ${baseBranch} changed since this PR opened` +
+                (merged.entriesOnly
+                  ? `, by its entries alone: a title or a move in this PR's change is not in it`
+                  : '')
+            );
+          }
+          // No `targetContent`: the captions are carried already.
+          filesToSync.push({
+            filename: file.path,
+            type: 'toc',
+            newContent: merged.content,
+            existingFileSha,
+            isNewFile: false,
+          });
+          continue;
+        }
+        if (targetContent !== undefined) {
+          core.warning(
+            `${file.path}: the edition's file when this PR opened is not known, so it is taken ` +
+              `from the source as it is. Check that it lists every lecture ${baseBranch} does`
+          );
         }
 
         filesToSync.push({
@@ -877,15 +937,21 @@ async function rebaseSinglePR(
   // rebasing without a file the metadata says the PR carries would drop it.
   if (fetchErrors.length > 0) {
     throw new RebaseReadError(
-      `content fetch failed for ${fetchErrors.length} file(s); branch left untouched: ${fetchErrors.join('; ')}`,
+      `${tocConflicts.length === fetchErrors.length ? 'merge' : 'content fetch'} failed for ` +
+        `${fetchErrors.length} file(s); branch left untouched: ${fetchErrors.join('; ')}`,
       deletedSinceOpened,
       addedOnMainSinceOpened,
       [],
       // A lecture deleted or added on `main` since the PR opened has advice
       // of its own, so it is not one of the other errors.
       fetchErrors.length >
-        failedReads.length + deletedSinceOpened.length + addedOnMainSinceOpened.length,
-      failedReads
+        failedReads.length +
+          deletedSinceOpened.length +
+          addedOnMainSinceOpened.length +
+          tocConflicts.length,
+      failedReads,
+      [],
+      tocConflicts
     );
   }
 
