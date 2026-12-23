@@ -487,7 +487,7 @@ export function classifyChangedFiles(
  * quotings, with an optional trailing comment.  Group 1 is the indent of the
  * dash; groups 2-4 carry the stem.
  */
-const TOC_FILE_LINE_RE = /^(\s*)-\s+file:\s*(?:"([^"]*)"|'([^']*)'|([^\s#]+))\s*(?:#.*)?$/;
+export const TOC_FILE_LINE_RE = /^(\s*)-\s+file:\s*(?:"([^"]*)"|'([^']*)'|([^\s#]+))\s*(?:#.*)?$/;
 
 /**
  * Splice the lines of the dropped entries out of the original TOC text.  An
@@ -729,7 +729,7 @@ export class SyncOrchestrator {
     if (mode === 'off' || !bibliography || bibliography.targets.length === 0) return;
 
     // Only markdown documents carry citations, and only the ones this run
-    // actually produced are in scope.
+    // actually produced, or carries from a rebased PR's branch, are in scope.
     const beforeByPath = new Map(files.map((f) => [f.filename, f.targetContent || '']));
     const docs: CitationDoc[] = result.translatedFiles
       .filter((f) => f.path.endsWith('.md'))
@@ -738,6 +738,7 @@ export class SyncOrchestrator {
         before: beforeByPath.get(f.path) ?? '',
         after: f.content,
       }));
+    docs.push(...(bibliography.carried ?? []));
     if (docs.length === 0) return;
 
     const plan = planCitationBackfill({ docs, bib: bibliography, mode });

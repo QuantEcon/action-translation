@@ -523,9 +523,12 @@ export interface RebaseFailureInput {
    * the rebase for them, and each gets its own advice.
    */
   heldBack?: HeldBackLecture[];
+  /** Each `_toc.yml` that could not be merged with `main`'s (#259). */
+  tocConflicts?: string[];
   /**
-   * With `unreadStates`, `failedReads` or `heldBack`: whether the rebase
-   * failed for anything else too, which keeps the general advice below theirs.
+   * With `unreadStates`, `failedReads`, `heldBack` or `tocConflicts`: whether
+   * the rebase failed for anything else too, which keeps the general advice
+   * below theirs.
    */
   otherErrors?: boolean;
 }
@@ -596,6 +599,20 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
   }
   const unread = input.unreadStates ?? [];
   const failedReads = input.failedReads ?? [];
+  const tocConflicts = input.tocConflicts ?? [];
+  if (tocConflicts.length > 0) {
+    const files = listOf(tocConflicts.map((path) => `\`${path}\``));
+    lines.push(
+      `Merge \`main\` into this PR's branch by hand, and in ${files} keep each lecture that ` +
+        'either side lists and the other did not take out. The rebase translated nothing, and no ' +
+        'lecture needs to be regenerated for this. A later rebase of this PR takes the file from ' +
+        'the source again, not from this branch: it stops here again or, if it can merge the ' +
+        'two by then, replaces your merge. So merge this PR soon after, and read the file again ' +
+        `if a rebase has run in between. A \`${RESYNC_COMMAND}\` does not help here: it writes ` +
+        "the source's file, without what `main` has gained.",
+      ''
+    );
+  }
   // A stop for two translations alone gets only its own advice: regenerating
   // the lecture, or resyncing the source PR, would make a third. A failed
   // read beside it still gets the re-run advice below.
@@ -609,6 +626,14 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
     return lines.slice(0, -1).join('\n');
   }
   const heldBack = input.heldBack ?? [];
+  // Nor does a ToC to merge by hand need a lecture regenerated.
+  if (
+    tocConflicts.length > 0 &&
+    [deleted, unread, failedReads, heldBack].every((others) => others.length === 0) &&
+    !input.otherErrors
+  ) {
+    return lines.slice(0, -1).join('\n');
+  }
   if (heldBack.length > 0) {
     lines.push(
       ...formatRebasePremiseRecovery(
@@ -662,13 +687,16 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
   }
   if (failedReads.length > 0) {
     const one = failedReads.length === 1;
-    // Beside a premise stop, a re-run stops again until that lecture is settled.
+    // Beside a premise stop, a re-run stops again until that lecture is settled,
+    // and beside a ToC to merge by hand it stops there again.
     const rerun =
-      heldBack.length > 0
-        ? `once it reads again, and ${heldBack.length === 1 ? 'the lecture above is' : 'the lectures above are'} ` +
-          'settled, re-run the failed rebase workflow run.'
-        : 'once it reads again, re-run the failed rebase workflow run, which rebuilds this PR ' +
-          'on the current `main`.';
+      tocConflicts.length > 0
+        ? 'but a re-run stops again at the merge above, so settle this in that merge too.'
+        : heldBack.length > 0
+          ? `once it reads again, and ${heldBack.length === 1 ? 'the lecture above is' : 'the lectures above are'} ` +
+            'settled, re-run the failed rebase workflow run.'
+          : 'once it reads again, re-run the failed rebase workflow run, which rebuilds this PR ' +
+            'on the current `main`.';
     lines.push(
       `The rebase stopped before the branch moved, and translated nothing: ` +
         `${one ? 'the read below' : 'each read below'} answered something other than ` +
@@ -688,7 +716,8 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
       'changes in by hand instead.'
   );
   const metadata = input.metadata;
-  if (metadata && metadata.sourcePR > 0) {
+  // A resync would write the source's ToC over what `main` has gained.
+  if (metadata && metadata.sourcePR > 0 && tocConflicts.length === 0) {
     const sourcePr = `${metadata.sourceRepo}#${metadata.sourcePR}`;
     lines.push(
       '',
@@ -698,6 +727,76 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
     );
   }
   return lines.join('\n');
+}
+
+/**
+ * The comment posted on a sync PR that shares only the bibliography with the
+ * merged one, when `main` could not be merged into it (#368). Nothing in its
+ * lectures is in question, so neither regenerating one nor a resync is offered.
+ */
+export function mergeFailureComment(input: {
+  mergedPrNumber: number;
+  baseBranch: string;
+  error: string;
+}): string {
+  return [
+    `⚠️ **Not brought up to date** after #${input.mergedPrNumber} was merged.`,
+    '',
+    `Error: ${input.error}`,
+    '',
+    "This PR's branch was left as it was, and nothing was translated. If the error is a failed " +
+      'request, re-run the failed rebase workflow run. Otherwise merge ' +
+      `\`${input.baseBranch}\` into this branch by hand, and in the bibliography keep both ` +
+      "sides' entries. No lecture needs to be regenerated for this.",
+  ].join('\n');
+}
+
+/** A lecture a sync PR's metadata declares and its diff does not change. */
+export interface UndeliveredLecture {
+  path: string;
+  type: 'markdown' | 'renamed' | 'removed' | 'toc';
+  /** For a rename, the old path. */
+  previousPath?: string;
+  /** Whether the edition's default branch has it, when that was read. */
+  onMain?: boolean;
+}
+
+/**
+ * The part of a merge's comment that names what the PR declares and does not
+ * deliver, whether the merge was made or is left to a person: with the conflict
+ * gone, nothing else on the PR shows it. It says what the PR's metadata and
+ * diff show, and not why, except where `main` settles it.
+ */
+export function undeliveredLines(
+  lectures: readonly UndeliveredLecture[],
+  source: Pick<TranslationSyncMetadata, 'sourceRepo' | 'sourcePR' | 'targetLanguage'>,
+  baseBranch: string
+): string[] {
+  const named = lectures.map(({ path, type, previousPath, onMain }) => {
+    const notes = [
+      ...(previousPath ? [`renamed from \`${previousPath}\``] : []),
+      ...(type === 'removed' ? [`to be deleted; \`${baseBranch}\` still has it`] : []),
+      ...(onMain === false ? [`\`${baseBranch}\` does not have it either`] : []),
+    ];
+    return `- \`${path}\`${notes.length > 0 ? ` (${notes.join('; ')})` : ''}`;
+  });
+  // A lecture `main` lacks, or still has to lose, is not one it already has right.
+  const mayBeDone = lectures.some(({ type, onMain }) => type !== 'removed' && onMain !== false);
+  const { sourceRepo, sourcePR, targetLanguage } = source;
+  return [
+    '⚠️ **Not delivered by this PR.** It declares these lectures and its diff does not change ' +
+      'them, so merging it does not deliver them:',
+    '',
+    ...named,
+    '',
+    'A sync may have refused them' +
+      (mayBeDone ? `, or \`${baseBranch}\` may already have the change. ` : '. ') +
+      (sourcePR > 0
+        ? `If a sync refused one, how to recover it is in the failure issue for the source PR, ` +
+          `${sourceRepo}#${sourcePR}, if one was opened: look in ${sourceRepo} for ` +
+          `\`${failureIssueTitle(sourcePR, targetLanguage)}\`.`
+        : ''),
+  ];
 }
 
 /** The most problems an invalid-metadata comment lists, and the longest each may be. */

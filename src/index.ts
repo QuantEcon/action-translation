@@ -33,6 +33,9 @@ import { isOwnTranslationPull, isTranslationBranch, PullHeadRef } from './branch
 import { FAILURE_ISSUE_LABEL } from './contracts.js';
 import { refreshStaleBranch } from './rebase-siblings.js';
 import { writeRebasedBranch } from './git-commit.js';
+import { mergeSharedBibliography } from './rebase-merge.js';
+import { mergeTargetCaptions } from './toc-captions.js';
+import { entriesTakenAway, rebuildToc } from './toc-merge.js';
 import {
   AddedLecture,
   DeletedLecture,
@@ -136,6 +139,9 @@ async function run(): Promise<void> {
  * 3. For each conflicted PR, parse metadata and re-run the sync pipeline
  * 4. Force-push the result to the existing PR branch
  * 5. Post a comment explaining the rebase
+ *
+ * A PR that conflicts on the bibliography alone gets `main` merged into its
+ * branch instead of steps 3 and 4 (#368, rebase-merge.ts).
  */
 async function runRebase(): Promise<void> {
   core.info('Getting rebase mode inputs...');
@@ -189,7 +195,9 @@ async function runRebase(): Promise<void> {
     pull_number: mergedPrNumber,
     per_page: 100,
   });
-  const mergedFilePaths = new Set(mergedPrFiles.map((f: { filename: string }) => f.filename));
+  const mergedFilePaths = new Set<string>(
+    mergedPrFiles.map((f: { filename: string }) => f.filename)
+  );
 
   // List all open PRs in this repo (paginate — sibling PRs beyond 100 must still rebase)
   const openPRs = await octokit.paginate(octokit.rest.pulls.list, {
@@ -245,6 +253,7 @@ async function runRebase(): Promise<void> {
 
   let rebasedCount = 0;
   let refreshedCount = 0;
+  let mergedCount = 0;
   let closedCount = 0;
   let skippedCount = 0;
   let errorCount = 0;
@@ -309,6 +318,32 @@ async function runRebase(): Promise<void> {
       const prFilePaths = metadata.files.map((f) => f.path);
       overlapping = prFilePaths.filter((p) => mergedFilePaths.has(p));
       if (overlapping.length === 0) {
+        // The bibliography is never declared, so two PRs that conflict on it alone
+        // do not overlap here (#368). `main` is merged into the sibling instead of
+        // the sibling being rebuilt, which would undo reviewers' edits to its
+        // lectures. A `translate forward` PR is left to its usual treatment.
+        if (!isResyncPull(metadata, pr.head.ref)) {
+          const outcome = await mergeSharedBibliography(
+            octokit,
+            {
+              owner,
+              repo,
+              pullNumber: pr.number,
+              branch: pr.head.ref,
+              baseBranch: defaultBranch,
+              metadata,
+              docsFolder: inputs.docsFolder,
+              mergedPrNumber,
+              mergedFiles: mergedFilePaths,
+            },
+            coreLogger
+          );
+          if (outcome === 'merged') mergedCount++;
+          if (outcome === 'failed') errorCount++;
+          if (outcome === 'closed') skippedCount++;
+          if (outcome !== 'none') continue;
+        }
+
         // No overlap means no merge conflict, so there is nothing to re-translate. The
         // branch is still behind the new base though, and its checks are now stale —
         // which is the whole complaint in #115 for a `forward` wave, where every PR
@@ -427,6 +462,7 @@ async function runRebase(): Promise<void> {
             unreadStates: error instanceof RebaseReadError ? error.unreadStates : undefined,
             failedReads: error instanceof RebaseReadError ? error.failedReads : undefined,
             heldBack: error instanceof RebaseReadError ? error.heldBack : undefined,
+            tocConflicts: error instanceof RebaseReadError ? error.tocConflicts : undefined,
             otherErrors: error instanceof RebaseReadError ? error.otherErrors : undefined,
           }),
         });
@@ -437,8 +473,9 @@ async function runRebase(): Promise<void> {
   }
 
   const refreshedNote = inputs.rebaseStaleSiblings ? `, ${refreshedCount} refreshed` : '';
+  const mergedNote = mergedCount > 0 ? `, ${mergedCount} merged with ${defaultBranch}` : '';
   const closedNote = closedCount > 0 ? `, ${closedCount} closed (nothing left to carry)` : '';
-  const summary = `♻️ Rebase complete: ${rebasedCount} rebased${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
+  const summary = `♻️ Rebase complete: ${rebasedCount} rebased${mergedNote}${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
   if (errorCount > 0) {
     // A rebase run that failed PRs must fail the workflow — every error above
     // was caught per-PR, so without this the run reports green (#160/F37).
@@ -502,6 +539,8 @@ async function rebaseSinglePR(
   const addedOnMainSinceOpened: AddedLecture[] = [];
   // Reads the plan needed that failed, for the re-run advice (#467).
   const failedReads: FailedRead[] = [];
+  // Each `_toc.yml` that could not be merged with `main`'s (#259).
+  const tocConflicts: string[] = [];
   // Each lecture's read at the PR's baseline, by the path read, for the cache.
   const baselineReads = new Map<string, EditionRead>();
 
@@ -566,7 +605,8 @@ async function rebaseSinglePR(
 
       if (fileType === 'toc') {
         // TOC files: mirrored from source, with the target's localised part
-        // captions carried forward (#254) — same as the sync path.
+        // captions carried forward (#254) — same as the sync path — and merged
+        // with what main's has gained since the PR opened (#259).
         const newContent = await readSourceAtCommit(file.path);
 
         let existingFileSha: string | undefined;
@@ -585,6 +625,60 @@ async function rebaseSinglePR(
                 `(status ${status ?? 'unknown'}): ${error}`
             );
           }
+        }
+
+        // The edition's file when the PR opened, which says what main gained.
+        const name = `${file.path} at this PR's baseline ${metadata.targetBaseSha?.slice(0, 7)}`;
+        const atOpening =
+          targetContent !== undefined && metadata.targetBaseSha
+            ? await readEditionFile(octokit, owner, repo, file.path, metadata.targetBaseSha)
+            : undefined;
+        if (atOpening?.status === 'error') {
+          failedReads.push({ file: file.path, read: name, status: atOpening.message });
+          throw new Error(`Could not read ${name} (${atOpening.message})`);
+        }
+        // The rebase cache takes this read rather than make it again.
+        if (atOpening) baselineReads.set(file.path, atOpening);
+        if (targetContent !== undefined && atOpening?.status === 'found') {
+          const mirrored = mergeTargetCaptions(newContent, targetContent, coreLogger);
+          let merged: ReturnType<typeof rebuildToc>;
+          try {
+            merged = rebuildToc(
+              atOpening.content,
+              targetContent,
+              mirrored,
+              entriesTakenAway(metadata.files, file.path)
+            );
+          } catch (error) {
+            const why = error instanceof Error ? error.message : String(error);
+            tocConflicts.push(file.path);
+            throw new Error(
+              `${baseBranch} and this PR have both changed it, and the two could not be merged: ${why}`
+            );
+          }
+          if (merged.content !== mirrored) {
+            core.info(
+              `${file.path}: merged with what ${baseBranch} changed since this PR opened` +
+                (merged.entriesOnly
+                  ? `, by its entries alone: a title or a move in this PR's change is not in it`
+                  : '')
+            );
+          }
+          // No `targetContent`: the captions are carried already.
+          filesToSync.push({
+            filename: file.path,
+            type: 'toc',
+            newContent: merged.content,
+            existingFileSha,
+            isNewFile: false,
+          });
+          continue;
+        }
+        if (targetContent !== undefined) {
+          core.warning(
+            `${file.path}: the edition's file when this PR opened is not known, so it is taken ` +
+              `from the source as it is. Check that it lists every lecture ${baseBranch} does`
+          );
         }
 
         filesToSync.push({
@@ -858,15 +952,21 @@ async function rebaseSinglePR(
   // rebasing without a file the metadata says the PR carries would drop it.
   if (fetchErrors.length > 0) {
     throw new RebaseReadError(
-      `content fetch failed for ${fetchErrors.length} file(s); branch left untouched: ${fetchErrors.join('; ')}`,
+      `${tocConflicts.length === fetchErrors.length ? 'merge' : 'content fetch'} failed for ` +
+        `${fetchErrors.length} file(s); branch left untouched: ${fetchErrors.join('; ')}`,
       deletedSinceOpened,
       addedOnMainSinceOpened,
       [],
       // A lecture deleted or added on `main` since the PR opened has advice
       // of its own, so it is not one of the other errors.
       fetchErrors.length >
-        failedReads.length + deletedSinceOpened.length + addedOnMainSinceOpened.length,
-      failedReads
+        failedReads.length +
+          deletedSinceOpened.length +
+          addedOnMainSinceOpened.length +
+          tocConflicts.length,
+      failedReads,
+      [],
+      tocConflicts
     );
   }
 
@@ -1042,7 +1142,10 @@ async function rebaseSinglePR(
           // The source at the commit this PR translates, as sync mode reads it.
           { owner: sourceOwner, repo: sourceRepoName, ref: sourceCommitSha },
           { owner, repo, ref: baseSha },
-          inputs.docsFolder
+          inputs.docsFolder,
+          // The lectures the PR adds are committed as its branch has them, so
+          // the entries they cite go with them, in the branch's own text (#368).
+          { branch: pr.head.ref, carried }
         );
 
   // A new lecture the PR did not deliver (#259) is not in its `files`, so the
@@ -2644,6 +2747,9 @@ run();
  * harness targets DO carry a minimal `_config.yml` + `references.bib` since
  * scenario 27, precisely so this path is exercisable end-to-end.)
  *
+ * `rebase` adds what a rebuilt PR brings with it: the bibliographies as its
+ * branch has them, and the lectures it carries from there.
+ *
  * Fails closed on a configured-but-unreadable bibliography: silently skipping
  * would restore the exact silence this guard exists to remove.
  */
@@ -2652,7 +2758,8 @@ export async function fetchBibliographies(
   octokit: any,
   source: { owner: string; repo: string; ref?: string },
   target: { owner: string; repo: string; ref?: string },
-  docsFolder: string
+  docsFolder: string,
+  rebase?: { branch: string; carried: Array<{ path: string; content: string }> }
 ): Promise<BibliographySources | undefined> {
   const configPath = `${docsFolder}_config.yml`;
 
@@ -2690,9 +2797,34 @@ export async function fetchBibliographies(
 
   const targets: BibFile[] = [];
   const sources: BibFile[] = [];
+  const branch: BibFile[] = [];
 
   for (const rel of bibPaths) {
     const repoPath = `${docsFolder}${rel}`;
+
+    if (rebase) {
+      // Without the file the branch has no entry of its own. A failed read
+      // cannot say that, and could cost a reviewer's edit, so it stops the rebase.
+      const read = await readEditionFile(
+        octokit,
+        target.owner,
+        target.repo,
+        repoPath,
+        rebase.branch
+      );
+      if (read.status === 'error') {
+        const what = `${repoPath} on ${rebase.branch}`;
+        throw new RebaseReadError(
+          `Could not read ${what} (${read.message}); branch left untouched`,
+          [],
+          [],
+          [],
+          false,
+          [{ file: repoPath, read: what, status: read.message }]
+        );
+      }
+      if (read.status === 'found') branch.push({ path: repoPath, content: read.content });
+    }
 
     try {
       const { data } = await octokit.rest.repos.getContent({
@@ -2746,5 +2878,14 @@ export async function fetchBibliographies(
   core.info(
     `Bibliography: ${targets.length} target file(s), ${sources.length} source file(s) available for backfill`
   );
-  return { targets, sources };
+  return {
+    targets,
+    sources,
+    branch,
+    // A carried lecture is new to the edition, so every key it cites is one
+    // the PR introduces. State files are carried beside them; they cite nothing.
+    carried: rebase?.carried
+      .filter((file) => file.path.endsWith('.md'))
+      .map((file) => ({ file: file.path, before: '', after: file.content })),
+  };
 }

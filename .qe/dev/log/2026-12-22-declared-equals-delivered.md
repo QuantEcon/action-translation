@@ -184,3 +184,17 @@ from `processedFiles`, and a processed removal with a SHA and no deletion. Four 
 round's code, all caught.
 
 **Tests**: 3,403 → 3,405 across 93 suites.
+
+## `main` merged in, with #508's rebuilt ToC (2026-12-23)
+
+Conflicts only in STATE.md and the bundle. The two changes meet in one place, a rebuilt PR that
+failed a new lecture while `main` gained another: #508 merges the source's ToC with `main`'s, then
+the failed lecture's entry comes out, so the ToC keeps the gained one and not the failed one. That
+has a test now. The delivery check runs in sync mode only, so a rebuilt ToC equal to `main`'s never
+reaches it.
+
+- **A limit.** The failed entry is still in the source's ToC when the two are merged. If it sits where
+  `main` gained a lecture, the merge goes by entries alone, and a title or a move in the PR's own
+  ToC change is left out, with a line in the run log. Not seen in the field.
+
+**Tests**: 3,534 across 95 suites.

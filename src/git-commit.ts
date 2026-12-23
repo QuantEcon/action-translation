@@ -12,9 +12,10 @@
  * Here the rebased content becomes one commit, built with the Git Data API on
  * a base SHA the caller pinned when the rebase began, and the branch moves to
  * it with a single ref update. Building the commit moves no ref, so those calls
- * are retried on 5xx and secondary rate limits; the ref update is not. The
- * branch is never equal to its base, and anything that fails before the move
- * leaves the branch where it was.
+ * are retried on 5xx and secondary rate limits, and the commit also when GitHub
+ * does not see the new tree yet; the ref update is not. The branch is never
+ * equal to its base, and anything that fails before the move leaves the branch
+ * where it was.
  *
  * Lives outside src/index.ts so that it can be unit tested (#169).
  */
@@ -25,10 +26,13 @@ export interface CommitFile {
   content: string;
 }
 
-/** A tree entry: a file with its content, or a path to delete (`sha: null`). */
+/**
+ * A tree entry: a file with its content, a blob the repository already holds
+ * (its `sha`), or a path to delete (`sha: null`).
+ */
 export type TreeEntry =
   | { path: string; mode: '100644'; type: 'blob'; content: string }
-  | { path: string; mode: '100644'; type: 'blob'; sha: null };
+  | { path: string; mode: string; type: string; sha: string | null };
 
 /** The subset of Octokit this module calls. */
 export interface GitWriteOctokit {
@@ -136,6 +140,15 @@ export function isRetryableGitHubError(error: unknown): boolean {
   return status === 403 && /secondary rate limit/i.test(messageOf(error));
 }
 
+/**
+ * Whether create-commit refused the tree that create-tree had just returned.
+ * GitHub can answer so for a moment after the tree is made. Matched on the
+ * message, since the status is that of any other rejected request.
+ */
+function isTreeNotVisibleYet(error: unknown): boolean {
+  return /\btree sha does not exist\b/i.test(messageOf(error));
+}
+
 function retryAfterMs(error: unknown): number | undefined {
   const headers = (error as { response?: { headers?: Record<string, unknown> } } | null | undefined)
     ?.response?.headers;
@@ -149,13 +162,14 @@ export async function withRetry<T>(
   what: string,
   call: () => Promise<T>,
   logger: GitWriteLogger,
-  policy: RetryPolicy
+  policy: RetryPolicy,
+  isRetryable: (error: unknown) => boolean = isRetryableGitHubError
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await call();
     } catch (error) {
-      if (attempt >= policy.attempts || !isRetryableGitHubError(error)) throw error;
+      if (attempt >= policy.attempts || !isRetryable(error)) throw error;
       const wait = retryAfterMs(error) ?? policy.delayMs(attempt);
       logger.warning(
         `${what} failed (${statusOf(error)}: ${messageOf(error)}); attempt ${attempt + 1} of ` +
@@ -173,9 +187,13 @@ const short = (sha: string): string => sha.slice(0, 7);
 export interface BuildCommitParams {
   owner: string;
   repo: string;
-  /** The commit the new one is built on, and its only parent. */
+  /** The commit the new one is built on, and its only parent unless `parents` is given. */
   baseSha: string;
+  /** For a merge commit, its parents in order. */
+  parents?: readonly string[];
   files: readonly CommitFile[];
+  /** Entries to write as they are, beside `files`. */
+  entries?: readonly TreeEntry[];
   /** Paths to remove. One the base does not hold is dropped, with an info log. */
   deletions: readonly string[];
   message: string;
@@ -239,6 +257,7 @@ export async function buildCommit(
         content: file.content,
       })
     ),
+    ...(params.entries ?? []),
     ...deletions.map((path): TreeEntry => ({ path, mode: '100644', type: 'blob', sha: null })),
   ];
   if (tree.length === 0) return { unchanged: true };
@@ -265,10 +284,11 @@ export async function buildCommit(
         repo,
         message: params.message,
         tree: created.data.sha,
-        parents: [baseSha],
+        parents: [...(params.parents ?? [baseSha])],
       }),
     logger,
-    policy
+    policy,
+    (error) => isRetryableGitHubError(error) || isTreeNotVisibleYet(error)
   );
   return { unchanged: false, sha: commit.data.sha, treeSha: created.data.sha };
 }
