@@ -45,6 +45,14 @@ One Opus re-review at `b1fc511`: ready with nits, all four taken. A merge that l
 PR deletes is taken out of `main`'s file before the line merge, so `main`'s other changes are kept.
 The advice for a failed read beside a clash no longer offers a re-run, and the log line has a test.
 
+## Live test
+
+On the zh-cn test lane at `2a1f7b6`, on Matt's go: scenarios 17 (adds a lecture), 18 (deletes one)
+and 20 (renames one), then 17's PR merged. It is the case v0.35.0 failed that morning. Both siblings
+clashed with `main` line by line and were merged by their entries: each kept `game-theory`, the
+lecture that had just merged, beside its own change. No model call in the rebase; about US$0.24 in
+all.
+
 ## Left
 
 - Sync mode still writes the source's ToC (the rest of #259's box): a `\translate-resync` of an older
