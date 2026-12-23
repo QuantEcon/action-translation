@@ -33,6 +33,8 @@ import { FAILURE_ISSUE_LABEL } from './contracts.js';
 import { refreshStaleBranch } from './rebase-siblings.js';
 import { writeRebasedBranch } from './git-commit.js';
 import { mergeSharedBibliography } from './rebase-merge.js';
+import { mergeTargetCaptions } from './toc-captions.js';
+import { rebuildToc } from './toc-merge.js';
 import {
   AddedLecture,
   DeletedLecture,
@@ -585,7 +587,8 @@ async function rebaseSinglePR(
 
       if (fileType === 'toc') {
         // TOC files: mirrored from source, with the target's localised part
-        // captions carried forward (#254) — same as the sync path.
+        // captions carried forward (#254) — same as the sync path — and merged
+        // with what main's has gained since the PR opened (#259).
         const newContent = await readSourceAtCommit(file.path);
 
         let existingFileSha: string | undefined;
@@ -604,6 +607,49 @@ async function rebaseSinglePR(
                 `(status ${status ?? 'unknown'}): ${error}`
             );
           }
+        }
+
+        // The edition's file when the PR opened, which says what main gained.
+        const name = `${file.path} at this PR's baseline ${metadata.targetBaseSha?.slice(0, 7)}`;
+        const atOpening =
+          targetContent !== undefined && metadata.targetBaseSha
+            ? await readEditionFile(octokit, owner, repo, file.path, metadata.targetBaseSha)
+            : undefined;
+        if (atOpening?.status === 'error') {
+          failedReads.push({ file: file.path, read: name, status: atOpening.message });
+          throw new Error(`Could not read ${name} (${atOpening.message})`);
+        }
+        // The rebase cache takes this read rather than make it again.
+        if (atOpening) baselineReads.set(file.path, atOpening);
+        if (targetContent !== undefined && atOpening?.status === 'found') {
+          const mirrored = mergeTargetCaptions(newContent, targetContent, coreLogger);
+          let merged: string;
+          try {
+            merged = rebuildToc(atOpening.content, targetContent, mirrored);
+          } catch (error) {
+            const why = error instanceof Error ? error.message : String(error);
+            throw new Error(
+              `${baseBranch} and this PR have both changed it, and a person has to merge the two: ${why}`
+            );
+          }
+          if (merged !== mirrored) {
+            core.info(`${file.path}: merged with what ${baseBranch} changed since this PR opened`);
+          }
+          // No `targetContent`: the captions are carried already.
+          filesToSync.push({
+            filename: file.path,
+            type: 'toc',
+            newContent: merged,
+            existingFileSha,
+            isNewFile: false,
+          });
+          continue;
+        }
+        if (targetContent !== undefined) {
+          core.warning(
+            `${file.path}: the edition's file when this PR opened is not known, so it is taken ` +
+              `from the source as it is. Check that it lists every lecture ${baseBranch} does`
+          );
         }
 
         filesToSync.push({

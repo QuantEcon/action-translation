@@ -1,5 +1,7 @@
 /**
- * Merging a `_toc.yml` that `main` and a PR have both changed (#368).
+ * Merging a `_toc.yml` that `main` and a PR have both changed: when `main` is
+ * merged into the PR (`mergeTocs`, #368), and when the PR is rebuilt on `main`
+ * (`rebuildToc`, #259).
  *
  * Two PRs that each add a lecture each add a line to the ToC, often at
  * different places. `git merge-file` merges the lines, as git would in a merge
@@ -15,6 +17,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as yaml from 'js-yaml';
 import { TOC_YML } from './lecture-set.js';
+import { removeTocFileEntries, TOC_FILE_LINE_RE } from './sync-orchestrator.js';
 
 /** How many `file:`, `glob:` and `url:` values a parsed ToC holds, under any key. */
 function countEntries(node: unknown): number {
@@ -65,6 +68,30 @@ function mergeLines(fork: string, main: string, branch: string): string {
   }
 }
 
+/** What a merge should list: what both sides list, and what either added. */
+function wantedEntries(before: string[], theirs: string[], ours: string[]): Set<string> {
+  const [had, main, branch] = [new Set(before), new Set(theirs), new Set(ours)];
+  return new Set(
+    [...main, ...branch].filter(
+      (entry) => (main.has(entry) && branch.has(entry)) || !had.has(entry)
+    )
+  );
+}
+
+/** How a list of entries differs from the wanted ones, each listed once. */
+function faults(got: string[], wanted: ReadonlySet<string>): string[] {
+  return [
+    ...got.filter((entry, i) => got.indexOf(entry) < i).map((entry) => `lists ${entry} twice`),
+    ...got
+      .filter((entry) => !wanted.has(entry))
+      .map((entry) => `lists ${entry}, which one side removed or neither lists`),
+    ...[...wanted].filter((entry) => !got.includes(entry)).map((entry) => `does not list ${entry}`),
+  ];
+}
+
+const FORK = 'the file where the two parted';
+const MAIN = "the default branch's file";
+
 /**
  * Merge a `_toc.yml` both sides changed. Throws, saying why, when a person has
  * to do it. The result must be a ToC the reader can read in full, and list once
@@ -73,23 +100,129 @@ function mergeLines(fork: string, main: string, branch: string): string {
  */
 export function mergeTocs(fork: string, main: string, branch: string): string {
   const merged = mergeLines(fork, main, branch);
-
-  const before = new Set(listed(fork, 'the file where the two parted'));
-  const theirs = new Set(listed(main, "the default branch's file"));
-  const ours = new Set(listed(branch, "this PR's file"));
-  const got = listed(merged, 'the merged file');
-  const wanted = new Set(
-    [...theirs, ...ours].filter(
-      (entry) => (theirs.has(entry) && ours.has(entry)) || !before.has(entry)
-    )
+  const wanted = wantedEntries(
+    listed(fork, FORK),
+    listed(main, MAIN),
+    listed(branch, "this PR's file")
   );
-  const wrong = [
-    ...got.filter((entry, i) => got.indexOf(entry) < i).map((entry) => `lists ${entry} twice`),
-    ...got
-      .filter((entry) => !wanted.has(entry))
-      .map((entry) => `lists ${entry}, which one side removed or neither lists`),
-    ...[...wanted].filter((entry) => !got.includes(entry)).map((entry) => `does not list ${entry}`),
-  ];
+  const wrong = faults(listed(merged, 'the merged file'), wanted);
   if (wrong.length > 0) throw new Error(`merged line by line, it ${wrong.join('; it ')}`);
   return merged;
+}
+
+/** A `- file:` entry in a ToC's lines: its own line, and those indented under it. */
+interface EntryLines {
+  start: number;
+  /** The line after its last, blank lines left out. */
+  end: number;
+  indent: number;
+}
+
+const indentOf = (line: string): number => line.length - line.trimStart().length;
+/** Blank lines and comments belong to no entry. */
+const isFiller = (line: string): boolean => /^\s*(#|$)/.test(line);
+
+/** The entry a `- file:` line names, without `.md`, or undefined for another line. */
+function entryOn(line: string): string | undefined {
+  const match = TOC_FILE_LINE_RE.exec(line);
+  return (match?.[2] ?? match?.[3] ?? match?.[4])?.replace(/\.md$/, '');
+}
+
+function linesOf(lines: readonly string[], entry: string): EntryLines | undefined {
+  const start = lines.findIndex((line) => entryOn(line) === entry);
+  if (start < 0) return undefined;
+  const indent = indentOf(lines[start]);
+  let end = start + 1;
+  for (let i = end; i < lines.length; i++) {
+    if (isFiller(lines[i])) continue;
+    if (indentOf(lines[i]) <= indent) break;
+    end = i + 1;
+  }
+  return { start, end, indent };
+}
+
+/** The entries before (`-1`) or after (`1`) this one in its own list, nearest first. */
+function neighbours(lines: readonly string[], at: EntryLines, step: -1 | 1): string[] {
+  const found: string[] = [];
+  for (let i = step < 0 ? at.start - 1 : at.end; i >= 0 && i < lines.length; i += step) {
+    if (isFiller(lines[i]) || indentOf(lines[i]) > at.indent) continue;
+    // The line that opens the list, or the one after it, can be at the same indent.
+    if (indentOf(lines[i]) < at.indent || !lines[i].trimStart().startsWith('- ')) break;
+    const entry = entryOn(lines[i]);
+    if (entry !== undefined) found.push(entry);
+  }
+  return found;
+}
+
+/**
+ * Put an entry of `from` into `into`, beside the nearest entry of its own list
+ * that `into` has too: after the one before it or, with none before, ahead of
+ * the one after. Returns undefined when there is no such entry.
+ */
+function insertEntry(into: string[], from: readonly string[], entry: string): string[] | undefined {
+  const at = linesOf(from, entry);
+  if (!at) return undefined;
+  for (const step of [-1, 1] as const) {
+    for (const neighbour of neighbours(from, at, step)) {
+      const beside = linesOf(into, neighbour);
+      if (!beside) continue;
+      const block = from
+        .slice(at.start, at.end)
+        // A blank line, or a comment further out than the entry, stays as it is.
+        .map((line) =>
+          line.trim() === '' || indentOf(line) < at.indent
+            ? line
+            : ' '.repeat(beside.indent) + line.slice(at.indent)
+        );
+      const where = step < 0 ? beside.end : beside.start;
+      return [...into.slice(0, where), ...block, ...into.slice(where)];
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The `_toc.yml` of a PR rebuilt on `main` (#259). A rebuild takes the source's
+ * file at the PR's own commit, which lacks what `main` has gained since the PR
+ * opened: written as it is, it takes the lectures of a PR merged meanwhile out
+ * of the book. So it is merged with `main`'s, from the edition's file when the
+ * PR opened (`fork`). `source` has the edition's captions already.
+ *
+ * In order, the first that lists what the merge should:
+ * 1. the merge line by line, as `mergeTocs` makes it;
+ * 2. the source's file, when the two changed the same lines and it has all of
+ *    `main`'s too: PRs merged in source order that add neighbouring lectures;
+ * 3. `main`'s file, with the entries this PR removes taken out and those it adds
+ *    put beside their neighbours. For PRs merged out of source order that is
+ *    often `main`'s file as it is.
+ *
+ * Throws, saying why, when none does: a person merges it then.
+ */
+export function rebuildToc(fork: string, main: string, source: string): string {
+  if (main === fork) return source;
+  let why: string;
+  try {
+    return mergeTocs(fork, main, source);
+  } catch (error) {
+    why = error instanceof Error ? error.message : String(error);
+  }
+  const theirs = listed(main, MAIN);
+  const ours = listed(source, "the source's file");
+  const wanted = wantedEntries(listed(fork, FORK), theirs, ours);
+  if (faults(ours, wanted).length === 0) return source;
+
+  const removed = theirs.filter((entry) => !wanted.has(entry));
+  const kept = removeTocFileEntries(main, new Set(removed.flatMap((e) => [e, `${e}.md`])));
+  let lines: string[] | undefined = kept.split('\n');
+  for (const entry of ours) {
+    // An entry put in brings the ones nested under it.
+    if (!wanted.has(entry) || theirs.includes(entry) || linesOf(lines, entry)) continue;
+    lines = insertEntry(lines, source.split('\n'), entry);
+    if (!lines) throw new Error(`${why}, and ${entry} has no neighbour in ${MAIN} to go beside`);
+  }
+  const edited = lines.join('\n');
+  const wrong = faults(listed(edited, 'the merged file'), wanted);
+  if (wrong.length > 0)
+    throw new Error(`${why}, and merged entry by entry, it ${wrong.join('; it ')}`);
+  return edited;
 }

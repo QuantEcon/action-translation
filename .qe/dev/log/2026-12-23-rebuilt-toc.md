@@ -1,0 +1,34 @@
+# 2026-12-23 — a rebuilt PR keeps the ToC entries `main` gained
+
+The rebase test at `v0.35.0`, on the zh-cn test lane, rebuilt QuantEcon/test-translation-sync.zh-cn#1346
+and #1347 after #1348 had merged, and both dropped the lecture #1348 had just added to `_toc.yml`.
+v0.34.1 does the same, and #259 already covered it. @mmcky, that day: "Can we solve that bug now?"
+Built on `a167e1b` (v0.35.0), for the next release. Decision record
+`D-2026-12-23-a-rebuilt-toc-is-merged-with-main`.
+
+## What changed
+
+- `rebuildToc` in `toc-merge.ts` merges the edition's `_toc.yml` when the PR opened, `main`'s now
+  and the source's at the PR's commit: by line (`mergeTocs`, from #503), then the source's file if
+  it lists all it should, then `main`'s file edited entry by entry. Each result is checked as a ToC.
+- `rebaseSinglePR` (`index.ts`) reads the baseline's file, once for this and the rebase cache, and
+  stops before any model call when that read fails or the two cannot be merged.
+- `TOC_FILE_LINE_RE` is exported from `sync-orchestrator.ts`; the wanted-entries check of
+  `mergeTocs` is shared, with its messages unchanged.
+
+## Checked
+
+- **On real files:** the eleven open QuantEcon/lecture-python.zh-cn sync PRs that change `_toc.yml`,
+  replayed with their files as of 2026-12-23. In source order each result is what the old rebuild
+  wrote, byte for byte. In 150 random orders no entry was lost, no PR was stopped and the final ToC
+  did not vary. Six of the eleven merge by line in source order; in the other five
+  `main` and the PR changed the same lines.
+- **On the lane's case:** a deletion and a rename beside a lecture `main` gained, in unit tests and,
+  for the deletion, through the built bundle.
+- 20 more tests: 3,439 across 94 suites. Each of 14 breaks of the new code fails a test.
+
+## Left
+
+- Sync mode still writes the source's ToC (the rest of #259's box): a `\translate-resync` of an older
+  source PR can drop a later lecture, and a partial edition's ToC lists lectures it does not have.
+- A hand edit to `_toc.yml` on the branch of a rebuilt PR is lost, as before.

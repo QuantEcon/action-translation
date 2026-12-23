@@ -57201,21 +57201,106 @@ function mergeLines(fork, main, branch) {
     fs7.rmSync(dir, { recursive: true, force: true });
   }
 }
-function mergeTocs(fork, main, branch) {
-  const merged = mergeLines(fork, main, branch);
-  const before = new Set(listed(fork, "the file where the two parted"));
-  const theirs = new Set(listed(main, "the default branch's file"));
-  const ours = new Set(listed(branch, "this PR's file"));
-  const got = listed(merged, "the merged file");
-  const wanted = new Set([...theirs, ...ours].filter((entry) => theirs.has(entry) && ours.has(entry) || !before.has(entry)));
-  const wrong = [
+function wantedEntries(before, theirs, ours) {
+  const [had, main, branch] = [new Set(before), new Set(theirs), new Set(ours)];
+  return new Set([...main, ...branch].filter((entry) => main.has(entry) && branch.has(entry) || !had.has(entry)));
+}
+function faults(got, wanted) {
+  return [
     ...got.filter((entry, i) => got.indexOf(entry) < i).map((entry) => `lists ${entry} twice`),
     ...got.filter((entry) => !wanted.has(entry)).map((entry) => `lists ${entry}, which one side removed or neither lists`),
     ...[...wanted].filter((entry) => !got.includes(entry)).map((entry) => `does not list ${entry}`)
   ];
+}
+var FORK = "the file where the two parted";
+var MAIN = "the default branch's file";
+function mergeTocs(fork, main, branch) {
+  const merged = mergeLines(fork, main, branch);
+  const wanted = wantedEntries(listed(fork, FORK), listed(main, MAIN), listed(branch, "this PR's file"));
+  const wrong = faults(listed(merged, "the merged file"), wanted);
   if (wrong.length > 0)
     throw new Error(`merged line by line, it ${wrong.join("; it ")}`);
   return merged;
+}
+var indentOf = (line) => line.length - line.trimStart().length;
+var isFiller = (line) => /^\s*(#|$)/.test(line);
+function entryOn(line) {
+  const match = TOC_FILE_LINE_RE.exec(line);
+  return (match?.[2] ?? match?.[3] ?? match?.[4])?.replace(/\.md$/, "");
+}
+function linesOf(lines, entry) {
+  const start = lines.findIndex((line) => entryOn(line) === entry);
+  if (start < 0)
+    return void 0;
+  const indent = indentOf(lines[start]);
+  let end = start + 1;
+  for (let i = end; i < lines.length; i++) {
+    if (isFiller(lines[i]))
+      continue;
+    if (indentOf(lines[i]) <= indent)
+      break;
+    end = i + 1;
+  }
+  return { start, end, indent };
+}
+function neighbours(lines, at, step) {
+  const found = [];
+  for (let i = step < 0 ? at.start - 1 : at.end; i >= 0 && i < lines.length; i += step) {
+    if (isFiller(lines[i]) || indentOf(lines[i]) > at.indent)
+      continue;
+    if (indentOf(lines[i]) < at.indent || !lines[i].trimStart().startsWith("- "))
+      break;
+    const entry = entryOn(lines[i]);
+    if (entry !== void 0)
+      found.push(entry);
+  }
+  return found;
+}
+function insertEntry(into, from, entry) {
+  const at = linesOf(from, entry);
+  if (!at)
+    return void 0;
+  for (const step of [-1, 1]) {
+    for (const neighbour of neighbours(from, at, step)) {
+      const beside = linesOf(into, neighbour);
+      if (!beside)
+        continue;
+      const block = from.slice(at.start, at.end).map((line) => line.trim() === "" || indentOf(line) < at.indent ? line : " ".repeat(beside.indent) + line.slice(at.indent));
+      const where = step < 0 ? beside.end : beside.start;
+      return [...into.slice(0, where), ...block, ...into.slice(where)];
+    }
+  }
+  return void 0;
+}
+function rebuildToc(fork, main, source) {
+  if (main === fork)
+    return source;
+  let why;
+  try {
+    return mergeTocs(fork, main, source);
+  } catch (error4) {
+    why = error4 instanceof Error ? error4.message : String(error4);
+  }
+  const theirs = listed(main, MAIN);
+  const ours = listed(source, "the source's file");
+  const wanted = wantedEntries(listed(fork, FORK), theirs, ours);
+  if (faults(ours, wanted).length === 0)
+    return source;
+  const removed = theirs.filter((entry) => !wanted.has(entry));
+  const kept = removeTocFileEntries(main, new Set(removed.flatMap((e) => [e, `${e}.md`])));
+  let lines = kept.split("\n");
+  for (const entry of ours) {
+    if (!wanted.has(entry) || theirs.includes(entry) || linesOf(lines, entry))
+      continue;
+    lines = insertEntry(lines, source.split("\n"), entry);
+    if (!lines)
+      throw new Error(`${why}, and ${entry} has no neighbour in ${MAIN} to go beside`);
+  }
+  const edited = lines.join("\n");
+  const wrong = faults(listed(edited, "the merged file"), wanted);
+  if (wrong.length > 0)
+    throw new Error(`${why}, and merged entry by entry, it ${wrong.join("; it ")}`);
+  return edited;
 }
 
 // dist/rebase-merge.js
@@ -59735,6 +59820,38 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
           if (status !== 404) {
             throw new Error(`Could not read ${file.path} from ${owner}/${repo} (status ${status ?? "unknown"}): ${error4}`);
           }
+        }
+        const name = `${file.path} at this PR's baseline ${metadata.targetBaseSha?.slice(0, 7)}`;
+        const atOpening = targetContent !== void 0 && metadata.targetBaseSha ? await readEditionFile(octokit, owner, repo, file.path, metadata.targetBaseSha) : void 0;
+        if (atOpening?.status === "error") {
+          failedReads.push({ file: file.path, read: name, status: atOpening.message });
+          throw new Error(`Could not read ${name} (${atOpening.message})`);
+        }
+        if (atOpening)
+          baselineReads.set(file.path, atOpening);
+        if (targetContent !== void 0 && atOpening?.status === "found") {
+          const mirrored = mergeTargetCaptions(newContent2, targetContent, coreLogger);
+          let merged;
+          try {
+            merged = rebuildToc(atOpening.content, targetContent, mirrored);
+          } catch (error4) {
+            const why = error4 instanceof Error ? error4.message : String(error4);
+            throw new Error(`${baseBranch} and this PR have both changed it, and a person has to merge the two: ${why}`);
+          }
+          if (merged !== mirrored) {
+            core9.info(`${file.path}: merged with what ${baseBranch} changed since this PR opened`);
+          }
+          filesToSync.push({
+            filename: file.path,
+            type: "toc",
+            newContent: merged,
+            existingFileSha,
+            isNewFile: false
+          });
+          continue;
+        }
+        if (targetContent !== void 0) {
+          core9.warning(`${file.path}: the edition's file when this PR opened is not known, so it is taken from the source as it is. Check that it lists every lecture ${baseBranch} does`);
         }
         filesToSync.push({
           filename: file.path,

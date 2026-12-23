@@ -1685,6 +1685,79 @@ describe("rebase mode, a file the PR carries that the source's commit cannot ser
     expect(run.stdout).toContain('♻️ Rebase complete: 0 rebased, 0 skipped, 1 errors.');
   });
 
+  describe("when main's `_toc.yml` has changed since the PR opened (#259)", () => {
+    const TOC = 'lectures/_toc.yml';
+    const toc = (...files: string[]) =>
+      `format: jb-book\nroot: intro\nchapters:\n${files.map((f) => `  - file: ${f}\n`).join('')}`;
+    /** The PR takes `old` out; `main` has gained `new` beside it. */
+    const moved = (extra: Partial<Scenario['target']> = {}, source = TOC_AFTER) =>
+      rebaseScenario({
+        source: { [`${TOC}@${SOURCE_SHA}`]: source },
+        target: {
+          ...rebaseScenario().target,
+          [`${TOC}@${BASE}`]: toc('a', 'old', 'new'),
+          ...extra,
+        } as Scenario['target'],
+      });
+    const written = (log: RunLog) => log.trees[0].tree.find((file) => file.path === TOC)?.content;
+
+    it('keeps the lecture that main gained, and still takes out the one the PR deletes', () => {
+      const run = runRebase('toc-main-gained', moved());
+      const log = checkedLog(run, 0);
+
+      expect(written(log)).toBe(toc('a', 'new'));
+      expect(log.modelRequests).toBe(0);
+      expect(run.stdout).toContain(`${TOC}: merged with what main changed since this PR opened`);
+    });
+
+    it('stops, with the re-run advice, when the file the PR opened on cannot be read', () => {
+      const run = runRebase('toc-baseline-502', moved({ [`${TOC}@${OLD_BASE}`]: { status: 502 } }));
+      const log = checkedLog(run, 1);
+
+      expect(log.trees).toEqual([]);
+      expect(log.refUpdates).toEqual([]);
+      expect(log.comments[0].body).toContain(
+        `Could not read ${TOC} at this PR's baseline ${OLD_BASE_SHORT} (status 502: HTTP 502)`
+      );
+      expect(log.comments[0].body).toContain('re-run the failed rebase workflow run');
+    });
+
+    it('stops, and says why, when the two cannot be merged', () => {
+      const run = runRebase('toc-clash', moved({ [`${TOC}@${BASE}`]: toc('new') }, toc('x')));
+      const log = checkedLog(run, 1);
+
+      expect(log.trees).toEqual([]);
+      expect(log.refUpdates).toEqual([]);
+      expect(log.modelRequests).toBe(0);
+      expect(log.comments[0].body).toContain(
+        `${TOC}: Error: main and this PR have both changed it, and a person has to merge the two: ` +
+          'they changed the same lines, and x has no neighbour'
+      );
+    });
+
+    it.each([
+      ['records no baseline', 'toc-no-baseline', { targetBaseSha: '' }, {}],
+      [
+        'opened before the edition had one',
+        'toc-404',
+        {},
+        { [`${TOC}@${OLD_BASE}`]: { status: 404 } },
+      ],
+    ])(
+      "takes the source's file, with a warning, when the PR %s",
+      (_what, name, metadata, extra) => {
+        const scenario = moved(extra);
+        scenario.openPulls[0].body = bodyFor({ ...METADATA, ...metadata });
+        const run = runRebase(name, scenario);
+
+        expect(written(checkedLog(run, 0))).toBe(TOC_AFTER);
+        expect(run.stdout).toMatch(
+          /::warning::lectures\/_toc\.yml: the edition's file when this PR/
+        );
+      }
+    );
+  });
+
   it('fails the same way when the ToC read fails', () => {
     const run = runRebase(
       'source-toc-502',

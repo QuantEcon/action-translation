@@ -2,7 +2,7 @@
 
 import * as fs from 'fs';
 import * as os from 'os';
-import { mergeTocs } from '../toc-merge.js';
+import { mergeTocs, rebuildToc } from '../toc-merge.js';
 
 const toc = (root: string, ...files: string[]) =>
   `format: jb-book\nroot: ${root}\nchapters:\n${files.map((f) => `- file: ${f}\n`).join('')}`;
@@ -127,5 +127,123 @@ describe('mergeTocs', () => {
     mergeTocs(FORK, `${FORK}- file: g\n`, FORK);
     expect(() => mergeTocs(FORK, `${FORK}- file: g\n`, `${FORK}- file: h\n`)).toThrow();
     expect(left()).toEqual(before);
+  });
+});
+
+/** The ToC of a PR rebuilt on a `main` that has moved since the PR opened (#259). */
+describe('rebuildToc', () => {
+  const small = (...files: string[]) => toc('intro', 'a', ...files, 'z');
+
+  it("is the source's file when main's has not changed since the PR opened", () => {
+    // Not even read: a layout the reader does not know is mirrored as before.
+    const unknown = 'format: other\nroot: intro\n';
+    expect(rebuildToc(unknown, unknown, small('x'))).toBe(small('x'));
+  });
+
+  it('merges changes made at different places line by line', () => {
+    const main = toc('intro', 'a', 'main_new', 'b', 'c', 'd', 'e', 'f');
+    const source = toc('intro', 'a', 'b', 'c', 'd', 'e', 'pr_new', 'f');
+    expect(rebuildToc(FORK, main, source)).toBe(
+      toc('intro', 'a', 'main_new', 'b', 'c', 'd', 'e', 'pr_new', 'f')
+    );
+  });
+
+  // Every case below changes the same lines on both sides, which git leaves to a person.
+  it.each([
+    ['the older PR merged first', small('x'), small('x', 'y'), small('x', 'y')],
+    ['the newer PR merged first', small('x', 'y'), small('x'), small('x', 'y')],
+  ])('keeps two neighbouring new lectures when %s', (_when, main, source, want) => {
+    expect(() => mergeTocs(small(), main, source)).toThrow('they changed the same lines');
+    expect(rebuildToc(small(), main, source)).toBe(want);
+  });
+
+  const ENDS = (...files: string[]) => toc('intro', 'a', ...files);
+  it.each([
+    ['deletes', ENDS(), ENDS('new')],
+    ['renames', ENDS('moved'), ENDS('moved', 'new')],
+    ['replaces with two', ENDS('x', 'y'), ENDS('x', 'y', 'new')],
+  ])('keeps a lecture added beside one the PR %s', (_what, source, want) => {
+    const main = ENDS('old', 'new');
+    expect(() => mergeTocs(ENDS('old'), main, source)).toThrow('they changed the same lines');
+    expect(rebuildToc(ENDS('old'), main, source)).toBe(want);
+  });
+
+  it('puts an entry ahead of the next one when none before it is there', () => {
+    const [fork, main, source] = [
+      ['old', 'b'],
+      ['new', 'b'],
+      ['x', 'b'],
+    ];
+    const want = toc('intro', 'new', 'x', 'b');
+    expect(rebuildToc(toc('intro', ...fork), toc('intro', ...main), toc('intro', ...source))).toBe(
+      want
+    );
+  });
+
+  const book = (one: string, two: string) =>
+    `format: jb-book\nroot: intro\nparts:\n- caption: 一\n  chapters:\n${one}` +
+    `- caption: 二\n  chapters:\n${two}`;
+
+  it("takes the source's file as it is when it has all of main's, a part it adds included", () => {
+    const part = '- caption: New\n  chapters:\n  - file: y\n';
+    const [fork, main] = ['', '  - file: x\n'].map((x) =>
+      book('  - file: a\n', `  - file: b\n${x}`)
+    );
+    const source = main.replace('- file: x\n', '- file: x\n    title: X\n') + part;
+    expect(() => mergeTocs(fork, main, source)).toThrow('they changed the same lines');
+    expect(rebuildToc(fork, main, source)).toBe(source);
+  });
+
+  it("keeps an entry in its own part, with its lines, at that file's indent", () => {
+    const fork = book('    - file: a\n    - file: old\n', '    - file: b\n');
+    const main = book('    - file: a\n    - file: new\n', '    - file: b\n');
+    const source = book(
+      '  - file: a\n  # said of x\n  - file: "x"  # why\n    title: 十\n\n    sections:\n    - file: x_1\n',
+      '  - file: b\n'
+    );
+    expect(rebuildToc(fork, main, source)).toBe(
+      book(
+        '    - file: a\n    - file: "x"  # why\n      title: 十\n\n      sections:\n      - file: x_1\n    - file: new\n',
+        '    - file: b\n'
+      )
+    );
+  });
+
+  it('takes an entry out whether or not it is written with its extension', () => {
+    const [fork, main] = [ENDS('old.md'), ENDS('old.md', 'new')];
+    expect(rebuildToc(fork, main, ENDS())).toBe(ENDS('new'));
+  });
+
+  it.each([
+    [
+      'an entry with no neighbour on main, as in a part the PR adds',
+      book('  - file: a\n  - file: old\n', '  - file: b\n'),
+      book('  - file: a\n  - file: new\n', '  - file: b\n'),
+      book('  - file: a\n', '  - file: x\n'),
+      "they changed the same lines, and x has no neighbour in the default branch's file to go beside",
+    ],
+    [
+      'an entry that brings a lecture main has elsewhere',
+      ENDS('old', 'b'),
+      ENDS('new', 'b'),
+      `${ENDS('x')}  sections:\n  - file: b\n`,
+      'they changed the same lines, and merged entry by entry, it lists b twice',
+    ],
+    [
+      'a removed entry with one nested under it that stays',
+      `${ENDS('old')}  sections:\n  - file: b\n`,
+      `${ENDS('new', 'old')}  sections:\n  - file: b\n`,
+      ENDS('x', 'b'),
+      'it does not list b',
+    ],
+    [
+      'a layout the reader does not know',
+      'format: other\nroot: intro\n',
+      'format: other\nroot: main\n',
+      'format: other\nroot: pr\n',
+      "the default branch's file cannot be checked (_toc.yml has format 'other'",
+    ],
+  ])('leaves %s to a person', (_what, fork, main, source, why) => {
+    expect(() => rebuildToc(fork, main, source)).toThrow(why);
   });
 });
