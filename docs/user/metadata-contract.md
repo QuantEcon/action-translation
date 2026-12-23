@@ -135,8 +135,8 @@ Embedded at the end of the review comment (the comment whose first line is the `
 | `scores` | object | Per-criterion scores (1–10), the weighted `translation` composite (0.35 accuracy / 0.25 fluency / 0.25 terminology / 0.15 formatting), the `diff` score ((passed checks ÷ 4) × 10), and `overall` (translation × 0.7 + diff × 0.3 — a trending signal, not a gate) |
 | `diffChecks` | object | The four boolean diff checks |
 | `diffCheckSources` | object (optional) | Provenance of each `diffChecks` entry — `deterministic` (computed by the engine) or `model` (the reviewer's judgement). Absent before v0.23.0; see below for how to read absence |
-| `syntaxErrorCount` | number | MyST/markdown syntax errors found |
-| `findings[]` | array | Structured findings, worst first, capped at 20 |
+| `syntaxErrorCount` | number | MyST/markdown syntax errors found. 0 also when the reviewer's `syntaxErrors` was not an array; the PR then routes to `editor` by the reason `syntaxErrors payload missing or malformed (fail-closed)`, so read the reason beside a 0 |
+| `findings[]` | array | Structured findings, worst first, capped at 20. The cap applies to what is published, not to the gate: `recommendation` counts every finding, so a count in `recommendationReasons` can be higher than what the array holds |
 
 ### Findings
 
@@ -148,7 +148,7 @@ Embedded at the end of the review comment (the comment whose first line is the `
 | `location` | Free text (section heading or short quote), or `null` |
 | `description` / `suggestion` | Free text; `suggestion` may be `null` |
 
-`findings[]` is the complete issue list — model findings, syntax errors and diff-quality issues all appear in it — but severity is assigned differently by source:
+`findings[]` is one list for every source — model findings, syntax errors and diff-quality issues all appear in it, up to the cap — but severity is assigned differently by source:
 
 | Source | Recorded as | Gates? |
 |---|---|---|
@@ -156,9 +156,11 @@ Embedded at the end of the review comment (the comment whose first line is the `
 | Syntax errors | `blocker` / `syntax` | yes (and `syntaxErrorCount` gates independently) |
 | Diff-quality issues | `minor` / `structure` | **no** — see below |
 | Deterministic check failures | `minor` / `structure` | **no** — their `diffChecks` boolean gates instead, so gating here would double-count |
-| Model-asserted check failures | `minor` / `diff-check` | **yes** — and the failure also gates by a reason of its own, so the cap of 20 cannot drop it ([#477](https://github.com/QuantEcon/action-translation/issues/477)) |
+| Model-asserted check failures | `minor` / `diff-check` | **yes** — and the failure also gates by a reason of its own, so it can be read from the reasons when the cap of 20 drops the finding ([#477](https://github.com/QuantEcon/action-translation/issues/477)) |
 
 **A reviewer finding's file is checked against its quotes** ([#223](https://github.com/QuantEcon/action-translation/issues/223)). The reviewer has filed a finding under one lecture while quoting another of the same PR. On a PR that reviews more than one file, the engine takes the text a reviewer finding quotes in its `description` (never its `suggestion`, which proposes text rather than quoting it): in backticks, or in straight, curly, CJK corner-bracket or guillemet quotation marks, each at least 6 characters once normalised. A straight quote or a curly single quote opens only where no letter or digit comes before it and closes only where none follows, so an apostrophe or an inch mark opens nothing. It looks for each quote in every reviewed file's English and translation, before and after the PR. Both sides are compared normalised: compatibility forms folded (NFKC, so full-width Latin, digits and punctuation read as half-width, and U+00A0 and U+202F as spaces), a MyST role's `{name}` prefix, backticks, `*` and emphasis `_` removed, curly apostrophes read as straight ones, runs of whitespace collapsed, and case ignored; a quote with CJK characters is compared with all whitespace removed, so a hard-wrapped line or spacing around inline math does not hide it. The finding moves to another reviewed file, with `location` set to `null` since it described the wrong file, only when all of these hold: the named file has both an English and a translated text; no quote is in the named file, which is also searched with all whitespace removed; every quote found is in that one other file and in no third; the evidence is two quotes found there, or one of at least 20 characters; and no quote is found nowhere, except one beside two or more found there (as in the #223 finding, which quoted two passages of the other lecture and its own proposed wording). Otherwise the finding stays as the reviewer wrote it, so a quote common to several lectures, a glossary term, a short phrase, or a quote of the named file that the comparison misses never moves one. Severity, category and text never change and no finding is dropped, so routing is unchanged; each move is logged in the review run. Verdicts written before this check may attribute such a finding to the wrong file, so per-file counts across that boundary are not comparable. A finding left where it is keeps its file and location, which may still be wrong. One quote of 20 characters or more found only in another file can still move a finding that only cites that file, such as one saying the named lecture is inconsistent with a phrase the other uses.
+
+**The gate counts findings before the cap.** Up to v0.35.0 it counted them after it, so a gating `minor` finding that sorted after 20 others was dropped and the verdict could read `auto-merge`. For verdicts from those versions, treat one that reads `auto-merge` with exactly 20 entries in `findings[]` as unproven. Those versions also read a `syntaxErrors` reply that was not an array as no errors, and nothing in the block shows it: only the raw reply would. The comment's **Suggestions** list has the same cap, and says how many findings it leaves out.
 
 Diff-quality issues are recorded at `minor`/`structure`, which is not a gating combination. `evaluateDiff` returns free prose with no severity concept, and in practice it mixes real observations with narration and self-correction. The strings are kept in `findings[]` for visibility, not as a signal. Treating that prose as gating would both bury the real signal and bias the shadow-phase calibration data.
 
@@ -187,7 +189,7 @@ The split exists because these booleans gate absolutely but were all model outpu
 
 - `verdict` is `PASS` and `syntaxErrorCount` is 0
 - every `deterministic` diff check passes, and no `model` diff check reported failure (the latter arrives as a gating `diff-check` finding and a `model-asserted check failed` reason)
-- the findings payload was well-formed
+- the findings payload and the `syntaxErrors` payload were both well-formed
 - zero `blocker` or `major` findings (any category)
 - zero `minor` findings in the gating categories `accuracy`, `terminology`, `syntax`, `diff-check`, `other`
 - every criterion meets its floor **and sits within the 1–10 scale** — provisionally accuracy ≥ 9, terminology ≥ 9, fluency ≥ 8, formatting ≥ 8, to be calibrated from shadow-mode data

@@ -1,3 +1,8 @@
+> **Partly superseded 2026-12-22** by `D-2026-12-22-the-review-gate-counts-every-finding`: the
+> last consequence no longer holds. The gate counts every finding, before the cap, so a new gating
+> `minor` finding needs no reason of its own. The reason added here stays. That record waits for
+> @mmcky's ruling, and this note takes effect with it.
+
 # A model-reported diff-check failure gates by a reason of its own
 
 **Context**: Since #148 a diff check the model judges (`scopeCorrect`, `positionCorrect`) does

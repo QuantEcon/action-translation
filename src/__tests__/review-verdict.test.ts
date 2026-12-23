@@ -146,7 +146,7 @@ describe('normalizeFindings', () => {
     expect(findings[0].file).toBe('lectures/cobweb.md');
   });
 
-  it('sorts worst-first so the cap can never drop the most severe finding', () => {
+  it('sorts worst-first and keeps every finding: the gate counts them, the block caps them', () => {
     const raw = [
       ...Array.from({ length: 25 }, (_, i) => ({
         severity: 'nit',
@@ -156,8 +156,10 @@ describe('normalizeFindings', () => {
       { severity: 'blocker', category: 'accuracy', description: 'meaning inverted' },
     ];
     const { findings } = normalizeFindings(raw, undefined, FILES);
-    expect(findings.length).toBe(20);
+    expect(findings.length).toBe(26);
     expect(findings[0].severity).toBe('blocker');
+    expect(sortAndCapFindings(findings)).toHaveLength(20);
+    expect(sortAndCapFindings(findings)[0].severity).toBe('blocker');
   });
 });
 
@@ -175,6 +177,7 @@ const CLEAN_INPUT = {
     headingMapCorrect: true,
   },
   syntaxErrorCount: 0,
+  syntaxErrorsMalformed: false,
   findings: [] as ReviewFinding[],
   findingsMalformed: false,
 };
@@ -299,6 +302,12 @@ describe('computeRecommendation', () => {
     const out = computeRecommendation({ ...CLEAN_INPUT, findingsMalformed: true });
     expect(out.recommendation).toBe('editor');
     expect(out.reasons.join()).toContain('malformed');
+  });
+
+  it('routes a malformed syntaxErrors payload to editor', () => {
+    const out = computeRecommendation({ ...CLEAN_INPUT, syntaxErrorsMalformed: true });
+    expect(out.recommendation).toBe('editor');
+    expect(out.reasons).toEqual(['syntaxErrors payload missing or malformed (fail-closed)']);
   });
 
   it('blocker and major findings gate in any category', () => {
@@ -1141,6 +1150,32 @@ describe('reviewPR verdict block emission', () => {
     expect(captured.comment).toContain('**Shadow gate**: would auto-merge');
   });
 
+  // A reply that reports its syntax errors in another shape was read as
+  // reporting none, so a review that had just said "unclosed fence" could
+  // record auto-merge.
+  it.each([
+    ['a bare string', 'Unclosed code fence in the Model section'],
+    ['an object', { line: 12, error: 'unclosed code fence' }],
+    ['a number', 1],
+    ['null', null],
+    ['a missing key', undefined],
+  ])('a syntaxErrors payload that is not an array fails closed: %s', async (_shape, value) => {
+    const captured: { comment?: string } = {};
+    const reply: Record<string, unknown> = { ...CLEAN_RESPONSE, syntaxErrors: value };
+    if (value === undefined) delete reply.syntaxErrors;
+    const result = await runReview(reply, 'shadow', captured);
+
+    expect(result.recommendation).toBe('editor');
+    expect(result.wouldAutoMerge).toBe(false);
+    const block = parseReviewVerdict(captured.comment!);
+    expect(block!.recommendation).toBe('editor');
+    expect(block!.recommendationReasons).toEqual([
+      'syntaxErrors payload missing or malformed (fail-closed)',
+    ]);
+    // Nothing was counted, so the count says nothing: the reason does.
+    expect(block!.syntaxErrorCount).toBe(0);
+  });
+
   // Both model calls are paid for by the time the comment is built, so a
   // `summary` of another shape must not lose the review (#257).
   it.each([
@@ -1326,10 +1361,76 @@ describe('reviewPR verdict block emission', () => {
     expect(parsed!.findings).toHaveLength(20);
     expect(parsed!.findings.some((f) => f.category === 'diff-check')).toBe(false);
     expect(parsed!.diffChecks.scopeCorrect).toBe(false);
-    // And the verdict still routes to a person, by the reason.
+    // And the verdict still routes to a person, by the reason and by the
+    // finding, which the gate counts although it is not published.
     expect(result.recommendation).toBe('editor');
     expect(result.wouldAutoMerge).toBe(false);
-    expect(result.recommendationReasons).toEqual(['model-asserted check failed: scopeCorrect']);
+    expect(result.recommendationReasons).toEqual([
+      'model-asserted check failed: scopeCorrect',
+      expect.stringMatching(/^1 minor finding\(s\) in gating categories/),
+    ]);
+  });
+
+  // The cap bounds the comment, not the gate. A gating minor that sorts after
+  // twenty other minors was cut before the rubric counted anything, so the
+  // review recorded auto-merge over an accuracy finding of its own.
+  it('counts a gating finding past the twenty that are recorded', async () => {
+    const captured: { comment?: string } = {};
+    const findings = [
+      ...Array.from({ length: 20 }, (_, i) =>
+        finding({ severity: 'minor', category: 'fluency', description: `Fluency nit ${i + 1}.` })
+      ),
+      finding({ severity: 'minor', category: 'accuracy', description: 'Sign of the tax flipped.' }),
+    ];
+    const result = await runReview({ ...CLEAN_RESPONSE, findings }, 'shadow', captured);
+
+    expect(result.recommendation).toBe('editor');
+    expect(result.wouldAutoMerge).toBe(false);
+    const block = parseReviewVerdict(captured.comment!);
+    expect(block!.recommendation).toBe('editor');
+    expect(block!.recommendationReasons).toEqual([
+      expect.stringMatching(/^1 minor finding\(s\) in gating categories/),
+    ]);
+    // What is published stays bounded, and says that it is not everything.
+    expect(block!.findings).toHaveLength(20);
+    expect(captured.comment!.match(/^- \*\*\[minor/gm)).toHaveLength(20);
+    expect(captured.comment).toContain(
+      '- 1 more finding(s) are not listed here. The routing above counts them.'
+    );
+  });
+
+  // The engine's own findings are added after the model's, so the block needs
+  // the sort as well as the cut, or its worst entry would be the one left out.
+  it('publishes a syntax error ahead of twenty minor findings', async () => {
+    const captured: { comment?: string } = {};
+    const findings = Array.from({ length: 20 }, () => finding());
+    const syntaxErrors = ['Unclosed code fence in the Model section'];
+    await runReview({ ...CLEAN_RESPONSE, findings, syntaxErrors }, 'shadow', captured);
+
+    const published = parseReviewVerdict(captured.comment!)!.findings;
+    expect(published).toHaveLength(20);
+    expect(published[0]).toMatchObject({ severity: 'blocker', category: 'syntax' });
+  });
+
+  it('counts every finding in the reasons and keeps the comment postable', async () => {
+    const captured: { comment?: string } = {};
+    const findings = Array.from({ length: 300 }, (_, i) =>
+      finding({ severity: 'major', category: 'accuracy', description: `${i} ${'x'.repeat(900)}` })
+    );
+    const result = await runReview({ ...CLEAN_RESPONSE, findings }, 'off', captured);
+
+    expect(result.recommendationReasons).toEqual(['300 major finding(s)']);
+    expect(parseReviewVerdict(captured.comment!)!.findings).toHaveLength(20);
+    // GitHub refuses a comment above 65,536 characters.
+    expect(captured.comment!.length).toBeLessThan(65536);
+  });
+
+  it('says nothing about unlisted findings when all of them are listed', async () => {
+    const captured: { comment?: string } = {};
+    const findings = Array.from({ length: 20 }, () => finding());
+    await runReview({ ...CLEAN_RESPONSE, findings }, 'off', captured);
+    expect(captured.comment!.match(/^- \*\*\[minor/gm)).toHaveLength(20);
+    expect(captured.comment).not.toContain('not listed here');
   });
 
   it('a deterministic diffCheck still gates as a check, naming itself', async () => {
