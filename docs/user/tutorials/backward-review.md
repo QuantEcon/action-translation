@@ -48,6 +48,8 @@ This gives you context on which files are aligned, outdated, or structurally dif
 
 :::{note}
 This tutorial uses `lecture-intro.zh-cn` as the target repo name. This is the *actual* name of the QuantEcon Chinese translation repo — it doesn't follow the `{source}.{lang}` convention that `translate setup` uses (which would produce `lecture-python-intro.zh-cn`). Real-world repo names may vary from the setup default.
+
+The commands take the language from the target repo's `.translate/config.yml`. If yours has none, add `-l zh-cn` to each `status` and `backward` command here (see [Target language](../cli-reference.md#target-language)).
 :::
 
 ---
@@ -83,7 +85,7 @@ Result: 📋 2 SUGGESTION(S)
   1. [BUG_FIX] (0.92) — Fixed off-by-one in equilibrium formula
   2. [CLARIFICATION] (0.71) — Added convergence condition explanation
 
-Report written to: reports/lecture-python-intro/backward-2026-03-16/cobweb.md
+Report written to: reports/cobweb.md
 ```
 
 ### Bulk analysis (all files)
@@ -106,10 +108,10 @@ A progress bar shows status:
 
 ### Output structure
 
-Reports are saved to a timestamped folder:
+Each run's reports are saved to a folder of its own, named for the date and the language (a second run on the same day ends in `-2`):
 
 ```
-reports/lecture-python-intro/backward-2026-03-16/
+reports/lecture-python-intro/backward-2026-03-16-zh-cn/
 ├── _summary.md           # Aggregate overview
 ├── _summary.json         # Machine-readable summary (with --json)
 ├── .resync/              # Machine-readable data for review command
@@ -137,7 +139,7 @@ npx translate backward ... --json
 # Use test mode (no LLM calls, deterministic mock responses)
 npx translate backward ... --test
 
-# Resume an interrupted bulk run
+# Resume an interrupted bulk run of this source and language
 npx translate backward ... --resume
 ```
 
@@ -148,7 +150,7 @@ npx translate backward ... --resume
 Open the summary report to get an overview:
 
 ```bash
-cat reports/lecture-python-intro/backward-2026-03-16/_summary.md
+cat reports/lecture-python-intro/backward-2026-03-16-zh-cn/_summary.md
 ```
 
 The summary shows:
@@ -160,7 +162,7 @@ The summary shows:
 Review individual file reports for details:
 
 ```bash
-cat reports/lecture-python-intro/backward-2026-03-16/cobweb.md
+cat reports/lecture-python-intro/backward-2026-03-16-zh-cn/cobweb.md
 ```
 
 Each report includes:
@@ -191,7 +193,7 @@ Preview all suggestions without creating any Issues:
 
 ```bash
 npx translate review \
-  reports/lecture-python-intro/backward-2026-03-16 \
+  reports/lecture-python-intro/backward-2026-03-16-zh-cn \
   --dry-run
 ```
 
@@ -220,7 +222,7 @@ When you're ready to create Issues in the source repo:
 
 ```bash
 npx translate review \
-  reports/lecture-python-intro/backward-2026-03-16 \
+  reports/lecture-python-intro/backward-2026-03-16-zh-cn \
   --repo QuantEcon/lecture-python-intro
 ```
 
@@ -331,7 +333,7 @@ npx translate backward \
 
 # Review and create Issues
 npx translate review \
-  reports/lecture-python-intro/backward-2026-03-16 \
+  reports/lecture-python-intro/backward-2026-03-16-zh-cn \
   --repo QuantEcon/lecture-python-intro
 ```
 
@@ -346,7 +348,7 @@ npx translate backward \
   --resume
 ```
 
-The checkpoint in `.resync/_progress.json` tracks which files are complete.
+The checkpoint in `.resync/_progress.json` tracks which files are complete. `--resume` continues the last run of the same source and language, never another edition's (see [Resuming a bulk run](../cli-reference.md#resuming-a-bulk-run)).
 
 ## Next steps
 

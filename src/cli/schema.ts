@@ -196,6 +196,8 @@ export const ProgressErrorSchema = z.object({
 
 export const ProgressCheckpointSchema = z.object({
   schemaVersion: z.string().optional(),
+  source: z.string().optional(), // Absent, with `language`, before #175
+  language: z.string().optional(),
   startedAt: z.string(),
   lastUpdated: z.string(),
   totalFiles: z.number().int().nonnegative(),

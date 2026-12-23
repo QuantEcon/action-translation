@@ -152,6 +152,19 @@ describe('Language Configuration', () => {
     });
   });
 
+  // Every object inherits these, so a plain index or `in` finds them.
+  describe.each(['constructor', '__proto__'])('the inherited name %s', (name) => {
+    it('is not a language', () => {
+      expect(isLanguageSupported(name)).toBe(false);
+      expect(() => validateLanguageCode(name)).toThrow(/Unsupported target language/);
+    });
+
+    it('has the config of an unknown language', () => {
+      expect(getLanguageConfig(name)).toEqual({ code: name, name, additionalRules: [] });
+      expect(formatAdditionalRules(name)).toBe('');
+    });
+  });
+
   describe('validateLanguageCode', () => {
     it('should not throw for supported languages', () => {
       expect(() => validateLanguageCode('zh-cn')).not.toThrow();

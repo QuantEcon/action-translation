@@ -2,7 +2,7 @@
 
 A GitHub Action and CLI tool for managing translations of MyST Markdown documents using Claude AI.
 
-**Version**: v0.26.0 | [Full Documentation](docs/)
+[Full Documentation](docs/) | [Latest release](https://github.com/QuantEcon/action-translation/releases/latest)
 
 ## What it does
 
@@ -76,6 +76,8 @@ npx translate review reports/my-report --dry-run
 npx translate forward -s SOURCE -t TARGET -f intro.md
 npx translate init -s SOURCE -t TARGET --target-language zh-cn --dry-run
 ```
+
+`status`, `backward` and `forward` take the language from the edition's `.translate/config.yml`. For an edition without one, add `-l <code>`.
 
 See the [Quickstart guide](docs/user/quickstart.md) for full setup instructions.
 

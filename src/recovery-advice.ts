@@ -30,6 +30,7 @@
  * text is tested directly.
  */
 
+import * as path from 'path';
 import { isResyncBranch } from './branch-naming.js';
 import { RESYNC_COMMAND } from './inputs.js';
 import type { TranslationSyncMetadata } from './pr-creator.js';
@@ -45,6 +46,7 @@ import {
 import { docsRelativePath } from './sync-scope.js';
 import { stateFileRelativePath } from './cli/translate-state.js';
 import type { AddedLecture, DeletedLecture } from './rebase-plan.js';
+import { tocStem, type RenamedTocEntry } from './sync-delivery.js';
 
 /** A lecture whose sync failed, for the per-lecture recovery lines. */
 export interface FailedLecture {
@@ -106,6 +108,13 @@ export interface FailureIssueInput {
    * is transient more often than not, so they get a resync, not the CLI.
    */
   unreadStates?: UnreadState[];
+  /**
+   * The ToC entries the translation PR leaves for a lecture it did not
+   * deliver, which nothing changes later (#259): a new lecture's entry it left
+   * out (#156), and a failed rename's entry it lists under the new name. Each
+   * gets a line saying what to change by hand, and when.
+   */
+  tocEntries?: { removed: Array<{ file: string; toc: string }>; renamed: RenamedTocEntry[] };
 }
 
 /** A lecture held back because its own state file could not be read (#290). */
@@ -394,7 +403,43 @@ export function buildFailureIssueBody(input: FailureIssueInput): string {
     `### Recovery`,
     '',
     ...failureRecoveryLines(input),
+    ...tocLines(input.tocEntries),
   ].join('\n');
+}
+
+/**
+ * The failure issue's lines for the ToC entries the translation PR leaves for
+ * the lectures it did not deliver (#259), or none. Neither `translate init -f`
+ * nor `translate forward -f` changes a `_toc.yml` the edition has, and a later
+ * sync mirrors the source's ToC only if it changes it, so each is changed by
+ * hand.
+ */
+function tocLines(entries: FailureIssueInput['tocEntries']): string[] {
+  const removed = entries?.removed ?? [];
+  const renamed = entries?.renamed ?? [];
+  if (removed.length === 0 && renamed.length === 0) return [];
+  const stem = (file: string, toc: string) => tocStem(file, path.posix.dirname(toc));
+  return [
+    '',
+    "**The ToC.** The translation PR's `_toc.yml` needs a change by hand for the lectures this " +
+      'run did not deliver: `translate init -f` and `translate forward -f` do not change a ' +
+      "`_toc.yml` the edition has, and a later sync mirrors the source's ToC only when the " +
+      'source PR it syncs changes the ToC.',
+    '',
+    ...removed.map(
+      ({ file, toc }) =>
+        `- \`${stem(file, toc)}\` in \`${toc}\`: this sync left it out, as the edition does not ` +
+        `have \`${file}\`. Add it back where the source's ToC lists it once the lecture is in the ` +
+        'edition.'
+    ),
+    ...renamed.map(
+      (entry) =>
+        `- \`${entry.listed}\` in \`${entry.toc}\`: the translation PR lists the new name, which ` +
+        `the edition does not have. Change it back to \`${entry.edition}\` just before merging ` +
+        `that PR, as a rebase of it undoes the change, and to \`${entry.listed}\` again once ` +
+        'the rename is delivered.'
+    ),
+  ];
 }
 
 /**
@@ -478,9 +523,12 @@ export interface RebaseFailureInput {
    * the rebase for them, and each gets its own advice.
    */
   heldBack?: HeldBackLecture[];
+  /** Each `_toc.yml` that could not be merged with `main`'s (#259). */
+  tocConflicts?: string[];
   /**
-   * With `unreadStates`, `failedReads` or `heldBack`: whether the rebase
-   * failed for anything else too, which keeps the general advice below theirs.
+   * With `unreadStates`, `failedReads`, `heldBack` or `tocConflicts`: whether
+   * the rebase failed for anything else too, which keeps the general advice
+   * below theirs.
    */
   otherErrors?: boolean;
 }
@@ -551,6 +599,20 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
   }
   const unread = input.unreadStates ?? [];
   const failedReads = input.failedReads ?? [];
+  const tocConflicts = input.tocConflicts ?? [];
+  if (tocConflicts.length > 0) {
+    const files = listOf(tocConflicts.map((path) => `\`${path}\``));
+    lines.push(
+      `Merge \`main\` into this PR's branch by hand, and in ${files} keep each lecture that ` +
+        'either side lists and the other did not take out. The rebase translated nothing, and no ' +
+        'lecture needs to be regenerated for this. A later rebase of this PR takes the file from ' +
+        'the source again, not from this branch: it stops here again or, if it can merge the ' +
+        'two by then, replaces your merge. So merge this PR soon after, and read the file again ' +
+        `if a rebase has run in between. A \`${RESYNC_COMMAND}\` does not help here: it writes ` +
+        "the source's file, without what `main` has gained.",
+      ''
+    );
+  }
   // A stop for two translations alone gets only its own advice: regenerating
   // the lecture, or resyncing the source PR, would make a third. A failed
   // read beside it still gets the re-run advice below.
@@ -564,6 +626,14 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
     return lines.slice(0, -1).join('\n');
   }
   const heldBack = input.heldBack ?? [];
+  // Nor does a ToC to merge by hand need a lecture regenerated.
+  if (
+    tocConflicts.length > 0 &&
+    [deleted, unread, failedReads, heldBack].every((others) => others.length === 0) &&
+    !input.otherErrors
+  ) {
+    return lines.slice(0, -1).join('\n');
+  }
   if (heldBack.length > 0) {
     lines.push(
       ...formatRebasePremiseRecovery(
@@ -617,13 +687,16 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
   }
   if (failedReads.length > 0) {
     const one = failedReads.length === 1;
-    // Beside a premise stop, a re-run stops again until that lecture is settled.
+    // Beside a premise stop, a re-run stops again until that lecture is settled,
+    // and beside a ToC to merge by hand it stops there again.
     const rerun =
-      heldBack.length > 0
-        ? `once it reads again, and ${heldBack.length === 1 ? 'the lecture above is' : 'the lectures above are'} ` +
-          'settled, re-run the failed rebase workflow run.'
-        : 'once it reads again, re-run the failed rebase workflow run, which rebuilds this PR ' +
-          'on the current `main`.';
+      tocConflicts.length > 0
+        ? 'but a re-run stops again at the merge above, so settle this in that merge too.'
+        : heldBack.length > 0
+          ? `once it reads again, and ${heldBack.length === 1 ? 'the lecture above is' : 'the lectures above are'} ` +
+            'settled, re-run the failed rebase workflow run.'
+          : 'once it reads again, re-run the failed rebase workflow run, which rebuilds this PR ' +
+            'on the current `main`.';
     lines.push(
       `The rebase stopped before the branch moved, and translated nothing: ` +
         `${one ? 'the read below' : 'each read below'} answered something other than ` +
@@ -643,7 +716,8 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
       'changes in by hand instead.'
   );
   const metadata = input.metadata;
-  if (metadata && metadata.sourcePR > 0) {
+  // A resync would write the source's ToC over what `main` has gained.
+  if (metadata && metadata.sourcePR > 0 && tocConflicts.length === 0) {
     const sourcePr = `${metadata.sourceRepo}#${metadata.sourcePR}`;
     lines.push(
       '',

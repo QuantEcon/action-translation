@@ -250,7 +250,7 @@ When the workflow runs, you'll see a comment on the tracking Issue with a link t
 
 ```bash
 npx translate review \
-  /path/to/backward-report/lecture-python-intro/backward-2026-03-16 \
+  /path/to/backward-report/lecture-python-intro/backward-2026-03-16-zh-cn \
   --repo QuantEcon/lecture-python-intro
 ```
 

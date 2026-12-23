@@ -8,24 +8,48 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## In flight
 
-- **What the review gate counts (branch `fix/review-gate-counts-every-finding`, 2026-12-22):
-  in review.** @mmcky approved opening the PR on 2026-12-23; the merge is a separate go, after
-  v0.35.0. A `syntaxErrors` reply that is not an array fails closed, and the gate counts every
-  finding, with the 20 limit kept for what is published (record
+- **What the review gate counts (#507, for the release after v0.35.0).** A `syntaxErrors`
+  reply that is not an array fails closed, and the gate counts every finding, with the 20 limit
+  kept for what is published (record
   `D-2026-12-22-the-review-gate-counts-every-finding`). Both move some shadow verdicts from
   `auto-merge` to `editor` while the shadow window is open. They were first built in #504 and
   were taken out of it. Nothing sent to the model changes. Log
   `2026-12-22-review-gate-counts-every-finding`.
+- **CLI safety, PR 6 of the order (#505, for the release after v0.35.0).** `status`,
+  `backward` and `forward` read the language from the edition's config and have no default; a
+  bulk `backward` run keeps every earlier one, and `--resume` continues only a run of the same
+  source and language; a run that did nothing exits 1; `-f` stays in the docs folder; `translate
+  setup` writes `docs-folder` into the rebase workflow (record
+  `D-2026-12-22-cli-never-guesses-the-edition`, log `2026-12-22-cli-safety`). #175 stays open
+  for its other findings.
+- **PR 5 of #257, small deterministic changes (#504, for the release after v0.35.0).**
+  The nine items of #257's PR 5, one commit each, and the points of its review. Two more, on what
+  the review gate counts, were built here and reverted: they are not items of #257 and need
+  @mmcky's ruling, so they are #507. What the gate counts is
+  unchanged here. Nothing sent to the model changes for a current model and language: 5,012
+  captured requests are byte for byte the same as at `9ec6a5c`. Two whole-document admissions
+  change before the call (zh-cn's limit falls to 126,528 characters, and a resync counts its
+  source alone). Log `2026-12-22-small-deterministic-fixes`.
+- **Declared equals delivered (#502, for the release after v0.35.0).** PR 4 of the project-review order: #259's boxes 1, 2 and 4, with #256's defects 1 and 5. A sync computes one record, each file delivered (with its companions), failed or explained, in `src/sync-delivery.ts`; the metadata `files`, the commit and the PR body come from it, every undelivered file is listed under **Files Failed**, and an unexplained file or an unaccounted path fails the run. Metadata gains an optional `failed` list, whose `isNew` paths rebase keeps out of a rebuilt ToC. Its review follow-up (#502): a failed new lecture's ToC entry is left for the editor to add back, named in the body and the failure issue; a failed rename beside a ToC change gets a warning, not a repair (#259's third box); a new lecture a check held back is treated as new, and a rename only when the edition answers 404 for both its names. Record `D-2026-12-22-companions-accounted-not-declared`; log `2026-12-22-declared-equals-delivered`. Four scenarios ran live on the zh-cn test lane on 2026-12-23 (its log).
+- **A rebuilt PR's `_toc.yml` (#259's ToC box, in part; for the release after v0.35.0).** A rebuild
+  took the source's ToC at the PR's own commit, so a PR rebuilt after a later one had merged dropped
+  that one's lectures. It now merges in what `main` gained since the PR opened (record
+  `D-2026-12-23-a-rebuilt-toc-is-merged-with-main`). Sync mode still writes the source's ToC.
+  Editions still merge sync PRs oldest first: out of order, the older one's rebase can stop (#276,
+  #287). Log `2026-12-23-rebuilt-toc`.
+- **A rebase's commit is retried when GitHub does not see its new tree yet** (for the release after
+  v0.35.0). It stopped one PR of the second v0.35.0 rebase on lecture-python.zh-cn. Log
+  `2026-12-23-commit-retry`.
 - **Rebase and the bibliography, #368 (#503, merged 2026-12-23 as `9c1c830`, in v0.35.0).** Two
   defects. A rebuild dropped the `.bib` entries of the lectures a PR adds
   (QuantEcon/lecture-python.zh-cn#340, #337, #320 and #315 lost theirs on 2026-12-22); it now carries
   them, and restores them on the next rebuild. A PR in conflict on the bibliography alone was
   skipped; rebase now merges `main` into its branch, with no model call and no rebuild, so hand
   edits are kept (record `D-2026-12-22-bibliography-overlap-merges-main`). Ten zh-cn sync
-  PRs declare lectures their diff does not hold, 26 in all; the merge's comment names them. A
-  `_toc.yml` both sides changed is merged too, in its own commit. Log
-  `2026-12-22-rebase-bibliography`.
-- **zh-cn parentheses and role spacing (#499, merged 2026-12-22 as `9ec6a5c`, in v0.35.0).** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changes, so v0.35.0 needs the full gate and §4b's rate-check where the key is.
+  PRs declared lectures their diff did not hold, 26 in all on 2026-12-22; the merge's comment names
+  them, and v0.35.0's first rebase there brought some back. A `_toc.yml` both sides changed is
+  merged too, in its own commit. Log `2026-12-22-rebase-bibliography`.
+- **zh-cn parentheses and role spacing (#499, merged 2026-12-22 as `9ec6a5c`, in v0.35.0).** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changed with it, so v0.35.0 had the full gate and §4b's rate check, and passed both.
 - **#344 `sync-scope: existing` — #376 (2026-10-19), released in v0.30.0 (2026-10-22)**; #344
   is closed. A partial edition syncs only the lectures that have a state file on its default
   branch; the check lives in `src/sync-scope.ts` so D2 (#259) can reuse it, and the input is a
@@ -364,16 +388,19 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## Next
 
-**Resume here (2026-12-23, v0.35.0's release PR open):**
+**Resume here (2026-12-23, v0.35.0 released):**
 
-*Next*: **v0.35.0** carries everything since v0.34.1: #493, #496, #497, #498, #499 and #503. Until
-it is released the editions run `@v0` at v0.34.1. §4b runs at `9c1c830`, before the tag, because
-#499 changes the zh-cn request; it stands for the tag as long as nothing that reaches a request
-differs from that commit. After the PR merges, each on @mmcky's go: tag; §4a at the tag with
-`check-state-keys.mjs --expect-full`; a rebase exercise on the zh-cn test lane with a `_toc.yml`
-both sides changed, since the gate never runs rebase mode and #503's ToC merge has not run live;
-`v0`; the `@v0` smoke; `gh release create`. #502, #504 and #505 merge after it, and
-so does #501, whose zh-cn glossary terms would otherwise put the tag outside what §4b measured.
+*Released, 2026-12-23*: **v0.35.0 is released** (#506, `a167e1b`), and `v0` points at it. It carries
+#493, #496, #497, #498, #499 and #503. §4b read 0 of 36, run at `9c1c830` before the tag; §4a
+read 84 of 84, 83 PASS and #375's WARN, and `state keys kept: 42 across 84 PRs — PASS`; a rebase test
+at the tag and the `@v0` smoke passed. The first rebase on an edition, after
+QuantEcon/lecture-python.zh-cn#311 merged, ran with no error. Log `2026-12-23-v0350-release`.
+
+*Next*: the PRs the release held back have merged. Editions merge sync PRs oldest first: out of order, the older
+one's rebase stops (#276, #287), or drops the newer one's lecture from `_toc.yml` (#259). #508
+(merged, `f2bf941`) removes only the second reason, and editions get it with the release after
+v0.35.0. #501 waits on the native reader. All seven editions' rebase
+workflows still need `source-repo` and `queue: max`: edition work, not assigned.
 
 **Before it (2026-12-22, v0.34.1 released and the order's first PR merged):**
 
@@ -614,7 +641,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- On `fix/review-gate-counts-every-finding`, with `main` at `a167e1b` merged in: **3,430 tests across 94 suites**. At `a167e1b` (#506, v0.35.0) and `9c1c830` (#503): 3,419 across 94. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- With #507 merged: **3,708 tests across 96 suites**. At `2b49614` (#505): 3,697 across 96. At `facc5e2` (#504): 3,644 across 95. At `b63d777` (#502): 3,534 across 95. At `b6c82f8` (#510): 3,459 across 94. At `f2bf941` (#508): 3,458 across 94. At v0.35.0 (`a167e1b`), as at `9c1c830` (#503): 3,419 across 94. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the

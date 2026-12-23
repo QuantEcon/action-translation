@@ -100,7 +100,7 @@ export function parseLocalizationRules(input: string): RuleId[] {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const invalid = ids.filter((id) => !RULES[id as RuleId]);
+  const invalid = ids.filter((id) => !Object.hasOwn(RULES, id));
   if (invalid.length > 0) {
     throw new Error(
       `Unknown localization rule(s): ${invalid.join(', ')}. ` +
@@ -128,6 +128,11 @@ export function buildLocalizationPrompt(rules: RuleId[], targetLanguage: string)
 // LANGUAGE-SPECIFIC EXAMPLES
 // ============================================================================
 
+/** A language's own entry: a bare index would resolve 'constructor' up the prototype chain. */
+function forLanguage<T>(entries: Record<string, T>, targetLanguage: string): T | undefined {
+  return Object.hasOwn(entries, targetLanguage) ? entries[targetLanguage] : undefined;
+}
+
 function getCommentExample(targetLanguage: string): string {
   const examples: Record<string, string> = {
     'zh-cn': `
@@ -143,7 +148,7 @@ Example:
   Before: # Calculate the steady state
   After:  # 定常状態を計算する`,
   };
-  return examples[targetLanguage] || '';
+  return forLanguage(examples, targetLanguage) ?? '';
 }
 
 // Font config snippets per language.
@@ -157,7 +162,7 @@ FONTPATH = "_fonts/SourceHanSerifSC-SemiBold.otf"  # i18n
 mpl.font_manager.fontManager.addfont(FONTPATH)  # i18n
 mpl.rcParams['font.family'] = ['Source Han Serif SC']  # i18n`,
   };
-  return snippets[targetLanguage] || '';
+  return forLanguage(snippets, targetLanguage) ?? '';
 }
 
 /**
@@ -180,7 +185,7 @@ export function getFontRequirements(targetLanguage: string): FontRequirement[] {
       },
     ],
   };
-  return reqs[targetLanguage] || [];
+  return forLanguage(reqs, targetLanguage) ?? [];
 }
 
 function getFigureLabelExample(targetLanguage: string): string {
@@ -198,5 +203,5 @@ Example:
   Before: ax.set_xlabel('Time')
   After:  ax.set_xlabel('زمان')`,
   };
-  return examples[targetLanguage] || '';
+  return forLanguage(examples, targetLanguage) ?? '';
 }

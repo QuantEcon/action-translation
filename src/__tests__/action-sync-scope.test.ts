@@ -74,7 +74,12 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { parseTranslationSyncMetadata } from '../pr-creator.js';
+import {
+  FILES_FAILED_HEADING,
+  NO_CHANGE_HEADING,
+  parseTranslationSyncMetadata,
+} from '../pr-creator.js';
+import { NOT_DELIVERED_REASONS, NOTHING_TO_CHANGE_REASONS } from '../sync-delivery.js';
 import { LECTURE_MISSING_HEADING, NOT_SYNCED_HEADING } from '../sync-scope.js';
 import {
   MISSING_INCLUDES_HEADING,
@@ -214,6 +219,10 @@ interface Scenario {
   scope: 'all' | 'existing';
   /** Run as a `test-translation` label event with `test-mode: true`. */
   testMode?: boolean;
+  /** Run as an `issue_comment` event: a member's comment on the source PR, with this body. */
+  comment?: string;
+  /** Status every new comment is refused with; accepted when absent. */
+  commentStatus?: number;
   /** Status of the read of the edition repository itself; 200 when absent. */
   editionStatus?: number;
   /**
@@ -383,11 +392,18 @@ function runBundle(name: string, scenario: Scenario): BundleRun {
         pull_request: { ...pullRequest, merged: false },
         repository: { default_branch: 'main' },
       }
-    : {
-        action: 'closed',
-        pull_request: { ...pullRequest, merged: true },
-        repository: { default_branch: 'main' },
-      };
+    : scenario.comment !== undefined
+      ? {
+          action: 'created',
+          issue: { number: PR_NUMBER, pull_request: {} },
+          comment: { body: scenario.comment, author_association: 'MEMBER' },
+          repository: { default_branch: 'main' },
+        }
+      : {
+          action: 'closed',
+          pull_request: { ...pullRequest, merged: true },
+          repository: { default_branch: 'main' },
+        };
   const scenarioPath = file('scenario.json', JSON.stringify(scenario));
   const eventPath = file('event.json', JSON.stringify(event));
   const summaryPath = file('summary.md', '');
@@ -400,7 +416,7 @@ function runBundle(name: string, scenario: Scenario): BundleRun {
     ANTHROPIC_BASE_URL: MODEL_HOST,
     GITHUB_API_URL: GITHUB_API,
     GITHUB_SERVER_URL: SERVER,
-    GITHUB_EVENT_NAME: 'pull_request',
+    GITHUB_EVENT_NAME: scenario.comment === undefined ? 'pull_request' : 'issue_comment',
     GITHUB_EVENT_PATH: eventPath,
     GITHUB_REPOSITORY: SOURCE_REPO,
     GITHUB_SHA: SHA,
@@ -683,7 +699,8 @@ describe("sync-scope in the built bundle's runSync (#344)", () => {
     // predates the input, makes the same requests. Update it when runSync's
     // requests change for another reason, as the lecture set did (#449): it
     // reads the tree and the ToC at the merge commit and, since the PR changes
-    // the ToC, at its parent, and the content fetch reuses the ToC it read.
+    // the ToC, at its parent, and the content fetch reuses the ToC it read. A
+    // rename also reads its new path in the edition (#259).
     // The next test pins the rule #344 adds, which must hold through any such
     // change.
     it('makes the same requests, in the same order, with no scope read', () => {
@@ -696,6 +713,7 @@ describe("sync-scope in the built bundle's runSync (#344)", () => {
           readSource('lectures/c-new.md'),
           readSource('lectures/c.md', `${SHA}^`),
           readEdition('lectures/c.md'),
+          readEdition('lectures/c-new.md'),
           readEdition('lectures/_toc.yml'),
           readEdition('lectures/f.md'),
           readEdition('.translate/state/c-new.md.yml'),
@@ -930,6 +948,9 @@ describe("sync-scope in the built bundle's runSync (#344)", () => {
         expect(itemsUnder(body, LECTURE_MISSING_HEADING)).toEqual([
           '`lectures/d.md`: `.translate/state/d.md.yml`',
         ]);
+        // Left out by scope is not failed (#259).
+        expect(body).not.toContain(FILES_FAILED_HEADING);
+        expect(parseTranslationSyncMetadata(body)?.failed).toBeUndefined();
         expect(pathsUnder(body, '### Files Added')).toEqual([
           'lectures/a-new.md',
           '.translate/state/a-new.md.yml',
@@ -1124,6 +1145,14 @@ describe("sync-scope in the built bundle's runSync (#344)", () => {
           readEdition('.translate/state/e.md.yml'),
         ]);
         expect(log.pulls[0].body).not.toContain(NOT_SYNCED_HEADING);
+      });
+    });
+
+    it('lists the lecture whose scope it could not read as failed, with that reason (#259)', () => {
+      check(run, (log) => {
+        expect(itemsUnder(log.pulls[0].body, FILES_FAILED_HEADING)).toEqual([
+          `❌ \`lectures/e.md\`: ${NOT_DELIVERED_REASONS.scopeUnread}`,
+        ]);
       });
     });
 
@@ -2651,7 +2680,9 @@ describe("the lecture set in the built bundle's runSync (#449)", () => {
     it('reads the edition for the include it lacks, and not for the one this PR delivers', () => {
       check(run, (log) => {
         expect(log.requests).toContain(readEdition('lectures/_admonition/gpu.md'));
-        expect(log.requests).not.toContain(readEdition('lectures/_admonition/x-new.md'));
+        // Its one read is the rename's own, of its new path (#259).
+        const delivered = readEdition('lectures/_admonition/x-new.md');
+        expect(log.requests.filter((request) => request === delivered)).toHaveLength(1);
       });
     });
 
@@ -3081,6 +3112,676 @@ describe("the premise of update mode in the built bundle's runSync (#420)", () =
         expect(errors[0]).toMatch(/^Translation behind: lectures\/a\.md: /);
         expect(log.comments).toEqual([]);
       });
+    });
+
+    it("lists the lecture behind under the PR's Files Failed, with its reason (#259)", () => {
+      check(run, (log) => {
+        expect(itemsUnder(log.pulls[0].body, FILES_FAILED_HEADING)).toEqual([
+          `❌ \`lectures/a.md\`: ${NOT_DELIVERED_REASONS.premiseBehind}`,
+        ]);
+      });
+    });
+  });
+});
+
+describe("declared equals delivered in the built bundle's runSync (#259)", () => {
+  // An existing lecture whose translation fails, beside a pure rename, a ToC
+  // change and a removal of a lecture the edition no longer has. The PR ships
+  // what was delivered, declares only that, and lists the rest with reasons.
+  const TOC_THEN = tocListing('a', 'c', 'gone');
+  const TOC_NOW = tocListing('a', 'c-new');
+  const FAILURE_TITLE = `Translation sync failed for PR #${PR_NUMBER} (ml)`;
+
+  let run: BundleRun;
+  beforeAll(() => {
+    run = runBundle('declared-equals-delivered', {
+      scope: 'all',
+      prFiles: [
+        { filename: 'lectures/a.md', status: 'modified' },
+        { filename: 'lectures/c-new.md', status: 'renamed', previous_filename: 'lectures/c.md' },
+        { filename: 'lectures/_toc.yml', status: 'modified' },
+        { filename: 'lectures/gone.md', status: 'removed' },
+      ],
+      source: {
+        ...changedInSource('lectures/a.md', 'Alpha'),
+        [atMerge('lectures/c-new.md')]: lecture('Charlie'),
+        [atParent('lectures/c.md')]: lecture('Charlie'),
+        [atParent('lectures/gone.md')]: lecture('Gone'),
+        [atMerge('lectures/_toc.yml')]: TOC_NOW,
+        [atParent('lectures/_toc.yml')]: TOC_THEN,
+      },
+      // a.md has its state file, which the run must leave as it is; the
+      // edition has neither gone.md nor its state file. No model reply is
+      // faked, so a.md's translation fails.
+      target: {
+        'lectures/a.md': translated('Alpha'),
+        '.translate/state/a.md.yml': STATE,
+        'lectures/c.md': translated('Charlie'),
+        'lectures/_toc.yml': TOC_THEN,
+      },
+    });
+  }, 90_000);
+
+  it('calls the model for the lecture whose section changed, and for nothing else', () => {
+    check(run, (log) => {
+      expect(log.modelRequests).toBeGreaterThan(0);
+      expect(log.unmocked).toEqual([]);
+      expect(log.crash).toBeNull();
+    });
+  });
+
+  it('commits the delivered files, and neither the failed lecture nor its state file', () => {
+    check(run, (log) => {
+      expect(log.writes.map((w) => w.path)).toEqual([
+        'lectures/c-new.md',
+        '.translate/state/c-new.md.yml',
+        'lectures/_toc.yml',
+      ]);
+      expect(log.deletes.map((d) => d.path)).toEqual(['lectures/c.md']);
+      expect(requestsFor(log, 'lectures/a.md').filter((r) => !r.startsWith('GET '))).toEqual([]);
+    });
+  });
+
+  it('declares the delivered files and nothing else', () => {
+    check(run, (log) => {
+      expect(log.pulls).toHaveLength(1);
+      const { body } = log.pulls[0];
+      expect(declaredFiles(body)).toEqual([
+        { path: 'lectures/c-new.md', type: 'renamed', previousPath: 'lectures/c.md' },
+        { path: 'lectures/_toc.yml', type: 'toc' },
+      ]);
+      expect(parseTranslationSyncMetadata(body)?.failed).toEqual([
+        { path: 'lectures/a.md', type: 'markdown', reason: 'its translation failed' },
+      ]);
+      expect(pathsUnder(body, '### Files Added')).toEqual([
+        'lectures/c-new.md',
+        '.translate/state/c-new.md.yml',
+      ]);
+      expect(pathsUnder(body, '### Files Updated')).toEqual(['lectures/_toc.yml']);
+      expect(pathsUnder(body, '### Files Deleted')).toEqual(['lectures/c.md']);
+    });
+  });
+
+  it('lists the existing lecture that failed, with its reason and the failure issue', () => {
+    check(run, (log) => {
+      const { body } = log.pulls[0];
+      const failed = itemsUnder(body, FILES_FAILED_HEADING) ?? [];
+      expect(failed).toEqual([
+        expect.stringMatching(/^❌ `lectures\/a\.md`: its translation failed: `/),
+      ]);
+      expect(body).toContain(`opens on the source PR, \`${FAILURE_TITLE}\``);
+      // a.md is in the edition, so the PR leaves its ToC entry alone and says
+      // nothing about one.
+      expect(body).not.toContain('new to the edition');
+    });
+  });
+
+  it('lists the removal that had nothing to delete under No Change Required', () => {
+    check(run, (log) => {
+      expect(itemsUnder(log.pulls[0].body, NO_CHANGE_HEADING)).toEqual([
+        `\`lectures/gone.md\`: ${NOTHING_TO_CHANGE_REASONS.absentWithState}`,
+      ]);
+    });
+  });
+
+  it('fails the run with the failure issue the body names, for the failed lecture alone', () => {
+    check(run, (log) => {
+      expect(run.status).toBe(1);
+      expect(log.issues).toHaveLength(1);
+      expect(log.issues[0].title).toBe(FAILURE_TITLE);
+      const errors = issueErrors(log.issues[0]) ?? [];
+      expect(errors).toEqual([expect.stringMatching(/^Error processing lectures\/a\.md: /)]);
+      expect(log.comments).toEqual([]);
+      expect(run.outputs['pr-url']).toBe(PR_URL);
+      expect(run.outputs['files-synced']).toBe('2');
+    });
+  });
+});
+
+describe('the record keeps a passing run green (#259)', () => {
+  // A pure rename, a changed `.md` outside the lecture set, a changed lecture
+  // the PR takes out of the ToC, the ToC change, and the removal of a
+  // `_toc.yml` the edition lacks. Each file is delivered, listed under its own
+  // heading, or needs no change: nothing failed, and the run passes.
+  let run: BundleRun;
+  beforeAll(() => {
+    run = runBundle('passing-record', {
+      scope: 'all',
+      prFiles: [
+        { filename: 'lectures/c-new.md', status: 'renamed', previous_filename: 'lectures/c.md' },
+        { filename: 'lectures/README.md', status: 'modified' },
+        { filename: 'lectures/x.md', status: 'modified' },
+        { filename: 'lectures/_toc.yml', status: 'modified' },
+        { filename: 'lectures/sub/_toc.yml', status: 'removed' },
+      ],
+      source: {
+        [atMerge('lectures/c-new.md')]: lecture('Charlie'),
+        [atParent('lectures/c.md')]: lecture('Charlie'),
+        ...changedInSource('lectures/README.md', 'Readme'),
+        ...changedInSource('lectures/x.md', 'Xray'),
+        [atMerge('lectures/_toc.yml')]: tocListing('c-new'),
+        [atParent('lectures/_toc.yml')]: tocListing('c', 'x'),
+        [atParent('lectures/sub/_toc.yml')]: tocListing('s'),
+      },
+      target: {
+        'lectures/c.md': translated('Charlie'),
+        'lectures/x.md': translated('Xray'),
+        'lectures/_toc.yml': tocListing('c', 'x'),
+      },
+    });
+  }, 90_000);
+
+  it('lists the files left out under their own headings, and no file as failed', () => {
+    check(run, (log) => {
+      expect(log.pulls).toHaveLength(1);
+      const { body } = log.pulls[0];
+      expect(pathsUnder(body, OUTSIDE_SET_HEADING)).toEqual(['lectures/README.md']);
+      expect(pathsUnder(body, TOC_REMOVED_HEADING)).toEqual(['lectures/x.md']);
+      expect(body).not.toContain(FILES_FAILED_HEADING);
+      expect(parseTranslationSyncMetadata(body)?.failed).toBeUndefined();
+    });
+  });
+
+  it('lists the removal of the ToC the edition lacks under No Change Required', () => {
+    check(run, (log) => {
+      expect(itemsUnder(log.pulls[0].body, NO_CHANGE_HEADING)).toEqual([
+        `\`lectures/sub/_toc.yml\`: ${NOTHING_TO_CHANGE_REASONS.absent}`,
+      ]);
+      expect(log.deletes.map((d) => d.path)).toEqual(['lectures/c.md']);
+    });
+  });
+
+  it('declares the delivered files, and passes with a comment and no failure issue', () => {
+    check(run, (log) => {
+      expect(declaredFiles(log.pulls[0].body)).toEqual([
+        { path: 'lectures/c-new.md', type: 'renamed', previousPath: 'lectures/c.md' },
+        { path: 'lectures/_toc.yml', type: 'toc' },
+      ]);
+      expect(run.status).toBe(0);
+      expect(log.issues).toEqual([]);
+      expect(log.comments).toHaveLength(1);
+      expect(run.outputs['files-synced']).toBe('2');
+      expectCleanRun(log);
+    });
+  });
+});
+
+describe('a new lecture that failed beside a ToC change (#156, #259)', () => {
+  const TOC_THEN = tocListing('a', 'b');
+  const TOC_NOW = tocListing('b', 'a', 'n');
+  let run: BundleRun;
+  beforeAll(() => {
+    run = runBundle('failed-new-lecture-toc', {
+      scope: 'all',
+      prFiles: [
+        { filename: 'lectures/n.md', status: 'added' },
+        { filename: 'lectures/_toc.yml', status: 'modified' },
+      ],
+      // No model reply is faked, so the new lecture's translation fails.
+      source: {
+        [atMerge('lectures/n.md')]: lecture('November'),
+        [atMerge('lectures/_toc.yml')]: TOC_NOW,
+        [atParent('lectures/_toc.yml')]: TOC_THEN,
+      },
+      target: { 'lectures/_toc.yml': TOC_THEN },
+    });
+  }, 90_000);
+
+  it("ships the ToC without the new lecture's entry, and neither it nor a state file", () => {
+    check(run, (log) => {
+      expect(log.writes).toEqual([updated('lectures/_toc.yml', tocListing('b', 'a'))]);
+      expect(log.deletes).toEqual([]);
+    });
+  });
+
+  it('marks it new in the body and the metadata, and says the entry does not come back', () => {
+    check(run, (log) => {
+      const { body } = log.pulls[0];
+      expect(itemsUnder(body, FILES_FAILED_HEADING)).toEqual([
+        expect.stringMatching(
+          /^❌ `lectures\/n\.md` \(new to the edition\): its translation failed: `/
+        ),
+      ]);
+      expect(body).toContain(
+        "The new file's entry has been removed from `lectures/_toc.yml` so the target build " +
+          'stays green. A later sync puts it back only if it changes that ToC again, so once the ' +
+          "file is in the edition, add its entry back by hand, where the source's ToC lists it."
+      );
+      expect(body).not.toContain('returns with the file');
+      expect(parseTranslationSyncMetadata(body)?.failed).toEqual([
+        {
+          path: 'lectures/n.md',
+          type: 'markdown',
+          isNew: true,
+          reason: 'its translation failed',
+        },
+      ]);
+    });
+  });
+
+  it('tells the failure issue to put the entry back once the lecture is delivered', () => {
+    check(run, (log) => {
+      expect(run.status).toBe(1);
+      expect(log.issues).toHaveLength(1);
+      const recovery = recoveryOf(log.issues[0]);
+      expect(recovery).toContain('- `lectures/n.md`: `translate init -f n.md`');
+      expect(linesOf(recovery)).toContain(
+        '- `n` in `lectures/_toc.yml`: this sync left it out, as the edition does not have ' +
+          "`lectures/n.md`. Add it back where the source's ToC lists it once the lecture is in " +
+          'the edition.'
+      );
+    });
+  });
+});
+
+describe('a new lecture held back by an unreadable state file, in test mode (#259)', () => {
+  const TOC_THEN = tocListing('a', 'b');
+  const TOC_NOW = tocListing('b', 'a', 'n');
+  let run: BundleRun;
+  beforeAll(() => {
+    run = runBundle('held-new-lecture-toc', {
+      scope: 'all',
+      testMode: true,
+      prFiles: [
+        { filename: 'lectures/n.md', status: 'added' },
+        { filename: 'lectures/_toc.yml', status: 'modified' },
+      ],
+      source: {
+        [atMerge('lectures/n.md')]: lecture('November'),
+        [atMerge('lectures/_toc.yml')]: TOC_NOW,
+        [atParent('lectures/_toc.yml')]: TOC_THEN,
+      },
+      // The edition lacks the lecture (404), and its state file answers 500.
+      target: {
+        'lectures/_toc.yml': TOC_THEN,
+        '.translate/state/n.md.yml': { status: 500 },
+      },
+    });
+  }, 90_000);
+
+  it("leaves the held lecture's entry out of the ToC, as for one that failed in translation", () => {
+    check(run, (log) => {
+      expect(log.writes).toEqual([updated('lectures/_toc.yml', tocListing('b', 'a'))]);
+    });
+  });
+
+  it('marks it new in the body and the metadata, with its reason', () => {
+    check(run, (log) => {
+      const { body } = log.pulls[0];
+      expect(itemsUnder(body, FILES_FAILED_HEADING)).toEqual([
+        `❌ \`lectures/n.md\` (new to the edition): ${NOT_DELIVERED_REASONS.writtenStateUnread}`,
+      ]);
+      expect(body).toContain("The new file's entry has been removed from `lectures/_toc.yml`");
+      expect(parseTranslationSyncMetadata(body)?.failed).toEqual([
+        {
+          path: 'lectures/n.md',
+          type: 'markdown',
+          isNew: true,
+          reason: NOT_DELIVERED_REASONS.writtenStateUnread,
+        },
+      ]);
+    });
+  });
+
+  it('says it opens no failure issue, and opens none', () => {
+    check(run, (log) => {
+      const { body } = log.pulls[0];
+      expect(body).toContain(
+        'This run is in test mode, so it opens no failure issue: its log has the error details.'
+      );
+      expect(body).not.toContain('Translation sync failed for PR');
+      expect(log.issues).toEqual([]);
+      expect(run.status).toBe(1);
+      expectCleanRun(log);
+    });
+  });
+});
+
+describe('a rename that failed beside a ToC change, and a lecture the fetch could not read (#259)', () => {
+  const TOC_THEN = tocListing('a', 'k');
+  const TOC_NOW = tocListing('a-new', 'k');
+  let run: BundleRun;
+  beforeAll(() => {
+    run = runBundle('failed-rename-toc', {
+      scope: 'all',
+      prFiles: [
+        { filename: 'lectures/a-new.md', status: 'renamed', previous_filename: 'lectures/a.md' },
+        { filename: 'lectures/k.md', status: 'modified' },
+        { filename: 'lectures/_toc.yml', status: 'modified' },
+      ],
+      // The rename changes a section, and no model reply is faked, so it fails.
+      source: {
+        [atMerge('lectures/a-new.md')]: lecture('Alpha', 'Body one, revised.'),
+        [atParent('lectures/a.md')]: lecture('Alpha'),
+        ...changedInSource('lectures/k.md', 'Kilo'),
+        [atMerge('lectures/_toc.yml')]: TOC_NOW,
+        [atParent('lectures/_toc.yml')]: TOC_THEN,
+      },
+      target: {
+        'lectures/a.md': translated('Alpha'),
+        'lectures/k.md': { status: 500 },
+        'lectures/_toc.yml': TOC_THEN,
+      },
+    });
+  }, 90_000);
+
+  it("ships the source's ToC, which lists the new name the edition does not have", () => {
+    check(run, (log) => {
+      expect(log.writes).toEqual([updated('lectures/_toc.yml', TOC_NOW)]);
+      expect(log.deletes).toEqual([]);
+    });
+  });
+
+  it('lists both files with their reasons', () => {
+    check(run, (log) => {
+      expect(itemsUnder(log.pulls[0].body, FILES_FAILED_HEADING)).toEqual([
+        `❌ \`lectures/k.md\`: ${NOT_DELIVERED_REASONS.contentUnread}`,
+        expect.stringMatching(
+          /^❌ `lectures\/a-new\.md` \(renamed from `lectures\/a\.md`\): its translation failed: `/
+        ),
+      ]);
+    });
+  });
+
+  it('warns in the body that the ToC entry must change back before merging', () => {
+    check(run, (log) => {
+      expect(linesOf(log.pulls[0].body)).toContain(
+        "⚠️ **Change this PR's ToC before merging.** `lectures/_toc.yml` comes from the source, " +
+          'so it lists `a-new`, the new name of a rename this PR did not deliver, and not `a`, ' +
+          'the name the edition has the lecture under. The target build fails until the entry ' +
+          'is changed back: `a-new` to `a`. Do it just before merging: a rebase of this PR takes ' +
+          "the source's ToC again and undoes the change. Once the rename is delivered, change it " +
+          'to the new name again.'
+      );
+    });
+  });
+
+  it('names the entry in the failure issue too', () => {
+    check(run, (log) => {
+      expect(log.issues).toHaveLength(1);
+      expect(linesOf(recoveryOf(log.issues[0]))).toContain(
+        '- `a-new` in `lectures/_toc.yml`: the translation PR lists the new name, which the ' +
+          'edition does not have. Change it back to `a` just before merging that PR, as a rebase ' +
+          'of it undoes the change, and to `a-new` again once the rename is delivered.'
+      );
+    });
+  });
+});
+
+describe('a rename whose source could not be read, beside a ToC change (#259)', () => {
+  // The edition has the lecture under its old name, so it is not new to it.
+  let run: BundleRun;
+  beforeAll(() => {
+    run = runBundle('unread-rename-toc', {
+      scope: 'all',
+      prFiles: [
+        {
+          filename: 'lectures/a-new.md',
+          status: 'renamed',
+          previous_filename: 'lectures/a.md',
+        },
+        { filename: 'lectures/_toc.yml', status: 'modified' },
+      ],
+      source: {
+        [atMerge('lectures/a-new.md')]: { status: 500 },
+        [atMerge('lectures/_toc.yml')]: tocListing('a-new', 'b'),
+        [atParent('lectures/_toc.yml')]: tocListing('a', 'b'),
+      },
+      target: {
+        'lectures/a.md': translated('Alpha'),
+        'lectures/_toc.yml': tocListing('a', 'b'),
+      },
+    });
+  }, 90_000);
+
+  it('is not marked new: its ToC entry stays, and the body says to change it back', () => {
+    check(run, (log) => {
+      const { body } = log.pulls[0];
+      expect(log.writes).toEqual([updated('lectures/_toc.yml', tocListing('a-new', 'b'))]);
+      expect(itemsUnder(body, FILES_FAILED_HEADING)).toEqual([
+        '❌ `lectures/a-new.md` (renamed from `lectures/a.md`): ' +
+          NOT_DELIVERED_REASONS.contentUnread,
+      ]);
+      expect(body).toContain('changed back: `a-new` to `a`.');
+    });
+  });
+});
+
+describe('failed renames the edition may have under the new name, beside a ToC change (#259)', () => {
+  // Each rename fails. The edition has `a-new` (its state file answers 500)
+  // and `b-new` (the translation fails), as on a resync after the renames were
+  // delivered; `c`'s read answers 500 and the edition has `c-new`; `d-new`'s
+  // read answers 500 with no `d`; `e` and `e-new` both answer 500. The edition
+  // has `g` under both names, and `h`, whose `h-new` answers 500. The source
+  // answers 500 for `i-new`. Only `f` and `i`, which the edition has under
+  // neither name, are new to it.
+  const STEMS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+  const TOC_THEN = tocListing(...STEMS);
+  const TOC_NOW = tocListing(...STEMS.map((s) => `${s}-new`));
+  const renamed = (s: string) => `\`lectures/${s}-new.md\` (renamed from \`lectures/${s}.md\`)`;
+  let run: BundleRun;
+  beforeAll(() => {
+    run = runBundle('failed-renames-new-name', {
+      scope: 'all',
+      prFiles: [
+        ...STEMS.map((s) => ({
+          filename: `lectures/${s}-new.md`,
+          status: 'renamed',
+          previous_filename: `lectures/${s}.md`,
+        })),
+        { filename: 'lectures/_toc.yml', status: 'modified' },
+      ],
+      source: {
+        ...Object.fromEntries(
+          STEMS.flatMap((s) => [
+            [atMerge(`lectures/${s}-new.md`), lecture(s.toUpperCase(), 'Body one, revised.')],
+            [atParent(`lectures/${s}.md`), lecture(s.toUpperCase())],
+          ])
+        ),
+        [atMerge('lectures/i-new.md')]: { status: 500 },
+        [atMerge('lectures/_toc.yml')]: TOC_NOW,
+        [atParent('lectures/_toc.yml')]: TOC_THEN,
+      },
+      target: {
+        'lectures/a-new.md': translated('A'),
+        '.translate/state/a-new.md.yml': { status: 500 },
+        'lectures/b-new.md': translated('B'),
+        'lectures/c.md': { status: 500 },
+        'lectures/c-new.md': translated('C'),
+        'lectures/d-new.md': { status: 500 },
+        'lectures/e.md': { status: 500 },
+        'lectures/e-new.md': { status: 500 },
+        'lectures/g.md': translated('G'),
+        'lectures/g-new.md': translated('G'),
+        'lectures/h.md': translated('H'),
+        'lectures/h-new.md': { status: 500 },
+        'lectures/_toc.yml': TOC_THEN,
+      },
+    });
+  }, 90_000);
+
+  it("keeps every entry in the ToC but the new lectures'", () => {
+    check(run, (log) => {
+      expect(log.writes).toEqual([
+        updated(
+          'lectures/_toc.yml',
+          tocListing(...STEMS.filter((s) => s !== 'f' && s !== 'i').map((s) => `${s}-new`))
+        ),
+      ]);
+    });
+  });
+
+  it('marks only the lectures the edition has under neither name new, and warns of no entry', () => {
+    check(run, (log) => {
+      const { body } = log.pulls[0];
+      expect(itemsUnder(body, FILES_FAILED_HEADING)).toEqual([
+        `❌ ${renamed('a')}: ${NOT_DELIVERED_REASONS.writtenStateUnread}`,
+        expect.stringMatching(/^❌ `lectures\/b-new\.md` \(renamed from `lectures\/b\.md`\): its/),
+        `❌ ${renamed('c')}: ${NOT_DELIVERED_REASONS.contentUnread}`,
+        expect.stringMatching(/^❌ `lectures\/d-new\.md` \(renamed from `lectures\/d\.md`\): its/),
+        `❌ ${renamed('e')}: ${NOT_DELIVERED_REASONS.contentUnread}`,
+        expect.stringMatching(
+          /^❌ `lectures\/f-new\.md` \(renamed from `lectures\/f\.md`\) \(new to the edition\): its/
+        ),
+        expect.stringMatching(/^❌ `lectures\/g-new\.md` \(renamed from `lectures\/g\.md`\): its/),
+        expect.stringMatching(/^❌ `lectures\/h-new\.md` \(renamed from `lectures\/h\.md`\): its/),
+        `❌ ${renamed('i')} (new to the edition): ${NOT_DELIVERED_REASONS.contentUnread}`,
+      ]);
+      const failed = parseTranslationSyncMetadata(body)?.failed ?? [];
+      expect(failed.filter((f) => f.isNew).map((f) => f.path)).toEqual([
+        'lectures/f-new.md',
+        'lectures/i-new.md',
+      ]);
+      expect(body).not.toContain("Change this PR's ToC before merging");
+    });
+  });
+
+  it('recovers a lecture the edition may have under the new name there, and names two ToC entries', () => {
+    check(run, (log) => {
+      expect(log.issues).toHaveLength(1);
+      const lines = linesOf(recoveryOf(log.issues[0]));
+      expect(lines).toContain('- `lectures/b-new.md`: `translate forward -f b-new.md`.');
+      expect(lines).toContain('- `lectures/d-new.md`: `translate forward -f d-new.md`.');
+      // Moving the old copy would replace `g-new`; nothing shows `h-new` is there.
+      expect(lines).toContain('- `lectures/g-new.md`: `translate forward -f g-new.md`.');
+      expect(lines).toContain(
+        '- `lectures/h-new.md` (renamed from `lectures/h.md`): `translate forward -f h-new.md`, ' +
+          "after moving the edition's `lectures/h.md` and its state file to the new name."
+      );
+      expect(lines.filter((line) => line.includes(' in `lectures/_toc.yml`: '))).toEqual([
+        '- `f-new` in `lectures/_toc.yml`: this sync left it out, as the edition does not have ' +
+          "`lectures/f-new.md`. Add it back where the source's ToC lists it once the lecture is " +
+          'in the edition.',
+        '- `i-new` in `lectures/_toc.yml`: this sync left it out, as the edition does not have ' +
+          "`lectures/i-new.md`. Add it back where the source's ToC lists it once the lecture is " +
+          'in the edition.',
+      ]);
+    });
+  });
+});
+
+describe('new lectures that failed beside two ToC changes, one listed in neither (#259)', () => {
+  // `n` includes `frag.md`, which no ToC lists, and `sub/x.md`, which only
+  // `lectures/sub/_toc.yml` lists. All three are new, and all three fail.
+  let run: BundleRun;
+  beforeAll(() => {
+    run = runBundle('failed-new-two-tocs', {
+      scope: 'all',
+      prFiles: [
+        { filename: 'lectures/n.md', status: 'added' },
+        { filename: 'lectures/frag.md', status: 'added' },
+        { filename: 'lectures/sub/x.md', status: 'added' },
+        { filename: 'lectures/_toc.yml', status: 'modified' },
+        { filename: 'lectures/sub/_toc.yml', status: 'modified' },
+      ],
+      source: {
+        [atMerge('lectures/n.md')]: lecture(
+          'November',
+          '```{include} frag.md\n```\n\n```{include} sub/x.md\n```'
+        ),
+        [atMerge('lectures/frag.md')]: 'A fragment.\n',
+        [atMerge('lectures/sub/x.md')]: lecture('Xray'),
+        [atMerge('lectures/_toc.yml')]: tocListing('a', 'n'),
+        [atParent('lectures/_toc.yml')]: tocListing('a'),
+        [atMerge('lectures/sub/_toc.yml')]: tocListing('w', 'x'),
+        [atParent('lectures/sub/_toc.yml')]: tocListing('w'),
+      },
+      target: {
+        'lectures/_toc.yml': tocListing('a'),
+        'lectures/sub/_toc.yml': tocListing('w'),
+      },
+    });
+  }, 90_000);
+
+  it('removes each entry from the ToC that listed it', () => {
+    check(run, (log) => {
+      expect(log.writes).toEqual([
+        updated('lectures/_toc.yml', tocListing('a')),
+        updated('lectures/sub/_toc.yml', tocListing('w')),
+      ]);
+    });
+  });
+
+  it('names in the failure issue only the entries it removed', () => {
+    check(run, (log) => {
+      expect(log.issues).toHaveLength(1);
+      const lines = linesOf(recoveryOf(log.issues[0]));
+      expect(lines.filter((line) => line.includes('this sync left it out'))).toEqual([
+        '- `n` in `lectures/_toc.yml`: this sync left it out, as the edition does not have ' +
+          "`lectures/n.md`. Add it back where the source's ToC lists it once the lecture is in " +
+          'the edition.',
+        '- `x` in `lectures/sub/_toc.yml`: this sync left it out, as the edition does not have ' +
+          "`lectures/sub/x.md`. Add it back where the source's ToC lists it once the lecture is " +
+          'in the edition.',
+      ]);
+    });
+  });
+});
+
+describe('a new lecture that failed beside a ToC change, with no PR opened (#259)', () => {
+  // The edition repository's own read answers 500, so the PR cannot be opened.
+  let run: BundleRun;
+  beforeAll(() => {
+    run = runBundle('failed-new-no-pr', {
+      scope: 'all',
+      editionStatus: 500,
+      prFiles: [
+        { filename: 'lectures/n.md', status: 'added' },
+        { filename: 'lectures/_toc.yml', status: 'modified' },
+      ],
+      source: {
+        [atMerge('lectures/n.md')]: lecture('November'),
+        [atMerge('lectures/_toc.yml')]: tocListing('a', 'n'),
+        [atParent('lectures/_toc.yml')]: tocListing('a'),
+      },
+      target: { 'lectures/_toc.yml': tocListing('a') },
+    });
+  }, 90_000);
+
+  it("names no ToC entry in the failure issue, as there is no PR's ToC to change", () => {
+    check(run, (log) => {
+      expect(log.pulls).toEqual([]);
+      expect(log.issues).toHaveLength(1);
+      expect(issueErrors(log.issues[0])).toContainEqual(
+        expect.stringMatching(/^PR creation failed: /)
+      );
+      expect(log.issues[0].body).not.toContain('The ToC.');
+    });
+  });
+});
+
+describe('an existing lecture held back beside a ToC change (#259)', () => {
+  let run: BundleRun;
+  beforeAll(() => {
+    run = runBundle('held-existing-toc', {
+      scope: 'all',
+      prFiles: [
+        { filename: 'lectures/h.md', status: 'modified' },
+        { filename: 'lectures/_toc.yml', status: 'modified' },
+      ],
+      source: {
+        ...changedInSource('lectures/h.md', 'Hotel'),
+        [atMerge('lectures/_toc.yml')]: tocListing('z', 'h'),
+        [atParent('lectures/_toc.yml')]: tocListing('h', 'z'),
+      },
+      // The edition has the lecture, and its state file answers 500, so the
+      // premise check holds it back.
+      target: {
+        'lectures/h.md': translated('Hotel'),
+        '.translate/state/h.md.yml': { status: 500 },
+        'lectures/_toc.yml': tocListing('h', 'z'),
+      },
+    });
+  }, 90_000);
+
+  it('keeps its entry, and does not call it new', () => {
+    check(run, (log) => {
+      expect(log.writes).toEqual([updated('lectures/_toc.yml', tocListing('z', 'h'))]);
+      const { body } = log.pulls[0];
+      expect(itemsUnder(body, FILES_FAILED_HEADING)).toEqual([
+        `❌ \`lectures/h.md\`: ${NOT_DELIVERED_REASONS.premiseStateUnread}`,
+      ]);
+      expect(body).not.toContain('has been removed from');
     });
   });
 });
@@ -3830,5 +4531,111 @@ describe("a state file's other keys in the built bundle's runSync (#290)", () =>
         expectCleanRun(log);
       });
     });
+  });
+});
+
+describe("a \\translate-resync comment in the built bundle's runSync (#257)", () => {
+  // Each language of a source has its own workflow run, and every one of them
+  // sees the comment. These are the run for `ml`.
+  const resync = (name: string, comment: string, more: Partial<Scenario> = {}) =>
+    runBundle(name, { scope: 'all', prFiles: [], source: {}, target: {}, comment, ...more });
+  const COMMENT_ON_PR = `POST /repos/${SOURCE_REPO}/issues/${PR_NUMBER}/comments`;
+
+  it('refuses a language it does not know, and tells the commenter', () => {
+    const run = resync('resync-mistyped', '\\translate-resync m`l` please');
+    check(run, (log) => {
+      expect(log.requests).toEqual([COMMENT_ON_PR]);
+      expect(log.comments).toEqual([
+        {
+          on: `${SOURCE_REPO}#${PR_NUMBER}`,
+          body: [
+            '### Translation resync not run (ml)',
+            '',
+            "`\\translate-resync m'l' please` is not a command this action knows, so nothing was translated. " +
+              'Comment `\\translate-resync ml` to resync this language, or `\\translate-resync` ' +
+              'alone to resync every language.',
+          ].join('\n'),
+        },
+      ]);
+      expect(run.status).toBe(0);
+      expect(run.stdout).toContain('::warning::Resync not run: ');
+    });
+  }, 90_000);
+
+  it('cuts a long line down in the reply, by whole characters, and shows the cut', () => {
+    // The emoji is the 60th character, and takes two UTF-16 units.
+    const start = `\\translate-resync ${'x'.repeat(41)}\u{1f600}`;
+    const run = resync('resync-long', `${start}${'x'.repeat(70_000)}`);
+    check(run, (log) => {
+      expect(log.comments).toHaveLength(1);
+      expect(log.comments[0].body).toContain(`\n\n\`${start}…\` is not a command`);
+      expect(log.comments[0].body.length).toBeLessThan(400);
+    });
+  }, 90_000);
+
+  it('fails the run when it cannot tell the commenter', () => {
+    const run = resync('resync-untold', '\\translate-resync m1', { commentStatus: 403 });
+    check(run, (log) => {
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain('::error::Resync not run: ');
+      expect(log.issues).toEqual([]);
+      expect(log.modelRequests).toBe(0);
+    });
+  }, 90_000);
+
+  it('stays quiet when the comment names another language', () => {
+    const run = resync('resync-other', '\\translate-resync zh-cn');
+    check(run, (log) => {
+      expect(run.status).toBe(0);
+      expect(log.requests).toEqual([]);
+      expect(run.stdout).not.toContain('::warning::');
+    });
+  }, 90_000);
+
+  // The PR changes a lecture the edition does not have yet, so a resync sends
+  // it to the model.
+  describe('on a PR with a lecture to translate', () => {
+    const CHANGES_B: Partial<Scenario> = {
+      prFiles: [{ filename: 'lectures/b.md', status: 'modified' }],
+      source: { ...changedInSource('lectures/b.md', 'Bravo'), ...listedAtMerge('b') },
+    };
+
+    it.each([
+      ['every language', 'all', '\\translate-resync'],
+      ['this language', 'ml', '\\translate-resync ml'],
+      ['every language, with a note', 'note', '\\translate-resync\r\n\r\nzh-cn needs it too.'],
+    ])(
+      'translates it for %s',
+      (_what, name, comment) => {
+        const run = resync(`resync-runs-${name}`, comment, CHANGES_B);
+        check(run, (log) => {
+          expect(log.requests).toContain(PR_FILES);
+          expect(log.modelRequests).toBeGreaterThan(0);
+          expect(log.comments).toEqual([]);
+        });
+      },
+      90_000
+    );
+
+    it.each([
+      ['an unknown language', 'unknown', '\\translate-resync m1'],
+      ['a second language', 'second', '\\translate-resync ml zh-cn'],
+    ])(
+      'translates nothing for %s, and only replies',
+      (_what, name, comment) => {
+        const run = resync(`resync-refused-${name}`, comment, CHANGES_B);
+        check(run, (log) => {
+          expect(log.requests).toEqual([COMMENT_ON_PR]);
+          expect(log.comments).toHaveLength(1);
+          expect(log.comments[0].body).toContain(`\`${comment}\` is not a command`);
+          expect(log.writes).toEqual([]);
+          expect(log.pulls).toEqual([]);
+          expect(log.issues).toEqual([]);
+          expect(run.status).toBe(0);
+          expectCleanRun(log);
+        });
+      },
+      90_000
+    );
   });
 });

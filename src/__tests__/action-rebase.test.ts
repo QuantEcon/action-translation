@@ -549,6 +549,148 @@ describe('rebase mode, a removed lecture main cannot serve (#396)', () => {
   });
 });
 
+describe('rebase mode, a new lecture the PR did not deliver (#259)', () => {
+  // A partial sync PR: its new lecture failed, so the PR declares only the
+  // ToC and the removal, lists the lecture in `failed`, and left its entry out
+  // of the ToC. The source's ToC at the PR's commit lists it.
+  const TOC_WITH_NEW = `${TOC_AFTER}  - file: new\n`;
+  const PARTIAL = {
+    ...METADATA,
+    failed: [
+      { path: 'lectures/new.md', type: 'markdown', isNew: true, reason: 'its translation failed' },
+    ],
+  };
+  const partial = (extra: Partial<Scenario> = {}) =>
+    rebaseScenario({
+      openPulls: [
+        {
+          number: SIBLING_PR,
+          head: { ref: SIBLING_BRANCH, sha: 'head000' },
+          body: bodyFor(PARTIAL),
+        },
+      ],
+      source: { [`lectures/_toc.yml@${SOURCE_SHA}`]: TOC_WITH_NEW },
+      ...extra,
+    });
+  const tocInTree = (log: RunLog) =>
+    log.trees[0]?.tree.find((entry) => entry.path === 'lectures/_toc.yml')?.content;
+
+  it('keeps its entry out of the rebuilt ToC while main lacks it, and does not retry it', () => {
+    const run = runRebase('undelivered-new', partial());
+    const log = checkedLog(run, 0);
+
+    expect(editionReads(log)).toContain(
+      `GET /repos/${EDITION}/contents/lectures/new.md?ref=${BASE}`
+    );
+    expect(
+      log.requests.filter((line) => line.includes(`lectures/new.md?ref=${SOURCE_SHA}`))
+    ).toEqual([]);
+    expect(tocInTree(log)).toBe(TOC_AFTER);
+    expect(log.trees[0].tree.map((entry) => entry.path)).not.toContain('lectures/new.md');
+    expect(log.refUpdates).toHaveLength(1);
+  });
+
+  it('leaves the entry of a failed file the edition had to the source, and reads nothing for it', () => {
+    // A failed rename of a lecture the edition has: not new, so its entry is
+    // the source's, as sync shipped it, and the PR body warns about it.
+    const withRename = {
+      ...PARTIAL,
+      failed: [
+        ...PARTIAL.failed,
+        {
+          path: 'lectures/b-new.md',
+          type: 'renamed',
+          previousPath: 'lectures/b.md',
+          reason: 'its translation failed',
+        },
+      ],
+    };
+    const run = runRebase(
+      'undelivered-rename',
+      partial({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor(withRename),
+          },
+        ],
+        source: { [`lectures/_toc.yml@${SOURCE_SHA}`]: `${TOC_WITH_NEW}  - file: b-new\n` },
+      })
+    );
+    const log = checkedLog(run, 0);
+
+    expect(log.requests.filter((line) => line.includes('lectures/b-new.md'))).toEqual([]);
+    expect(tocInTree(log)).toBe(`${TOC_AFTER}  - file: b-new\n`);
+  });
+
+  it('keeps its entry when main has the lecture by now', () => {
+    const run = runRebase(
+      'undelivered-new-on-main',
+      partial({ target: { ...rebaseScenario().target, 'lectures/new.md': '# നവം\n' } })
+    );
+    const log = checkedLog(run, 0);
+
+    expect(tocInTree(log)).toBe(TOC_WITH_NEW);
+  });
+
+  it('keeps its entry out, and the lecture that main gained since in, where both sit in one place', () => {
+    const run = runRebase(
+      'undelivered-new-main-gained',
+      partial({
+        target: {
+          ...rebaseScenario().target,
+          [`lectures/_toc.yml@${BASE}`]: `${TOC_BEFORE}  - file: gained\n`,
+        },
+      })
+    );
+    const log = checkedLog(run, 0);
+
+    expect(tocInTree(log)).toBe(`${TOC_AFTER}  - file: gained\n`);
+    expect(log.modelRequests).toBe(0);
+  });
+
+  it('fails the run with the branch untouched when main cannot say whether it has it', () => {
+    const run = runRebase(
+      'undelivered-new-502',
+      partial({ target: { ...rebaseScenario().target, 'lectures/new.md': { status: 502 } } })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments).toHaveLength(1);
+    expect(log.comments[0].body).toContain(
+      `Could not read lectures/new.md from ${EDITION} at ${BASE}, which says whether the ` +
+        'rebuilt ToC lists it'
+    );
+  });
+
+  it('refuses a failed entry whose path is outside the lectures, with no read or move', () => {
+    const run = runRebase(
+      'undelivered-new-invalid',
+      partial({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor({
+              ...PARTIAL,
+              failed: [{ path: '.github/x.md', type: 'markdown', isNew: 'yes', reason: 'x' }],
+            }),
+          },
+        ],
+      })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.requests.filter((line) => line.includes('/contents/'))).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain('- failed[0].path ".github/x.md" is under .github/');
+    expect(log.comments[0].body).toContain('- failed[0].isNew "yes" is not true or false');
+  });
+});
+
 describe('rebase mode, a lecture main does not have (#389, #351)', () => {
   const EN = '# Lecture X\n\nIntro.\n\n## Part One\n\nBody one, revised.\n';
   const EN_BEFORE = '# Lecture X\n\nIntro.\n\n## Part One\n\nBody one.\n';
@@ -1524,7 +1666,7 @@ describe('rebase mode, PRs it does not act on', () => {
           {
             number: SIBLING_PR,
             head: { ref: SIBLING_BRANCH, sha: 'head000' },
-            body: bodyFor({ ...METADATA, claudeModel: 'claude-fable-5-2' }),
+            body: bodyFor({ ...METADATA, claudeModel: 'claude-fable-99' }),
           },
         ],
       })
@@ -1532,7 +1674,7 @@ describe('rebase mode, PRs it does not act on', () => {
     const log = checkedLog(run, 0);
     expect(log.refUpdates).toHaveLength(1);
     expect(run.stdout).toContain(
-      `PR #${SIBLING_PR}: unrecognised Claude model 'claude-fable-5-2' in its metadata`
+      `PR #${SIBLING_PR}: unrecognised Claude model 'claude-fable-99' in its metadata`
     );
     expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
   });
@@ -1683,6 +1825,100 @@ describe("rebase mode, a file the PR carries that the source's commit cannot ser
     expect(body).toContain('re-run the failed rebase workflow run');
     expect(body).not.toContain('translate forward');
     expect(run.stdout).toContain('♻️ Rebase complete: 0 rebased, 0 skipped, 1 errors.');
+  });
+
+  describe("when main's `_toc.yml` has changed since the PR opened (#259)", () => {
+    const TOC = 'lectures/_toc.yml';
+    const toc = (...files: string[]) =>
+      `format: jb-book\nroot: intro\nchapters:\n${files.map((f) => `  - file: ${f}\n`).join('')}`;
+    /** The PR takes `old` out; `main` has gained `new` beside it. */
+    const moved = (extra: Partial<Scenario['target']> = {}, source = TOC_AFTER) =>
+      rebaseScenario({
+        source: { [`${TOC}@${SOURCE_SHA}`]: source },
+        target: {
+          ...rebaseScenario().target,
+          [`${TOC}@${BASE}`]: toc('a', 'old', 'new'),
+          ...extra,
+        } as Scenario['target'],
+      });
+    const written = (log: RunLog) => log.trees[0].tree.find((file) => file.path === TOC)?.content;
+
+    it('keeps the lecture that main gained, and still takes out the one the PR deletes', () => {
+      const run = runRebase('toc-main-gained', moved());
+      const log = checkedLog(run, 0);
+
+      expect(written(log)).toBe(toc('a', 'new'));
+      expect(log.modelRequests).toBe(0);
+      expect(run.stdout).toContain(
+        `${TOC}: merged with what main changed since this PR opened, by its entries alone`
+      );
+    });
+
+    it('takes out a lecture that main gained and the PR deletes', () => {
+      const run = runRebase(
+        'toc-gained-then-deleted',
+        moved({ [`${TOC}@${OLD_BASE}`]: toc('a'), [`${TOC}@${BASE}`]: toc('new', 'a', 'old') })
+      );
+      const log = checkedLog(run, 0);
+
+      expect(written(log)).toBe(toc('new', 'a'));
+      expect(run.stdout).toMatch(/merged with what main changed since this PR opened$/m);
+      expect(log.trees[0].tree).toContainEqual(
+        expect.objectContaining({ path: 'lectures/old.md', sha: null })
+      );
+    });
+
+    it('stops, with the re-run advice, when the file the PR opened on cannot be read', () => {
+      const run = runRebase('toc-baseline-502', moved({ [`${TOC}@${OLD_BASE}`]: { status: 502 } }));
+      const log = checkedLog(run, 1);
+
+      expect(log.trees).toEqual([]);
+      expect(log.refUpdates).toEqual([]);
+      expect(log.comments[0].body).toContain(
+        `Could not read ${TOC} at this PR's baseline ${OLD_BASE_SHORT} (status 502: HTTP 502)`
+      );
+      expect(log.comments[0].body).toContain('re-run the failed rebase workflow run');
+    });
+
+    it('stops, and says why, when the two cannot be merged', () => {
+      const run = runRebase('toc-clash', moved({ [`${TOC}@${BASE}`]: toc('new') }, toc('x')));
+      const log = checkedLog(run, 1);
+
+      expect(log.trees).toEqual([]);
+      expect(log.refUpdates).toEqual([]);
+      expect(log.modelRequests).toBe(0);
+      const { body } = log.comments[0];
+      expect(body).toContain(
+        `Error: merge failed for 1 file(s); branch left untouched: ${TOC}: Error: main and this PR ` +
+          'have both changed it, and the two could not be merged: they changed the same lines, ' +
+          'and x has no neighbour'
+      );
+      expect(body).toContain(`Merge \`main\` into this PR's branch by hand, and in \`${TOC}\``);
+      expect(body).not.toContain('translate forward');
+      expect(body).not.toContain('This PR syncs');
+    });
+
+    it.each([
+      ['records no baseline', 'toc-no-baseline', { targetBaseSha: '' }, {}],
+      [
+        'opened before the edition had one',
+        'toc-404',
+        {},
+        { [`${TOC}@${OLD_BASE}`]: { status: 404 } },
+      ],
+    ])(
+      "takes the source's file, with a warning, when the PR %s",
+      (_what, name, metadata, extra) => {
+        const scenario = moved(extra);
+        scenario.openPulls[0].body = bodyFor({ ...METADATA, ...metadata });
+        const run = runRebase(name, scenario);
+
+        expect(written(checkedLog(run, 0))).toBe(TOC_AFTER);
+        expect(run.stdout).toMatch(
+          /::warning::lectures\/_toc\.yml: the edition's file when this PR/
+        );
+      }
+    );
   });
 
   it('fails the same way when the ToC read fails', () => {

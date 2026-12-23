@@ -72,6 +72,14 @@ describe('MODEL_PRICING entries', () => {
       cacheWrite5m: 12.5,
       cachePricesEstimated: false,
     });
+    // Fable 5.2 costs less than 5.1, with the same 0.025× cache read.
+    expect(MODEL_PRICING['claude-fable-5-2']).toEqual({
+      in: 8,
+      out: 40,
+      cacheRead: 0.2,
+      cacheWrite5m: 10,
+      cachePricesEstimated: false,
+    });
     expect(MODEL_PRICING['claude-haiku-5-5']).toMatchObject({ in: 0.1, out: 0.5 });
   });
 

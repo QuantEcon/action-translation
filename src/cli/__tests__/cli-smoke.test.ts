@@ -100,10 +100,58 @@ describe('CLI smoke tests', () => {
       expect(stdout).toContain('--target');
     });
 
+    // The rules are unit-tested (statusFailure); this pins the exit code (#175).
+    it('status -f exits 1 for a file neither repository has, after the table', async () => {
+      const args = ['-s', '/tmp', '-t', '/tmp', '-l', 'zh-cn', '-f', 'a_typo.md'];
+      const { code, stdout, stderr } = await run(['status', ...args, '--json']);
+      expect(code).toBe(1);
+      expect(JSON.parse(stdout).entries[0].status).toBe('NOT_FOUND');
+      expect(stderr).toContain("❌ a_typo.md is in neither repository's docs folder.");
+    });
+
+    // process.exit() drops what a pipe has not taken yet: on macOS, all past
+    // the first 64 KB, so a failed run's JSON did not parse. Linux writes pipes
+    // at once, so this passes there either way.
+    it('status --json arrives whole from a run that exits 1', async () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'status-json-'));
+      try {
+        const [source, target] = ['source', 'target'].map((repo) => path.join(root, repo));
+        const names = Array.from({ length: 500 }, (_, i) => `lecture_${i}_${'x'.repeat(100)}`);
+        const toc = (files: string[]) =>
+          `format: jb-book\nroot: intro\nchapters:\n${files.map((f) => `- file: ${f}\n`).join('')}`;
+        for (const [repo, files] of [
+          [source, names],
+          [target, ['other']],
+        ] as const) {
+          fs.mkdirSync(repo);
+          fs.writeFileSync(path.join(repo, '_toc.yml'), toc([...files]));
+          for (const file of ['intro', ...files]) {
+            fs.writeFileSync(path.join(repo, `${file}.md`), `# ${file}\n`);
+          }
+        }
+        fs.rmSync(path.join(target, 'intro.md'));
+        const args = ['-s', source, '-t', target, '-d', '.', '-l', 'fr', '--write-state', '--json'];
+        const { code, stdout } = await run(['status', ...args]);
+        expect(code).toBe(1);
+        expect(stdout.length).toBeGreaterThan(64 * 1024);
+        expect(JSON.parse(stdout).entries.length).toBeGreaterThan(500);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
+
     // A folder with no ToC has no lecture set, so a bulk run stops there and
     // says why (#449); before, it reported 0 files and exited 0.
     it('status exits 1 with the reader’s message when the source has no docs folder', async () => {
-      const { code, stderr } = await run(['status', '-s', '/nonexistent/path', '-t', '/tmp']);
+      const { code, stderr } = await run([
+        'status',
+        '-s',
+        '/nonexistent/path',
+        '-t',
+        '/tmp',
+        '-l',
+        'zh-cn',
+      ]);
       expect(code).toBe(1);
       expect(stderr).toContain(
         'SOURCE: the docs folder /nonexistent/path/lectures does not exist\n' +
@@ -167,7 +215,7 @@ describe('CLI smoke tests', () => {
           'utf-8'
         );
 
-        const base = ['status', '-s', source, '-t', target, '--write-state'];
+        const base = ['status', '-s', source, '-t', target, '-l', 'zh-cn', '--write-state'];
         const refused = await run(base);
         expect(refused.code).toBe(1);
         expect(refused.stderr).toContain('--write-state blocked: 1 file(s) have English changes');
@@ -191,7 +239,7 @@ describe('CLI smoke tests', () => {
           fs.writeFileSync(path.join(repo, 'lectures', 'lecture.md'), '# L\n\n## One\n\nText.\n');
         }
 
-        const base = ['status', '-s', source, '-t', target, '--write-state'];
+        const base = ['status', '-s', source, '-t', target, '-l', 'zh-cn', '--write-state'];
         const typo = await run([...base, '-f', 'a_typo.md']);
         expect(typo.code).toBe(1);
         expect(typo.stdout).not.toContain('metadata written');
@@ -206,6 +254,120 @@ describe('CLI smoke tests', () => {
         expect(written.stdout).toContain(
           `📁 .translate/ metadata written to ${target}: 1 state file(s) and the config`
         );
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // -l, in the commands that read the language from the edition's config
+  // ──────────────────────────────────────────────────────────────────────────
+
+  // The resolver is unit-tested in shared-flags.test.ts; this pins its wiring
+  // in each command, none of which has a default language (#175).
+  describe('target language', () => {
+    let tmpDir: string;
+    let source: string;
+    let target: string;
+    let reports: string;
+
+    beforeEach(() => {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-smoke-language-'));
+      source = path.join(tmpDir, 'source');
+      target = path.join(tmpDir, 'target');
+      reports = path.join(tmpDir, 'reports');
+      for (const repo of [source, target]) {
+        const lectures = path.join(repo, 'lectures');
+        fs.mkdirSync(lectures, { recursive: true });
+        fs.writeFileSync(path.join(lectures, '_toc.yml'), 'format: jb-book\nroot: lecture\n');
+        fs.writeFileSync(path.join(lectures, 'lecture.md'), '# L\n\n## One\n\nText.\n');
+      }
+      // Not byte-identical, or triage skips it before the glossary is looked up
+      fs.appendFileSync(path.join(target, 'lectures', 'lecture.md'), '\nTexte.\n');
+      fs.mkdirSync(path.join(target, '.translate'));
+      fs.writeFileSync(
+        path.join(target, '.translate', 'config.yml'),
+        'source-language: en\ntarget-language: fr\ndocs-folder: lectures\n'
+      );
+    });
+
+    afterEach(() => {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    /** Each command, and where its output names the language it ran as. */
+    const commands: Array<[string, (language: string) => RegExp, string[]]> = [
+      ['status', (l) => new RegExp(`^Sync Status: source ↔ target \\(${l}\\)$`, 'm'), []],
+      ['forward', (l) => new RegExp(`glossary/${l}\\.json`), ['--test', '-f', 'lecture.md']],
+      ['backward', (l) => new RegExp(`/source/backward-[0-9-]{10}-${l}$`, 'm'), ['--test']],
+    ];
+
+    it.each(commands)(
+      '%s runs in the config’s language, or the flag’s with a warning',
+      async (command, names, extra) => {
+        const base = [command, '-s', source, '-t', target, ...extra];
+        if (command === 'backward') base.push('-o', reports);
+
+        const configured = await run(base);
+        expect(configured.code).toBe(0);
+        expect(configured.stdout).toMatch(names('fr'));
+        expect(configured.stderr).not.toContain('-l ');
+
+        const flagged = await run([...base, '-l', 'fa']);
+        expect(flagged.code).toBe(0);
+        expect(flagged.stdout).toMatch(names('fa'));
+        expect(flagged.stderr).toContain("⚠️  -l fa is not this edition's language");
+      }
+    );
+
+    it.each(commands)('%s refuses to run with no language', async (command, _names, extra) => {
+      fs.rmSync(path.join(target, '.translate'), { recursive: true });
+      const lecture = path.join(target, 'lectures', 'lecture.md');
+      const before = fs.readFileSync(lecture, 'utf-8');
+
+      const { code, stderr } = await run([command, '-s', source, '-t', target, ...extra]);
+
+      expect(code).toBe(1);
+      expect(stderr).toContain('❌ No target language. Pass -l <code>');
+      expect(stderr).not.toContain('at resolveTargetLanguage');
+      expect(fs.readFileSync(lecture, 'utf-8')).toBe(before);
+    });
+  });
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // headingmap command
+  // ──────────────────────────────────────────────────────────────────────────
+
+  describe('headingmap command', () => {
+    it('exits 1 when a repository lacks the -f file, and 0 for a skip in bulk (#175)', async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-smoke-headingmap-'));
+      try {
+        const [source, target] = ['source', 'target'].map((name) => {
+          const lectures = path.join(tmpDir, name, 'lectures');
+          fs.mkdirSync(lectures, { recursive: true });
+          fs.writeFileSync(
+            path.join(lectures, '_toc.yml'),
+            'format: jb-book\nroot: both\nchapters:\n  - file: untranslated\n'
+          );
+          fs.writeFileSync(path.join(lectures, 'both.md'), '# L\n\n## One\n\nText.\n');
+          return path.join(tmpDir, name);
+        });
+        fs.writeFileSync(path.join(source, 'lectures', 'untranslated.md'), '# U\n');
+        const base = ['headingmap', '-s', source, '-t', target, '--json'];
+
+        const typo = await run([...base, '-f', 'a_typo.md']);
+        expect(typo.code).toBe(1);
+        expect(JSON.parse(typo.stdout).summary.skipped).toBe(1);
+        expect(typo.stderr).toContain('❌ a_typo.md: Source file not found.');
+
+        const untranslated = await run([...base, '-f', 'untranslated.md']);
+        expect(untranslated.code).toBe(1);
+        expect(untranslated.stderr).toContain('❌ untranslated.md: Target file not found.');
+
+        const bulk = await run(base);
+        expect(bulk.code).toBe(0);
+        expect(JSON.parse(bulk.stdout).summary).toMatchObject({ generated: 1, skipped: 1 });
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }

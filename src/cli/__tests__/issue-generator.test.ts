@@ -148,6 +148,14 @@ describe('getIssueLabels', () => {
     });
     expect(getIssueLabels(item)).toContain('translate:custom-thing');
   });
+
+  // Every object inherits these, so a plain index finds them.
+  it.each(['constructor', '__proto__'])('takes %s as an unknown category', (category) => {
+    const item = makeSuggestion({
+      suggestion: { ...makeSuggestion().suggestion, category: category as any },
+    });
+    expect(getIssueLabels(item)[1]).toBe(`translate:${category.replace(/_/g, '-')}`);
+  });
 });
 
 // =============================================================================
@@ -181,6 +189,16 @@ describe('formatIssueBody', () => {
   it('contains the category label', () => {
     expect(body).toContain('CLARIFICATION');
   });
+
+  it.each(['CUSTOM_THING', 'constructor', '__proto__'])(
+    'shows a category it does not know by its name: %s',
+    (category) => {
+      const unknown = makeSuggestion({
+        suggestion: { ...makeSuggestion().suggestion, category: category as any },
+      });
+      expect(formatIssueBody(unknown)).toContain(`| **Category** | ${category} |`);
+    }
+  );
 
   it('contains the confidence percentage and tier', () => {
     expect(body).toContain('72%');

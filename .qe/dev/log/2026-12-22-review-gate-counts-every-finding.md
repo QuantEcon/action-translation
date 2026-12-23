@@ -33,3 +33,13 @@ model with the 32,768-token cap about 300 long syntax errors could pass GitHub's
 
 **Open.** Which 20 findings are published is still decided by severity alone, so a gating `minor`
 can be counted without being listed; the comment then gives the number left out.
+
+**Merged with `main` again (2026-12-23, at `2b49614`).** Conflicts in `STATE.md`, the bundle's map
+and `review-verdict.test.ts`, where #504 had added a test at the same place: both are kept.
+3,708 tests across 96 suites.
+
+**What it would have changed on the editions.** The seven editions held 153 review verdicts on
+2026-12-23, updated between 2026-07-23 and that day; each review comment shows its latest one. 32
+read `auto-merge`, and none of those had more than 5 findings. Three had 20, all `editor` already
+(lecture-intro.zh-cn PRs 278, 283 and 313). So counting past 20 would have changed none of them. A
+malformed `syntaxErrors` reply leaves no trace in a posted verdict, so that half cannot be counted.

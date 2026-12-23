@@ -29,7 +29,14 @@ The CLI is available as `npx translate` from within the repository.
 
 - **The source side is the source's set, and the target side is the edition's own.** The edition's `_toc.yml` is a mirror of the source's, so it can list lectures a partial edition has not translated. Such an entry has no file behind it, so it is not a lecture of the edition: `status` shows a lecture the source has and the edition lacks as `SOURCE_ONLY`.
 - **No `_toc.yml`, no bulk run.** When either repository's docs folder has no `_toc.yml`, or does not exist, a bulk run stops with exit 1 and names the repository and the folder; `doctor` fails its `Lecture set` check instead. `-f <file>` names one file and skips this discovery, so it works on any folder. `init -f` still reads the ToC, since it translates only a file in the set.
+- **`-f` stays in the docs folder.** It takes a path relative to the docs folder. An absolute path, one that leaves the folder with `..`, and a symbolic link that leads out of it, in either repository, stop the run with exit 1 before the file is read or written.
 - **`--exclude` matches the path relative to the docs folder**, so `--exclude _admonition/gpu.md` leaves out the admonition and not a top-level `gpu.md`. A `*` at either end of a pattern matches any text there: `*.yml` (a suffix), `troubleshoot*` and `_admonition/*` (a prefix), `*draft*` (anywhere).
+
+## Target language
+
+`status`, `backward` and `forward` work in one language, which decides the glossary, the prompts and the names in their output. They take it from `-l`, else from `target-language` in the target repository's `.translate/config.yml`, so an edition that has the file needs no `-l`. There is no default language ([#175](https://github.com/QuantEcon/action-translation/issues/175)): with neither, the command stops with exit 1 before it reads a lecture. When `-l` and the config differ, the command warns and runs in the language `-l` names. The CLI does not check the code: see [Supported languages](language-config.md).
+
+`init` and `setup` create an edition, so they need `--target-language`.
 
 ## Commands
 
@@ -49,7 +56,7 @@ npx translate status -s <source-path> -t <target-path> [options]
 | `-t, --target <path>` | *(required)* | Path to target (translated) repository |
 | `-f, --file <name>` | *(all files)* | Check a single file (relative to docs folder) |
 | `-d, --docs-folder <folder>` | `lectures` | Documentation folder within repos |
-| `-l, --language <code>` | `zh-cn` | Target language code |
+| `-l, --language <code>` | *(config)* | Target language code (see [Target language](#target-language)) |
 | `--source-language <code>` | `en` | Source language code (used with `--write-state`) |
 | `--exclude <pattern>` | *(none)* | Exclude files by docs-relative path; `*` at either end matches any text (repeatable) |
 | `--json` | `false` | Output as JSON |
@@ -73,6 +80,8 @@ npx translate status -s <source-path> -t <target-path> [options]
 | `UNLISTED` | The edition has the file and its state file, but neither lecture set holds it: a lecture taken out of the ToC and kept, which sync no longer updates |
 
 An `UNLISTED` lecture is listed so that it cannot go stale unnoticed ([#449](https://github.com/QuantEcon/action-translation/issues/449), ruling 4). It is only reported: `--write-state` leaves its state file as it is, `--check-sync` does not triage it, and `forward` does not resync it. Put it back in the ToC, or remove it with its state file; `-f` still works on it. A `.md` file outside the lecture sets with no state file, such as a `README.md`, is not listed. With `--json`, `summary.unlisted` counts them.
+
+**Exit codes.** `status` reports, so it exits 0 whatever states it finds. It exits 1, after printing the table, when the `-f` file is in neither repository's docs folder, when `--check-sync` failed for every file it checked, or when `--write-state` wrote no state file or failed to write one. When `--check-sync` fails for some files only, they show as `ERROR` and the run exits 0.
 
 **Example:**
 
@@ -119,14 +128,14 @@ npx translate backward -s <source-path> -t <target-path> [options]
 | `-t, --target <path>` | *(required)* | Path to target repository |
 | `-f, --file <name>` | *(all files)* | Analyze a single file |
 | `-d, --docs-folder <folder>` | `lectures` | Documentation folder within repos |
-| `-l, --language <code>` | `zh-cn` | Target language code |
+| `-l, --language <code>` | *(config)* | Target language code (see [Target language](#target-language)) |
 | `-o, --output <path>` | `./reports` | Output directory for reports |
 | `-m, --model <model>` | `claude-sonnet-5` | Claude model |
 | `--json` | `false` | Include JSON reports |
 | `--test` | `false` | Use deterministic mock responses (no LLM) |
 | `--min-confidence <n>` | `0.6` | Minimum confidence threshold for reporting |
 | `--exclude <pattern>` | *(none)* | Exclude files by docs-relative path; `*` at either end matches any text |
-| `--resume` | `false` | Resume a previous bulk run from checkpoint |
+| `--resume` | `false` | Continue the last bulk run of the same source and language (see [Resuming](#resuming-a-bulk-run)) |
 | `--source-language <code>` | *(config, then `en`)* | Source language code |
 | `-j, --parallel <n>` | `5` | Concurrent analyses in bulk mode (clamped to 1–10) |
 
@@ -156,8 +165,10 @@ Bulk mode analyses the lectures that both repositories' lecture sets hold (see [
 
 **Output structure (bulk mode):**
 
+Each run gets a folder of its own, `<output>/<source>/backward-<UTC date>-<language>`, and a second run in that language on the same day gets `-2` at the end, then `-3`. No run deletes or writes into an earlier one's folder, except with `--resume`. `review` reads any of them, and the folders older versions made, whose names have no language.
+
 ```
-reports/backward-2026-03-06/
+reports/lecture-python-intro/backward-2026-03-06-zh-cn/
 ├── _summary.md           # Aggregate summary
 ├── _summary.json         # (with --json)
 ├── .resync/              # Machine-readable data
@@ -172,6 +183,12 @@ reports/backward-2026-03-06/
 ├── cobweb.md             # Per-file Markdown report
 └── solow.md
 ```
+
+#### Resuming a bulk run
+
+`--resume` continues the run of the same source and language that was started last, among the folders under `-o`: it skips the files the run completed and retries those that failed. Name a run's own folder with `-o` to continue that one instead. A run of another source or language is never continued.
+
+Neither is a run made by a version before [#175](https://github.com/QuantEcon/action-translation/issues/175), whose checkpoint does not say which language it was in. When there is no run to continue, the command stops with exit 1, lists the runs it found, and says why each was refused. Run it without `--resume` to start again in a new folder. If you know that an older run is of this source and language, add both to its `.resync/_progress.json`, as `"source": "lecture-python-intro"` (the name of the source repository's folder) and `"language": "zh-cn"`, and `--resume` takes it.
 
 **Suggestion categories:**
 
@@ -212,10 +229,10 @@ npx translate review <report-dir> [options]
 
 ```bash
 # Dry run — preview what Issues would look like
-npx translate review reports/backward-2026-03-06 --dry-run
+npx translate review reports/lecture-python-intro/backward-2026-03-06-zh-cn --dry-run
 
 # Create Issues in the source repo
-npx translate review reports/backward-2026-03-06 \
+npx translate review reports/lecture-python-intro/backward-2026-03-06-zh-cn \
   --repo QuantEcon/lecture-python-intro
 ```
 
@@ -255,7 +272,7 @@ npx translate forward -s <source-path> -t <target-path> [options]
 | `-t, --target <path>` | *(required)* | Path to target repository |
 | `-f, --file <name>` | *(all outdated files)* | Resync a single file |
 | `-d, --docs-folder <folder>` | `lectures` | Documentation folder within repos |
-| `-l, --language <code>` | `zh-cn` | Target language code |
+| `-l, --language <code>` | *(config)* | Target language code (see [Target language](#target-language)) |
 | `-m, --model <model>` | `claude-sonnet-5` | Claude model |
 | `--test` | `false` | Use deterministic mock responses (no LLM) |
 | `--github <owner/repo>` | *(none)* | Create one PR per file in the target repo |
@@ -509,7 +526,7 @@ npx translate status -s ~/source -t ~/target
 npx translate backward -s ~/source -t ~/target
 
 # 3. Review suggestions interactively, create Issues for accepted ones
-npx translate review reports/backward-2026-03-06 --repo QuantEcon/lecture-python-intro
+npx translate review reports/lecture-python-intro/backward-2026-03-06-zh-cn --repo QuantEcon/lecture-python-intro
 
 # 4. Forward resync any outdated files (LLM, ~$0.16/file)
 npx translate forward -s ~/source -t ~/target
@@ -610,16 +627,18 @@ A file written by hand needs `source-sha`, `synced-at`, `model` and `mode` as te
 
 | Command | Reads | Writes |
 |---------|-------|--------|
-| `status` | Uses `source-sha` for exact staleness, and with `--write-state` to find English changes since it | `--write-state` bootstraps config + state |
-| `backward` | Skips files whose English is unchanged since `source-sha` | — |
-| `forward` | — | Updates state after successful resync; keeps a refused output in `refused/` |
+| `status` | Takes the language from the config unless `-l` names one; uses `source-sha` for exact staleness, and with `--write-state` to find English changes since it | `--write-state` bootstraps config + state |
+| `backward` | Takes the languages from the config unless flags name them; skips files whose English is unchanged since `source-sha` | — |
+| `forward` | Takes the languages from the config unless flags name them | Updates state after successful resync; keeps a refused output in `refused/` |
 | `init` | `--skip-existing` skips lectures the edition has, and warns when one has no readable state file | Writes config, and state for each lecture it translates; keeps a refused output in `refused/` |
 | `setup` | — | Creates config as part of scaffolding |
 | `doctor` | Reads config, checks state files; with `--require-state`, also `state-exceptions` | — |
 | `headingmap` | — | Injects heading-maps into target files |
 | Sync Action | Under `sync-scope: existing`, syncs a changed lecture only if its state file exists | Writes state for each lecture it syncs, keeping keys it does not own; deletes it with a removed lecture |
 
-Without its state file a lecture is out of scope under `sync-scope: existing`, so `init` fails a lecture whose state file it cannot write: the translation stays on disk, the lecture is reported failed (`state-write` in `--report-json`), and the run exits 1. A state folder it cannot write at all stops the run before any translation. For each lecture left without its state file, the run prints the `translate status --write-state` command that records it once the cause is fixed, with the edition's own `-s`, `-t`, `-l` and `-d`, since `status` reads no config. That run records the lecture's sync point with `model: unknown` and `mode: RESYNC`; if it refuses because the English has a commit dated after the lecture's last commit, commit the lecture first. `forward` reports the same failure for a file it writes locally. When the source clone has no commit for a lecture, both warn that its state file records `source-sha: unknown`, which `status` reports `OUTDATED` once the lecture is committed.
+Without its state file a lecture is out of scope under `sync-scope: existing`, so `init` fails a lecture whose state file it cannot write: the translation stays on disk, the lecture is reported failed (`state-write` in `--report-json`), and the run exits 1. A state folder it cannot write at all stops the run before any translation. For each lecture left without its state file, the run prints the `translate status --write-state` command that records it once the cause is fixed, with the edition's own `-s`, `-t`, `-l` and `-d`, since `status` takes the docs folder from its flags. That run records the lecture's sync point with `model: unknown` and `mode: RESYNC`; if it refuses because the English has a commit dated after the lecture's last commit, commit the lecture first. `forward` reports the same failure for a file it writes locally. When the source clone has no commit for a lecture, both warn that its state file records `source-sha: unknown`, which `status` reports `OUTDATED` once the lecture is committed.
+
+`init`, `forward` and `status --write-state` read the English from the source clone's working tree, and record the last commit that changed the lecture as its `source-sha`. When the lecture has uncommitted changes, that commit does not hold the text read, so the run names the lecture in a warning and goes on. Commit the changes in the source, then set `source-sha` in the state file to that commit. With `--json`, `status --write-state` lists these lectures in `writeState.uncommitted`.
 
 ### What the parity guard refused
 
@@ -652,7 +671,7 @@ npx translate status \
 ```
 
 This:
-1. Creates `.translate/config.yml` from the provided flags
+1. Creates `.translate/config.yml` from the flags. A project without the file needs `-l` (see [Target language](#target-language))
 2. For each translated file, records the current source commit as `source-sha`
 3. Uses the target file's last commit date as `synced-at`
 4. Keeps the model a file's existing state names; otherwise marks `model: unknown` (not recoverable from history)
@@ -667,7 +686,7 @@ The first two checks refuse the whole run before anything is written. The third 
 
 A file gets a state file only when both repositories have it. After the table, the run prints how many state files it wrote, then each file it left without one and why: `source only`, `target only`, `not found` (a `-f` name neither repository has), or the error that stopped the write. An `UNLISTED` lecture keeps the state file it has, and is listed as `state file left as it is (not in the lecture set)`. A run that wrote no state file, or failed to write one, exits 1. One that can write none, such as a mistyped `-f`, also leaves `.translate/config.yml` as it was. With `--json` the same record is the `writeState` field of the output.
 
-On a partial edition, write state only for the lectures it has translated. Without `-f` or `--exclude`, `--write-state` writes one for every lecture both lecture sets hold, subfolders and included files such as `_admonition/gpu.md` too, English copies included, and under `sync-scope: existing` each state file puts its lecture in scope. Run it once per translated lecture with `-f`, or leave the English copies out with `--exclude`, by their paths in the docs folder (`--exclude _admonition/gpu.md`). Pass the edition's own `-l` and `-d` every time, since each run rewrites `.translate/config.yml` from the flags:
+On a partial edition, write state only for the lectures it has translated. Without `-f` or `--exclude`, `--write-state` writes one for every lecture both lecture sets hold, subfolders and included files such as `_admonition/gpu.md` too, English copies included, and under `sync-scope: existing` each state file puts its lecture in scope. Run it once per translated lecture with `-f`, or leave the English copies out with `--exclude`, by their paths in the docs folder (`--exclude _admonition/gpu.md`). Pass the edition's own `-d` every time, and never another language's `-l`, since each run rewrites `.translate/config.yml` from the flags:
 
 ```bash
 npx translate status \
@@ -705,7 +724,7 @@ npx translate setup --source <owner/repo> --target-language <code> [options]
 
 1. Derives target repo name: `{source-repo}.{lang}` (e.g., `lecture-python-intro.zh-cn`)
 2. Creates GitHub repo via `gh repo create` and clones it locally
-3. Writes `.translate/config.yml`, `.github/workflows/review-translations.yml`, `.github/workflows/rebase-translations.yml` (both name the source repository), `.gitignore`, `README.md`
+3. Writes `.translate/config.yml`, `.github/workflows/review-translations.yml`, `.github/workflows/rebase-translations.yml` (both name the source repository and the docs folder), `.gitignore`, `README.md`
 4. Makes initial commit and pushes
 
 **Requirements:** The `gh` CLI must be installed and authenticated (`gh auth login`).
@@ -861,7 +880,7 @@ npx translate headingmap -s <source-path> -t <target-path> [options]
 |--------|---------|-------------|
 | `-s, --source <path>` | *(required)* | Source repository path |
 | `-t, --target <path>` | *(required)* | Target repository path |
-| `-f, --file <filename>` | *(optional)* | Single file to process |
+| `-f, --file <filename>` | *(optional)* | Single file to process; exits 1 when either repository lacks it |
 | `-d, --docs-folder <folder>` | `lectures` | Documentation folder |
 | `--exclude <glob>` | *(optional)* | Exclude files by docs-relative path; `*` at either end matches any text (repeatable) |
 | `--json` | `false` | Output as JSON |

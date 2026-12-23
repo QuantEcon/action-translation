@@ -105,7 +105,7 @@ export interface FileGitMetadata {
  * A single entry in the interleaved commit timeline
  */
 export interface TimelineEntry {
-  date: string; // ISO date "YYYY-MM-DD" (for display)
+  date: string; // ISO date "YYYY-MM-DD", in UTC (for display)
   fullDate: string; // Full timestamp "YYYY-MM-DD HH:MM:SS +ZZZZ" (for sorting)
   repo: 'SOURCE' | 'TARGET';
   sha: string; // Short SHA (7-8 chars)
@@ -193,7 +193,7 @@ export interface CommonOptions {
   source: string; // Source repository path
   target: string; // Target repository path
   docsFolder: string; // Documentation folder (default: "lectures")
-  language: string; // Target language code (default: "zh-cn")
+  language: string; // Target language code (no default: see resolveTargetLanguage)
   sourceLanguage: string; // Source language code (default: "en")
   output: string; // Output directory for reports (default: "./reports")
   model: string; // Claude model (default: DEFAULT_CLAUDE_MODEL - see src/models.ts)
@@ -264,7 +264,7 @@ export interface ForwardOptions {
   target: string; // Target repository path
   file?: string; // Single file mode
   docsFolder: string; // Documentation folder (default: "lectures")
-  language: string; // Target language code (default: "zh-cn")
+  language: string; // Target language code (no default: see resolveTargetLanguage)
   sourceLanguage: string; // Source language code (default: "en")
   model: string; // Claude model (default: DEFAULT_CLAUDE_MODEL - see src/models.ts)
   test: boolean; // Use deterministic mock responses (no LLM calls)

@@ -284,33 +284,22 @@ render_target_workflows() {   # (cwd = target clone)
         "$EXAMPLES_DIR/review-translations.yml" \
         > ".github/workflows/review-translations.yml"
 
-    # Besides the source repository, which the template names by example as
-    # the review template does, two divergences from the canonical rebase
-    # template, both deliberate:
-    #
-    #  * docs-folder — the template carries none, so a substitution would no-op
-    #    and the workflow would take action.yml's `lectures/` default while the
-    #    harness repos keep lectures at the root. Rebase would filter on a
-    #    prefix no test file has and rebase nothing, reporting success. Insert
-    #    it. (%c/39 sidesteps nesting a single quote inside the awk program.)
-    #
-    #  * github-token — the template ships GITHUB_TOKEN with a caveat that
-    #    commits pushed with it do not trigger workflows. The live harness and
-    #    all five production editions run the PAT instead, on the strength of an
-    #    A/B recorded in the workflow itself (2026-07-21: zero runs under
-    #    GITHUB_TOKEN, review triggered under the PAT — #125). Re-rendering
-    #    without this would silently revert that, and the reset now deletes
-    #    .github/ so the old file is gone. Review stays on GITHUB_TOKEN, which
-    #    is correct for it — it posts a review rather than pushing commits.
+    # Besides the source repository and the docs folder, which the template
+    # names by example as the review template does, one divergence from the
+    # canonical rebase template, a deliberate one: github-token. The template
+    # ships GITHUB_TOKEN with a caveat that commits pushed with it do not
+    # trigger workflows. The live harness and all five production editions run
+    # the PAT instead, on the strength of an A/B recorded in the workflow itself
+    # (2026-07-21: zero runs under GITHUB_TOKEN, review triggered under the PAT
+    # — #125). Re-rendering without this would silently revert that, and the
+    # reset now deletes .github/ so the old file is gone. Review stays on
+    # GITHUB_TOKEN, which is correct for it — it posts a review rather than
+    # pushing commits.
     sed -e "s|QuantEcon/action-translation@v0|QuantEcon/action-translation@$ACTION_REF|g" \
         -e "s|QuantEcon/lecture-python-intro|$OWNER/$SOURCE_REPO|g" \
+        -e "s|docs-folder: 'lectures'|docs-folder: '.'|g" \
         -e "s|secrets.GITHUB_TOKEN|secrets.QUANTECON_SERVICES_PAT|g" \
         "$EXAMPLES_DIR/rebase-translations.yml" \
-      | awk '{ print }
-             /^[[:space:]]*mode:[[:space:]]*rebase[[:space:]]*$/ {
-                 match($0, /^[[:space:]]*/)
-                 printf "%sdocs-folder: %c.%c\n", substr($0, 1, RLENGTH), 39, 39
-             }' \
         > ".github/workflows/rebase-translations.yml"
 
     assert_rendered_target_workflows
@@ -318,7 +307,7 @@ render_target_workflows() {   # (cwd = target clone)
 
 # Post-conditions on the END STATE, not on the substitutions having been
 # attempted. `assert_no_placeholders` is vacuous here — examples/*.yml carry no
-# placeholder tokens — so a sed or awk whose anchor stops matching would leave a
+# placeholder tokens — so a sed whose anchor stops matching would leave a
 # silently wrong workflow. Every anchor below has already drifted at least once
 # somewhere in this repo's history.
 assert_rendered_target_workflows() {   # (cwd = target clone)

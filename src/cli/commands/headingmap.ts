@@ -26,6 +26,7 @@ import {
 export { buildHeadingMap } from '../../heading-map.js';
 import { resolveFilePairs, applyExcludes } from './status.js';
 import { readBulkLectures } from '../lecture-discovery.js';
+import { docsFilePath } from '../shared-flags.js';
 import { readFileState, writeFileState } from '../translate-state.js';
 
 // ============================================================================
@@ -209,6 +210,7 @@ export async function runHeadingmap(options: HeadingmapOptions): Promise<Heading
   let allFiles: string[];
 
   if (file) {
+    for (const repo of [source, target]) docsFilePath(repo, docsFolder, file);
     allFiles = [file];
   } else {
     // Both lecture sets, paired by path (#449); without a ToC this throws

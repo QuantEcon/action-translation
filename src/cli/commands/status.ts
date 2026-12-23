@@ -33,7 +33,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { MystParser } from '../../parser.js';
 import { extractHeadingMap } from '../../heading-map.js';
-import { getFileGitMetadata, fileChangedSince, commitsSince } from '../git-metadata.js';
+import {
+  getFileGitMetadata,
+  fileChangedSince,
+  commitsSince,
+  hasUncommittedChanges,
+  UNCOMMITTED_SOURCE_WARNING,
+} from '../git-metadata.js';
 import {
   inspectFileState,
   readFileState,
@@ -42,6 +48,7 @@ import {
 } from '../translate-state.js';
 import { triageForward } from '../forward-triage.js';
 import { RepoLectures, readBulkLectures } from '../lecture-discovery.js';
+import { docsFilePath } from '../shared-flags.js';
 import { DEFAULT_CLAUDE_MODEL } from '../../models.js';
 import { languageLabel } from '../../language-config.js';
 
@@ -119,6 +126,11 @@ export interface WriteStateResult {
    * warning. Absent when there were none.
    */
   overwritten?: Array<{ file: string; warning: string }>;
+  /**
+   * The files among `written` whose English has uncommitted changes, so that
+   * the commit recorded does not hold them (#175). Absent when there were none.
+   */
+  uncommitted?: string[];
 }
 
 /**
@@ -127,6 +139,21 @@ export interface WriteStateResult {
  */
 export function writeStateFailed(result: WriteStateResult): boolean {
   return result.failed.length > 0 || result.written.length === 0;
+}
+
+/**
+ * Why a run that printed its table still failed, or undefined (#175): the `-f`
+ * file is in neither docs folder, or `--check-sync` could check no file. When
+ * it could check some, the others show as ERROR and the run passes.
+ */
+export function statusFailure(result: StatusResult): string | undefined {
+  const missing = result.entries.find((entry) => entry.status === 'NOT_FOUND');
+  if (missing) return `${missing.file} is in neither repository's docs folder`;
+  const checked = result.entries.filter((entry) => entry.contentSync);
+  if (checked.length > 0 && checked.every((entry) => entry.contentSync === 'ERROR')) {
+    return `--check-sync failed for every file it checked (${checked.length})`;
+  }
+  return undefined;
 }
 
 export interface StatusOptions {
@@ -490,7 +517,8 @@ export async function runStatus(options: StatusOptions): Promise<StatusResult> {
   let unlisted: ReadonlyMap<string, string | undefined> = new Map();
 
   if (file) {
-    // Single-file mode — skip discovery
+    // Single-file mode — skip discovery, which keeps a bulk run in the docs folders
+    for (const repo of [source, target]) docsFilePath(repo, docsFolder, file);
     allFiles = [file];
   } else {
     // Both lecture sets, paired by path, and the edition's un-listed lectures
@@ -645,6 +673,9 @@ export async function runStatus(options: StatusOptions): Promise<StatusResult> {
         if (overwritten) {
           (writeState.overwritten ??= []).push({ file: entry.file, warning: overwritten });
         }
+        if (sourceGit && (await hasUncommittedChanges(source, docsRelPath))) {
+          (writeState.uncommitted ??= []).push(entry.file);
+        }
       } catch (error) {
         // Recorded, not thrown: the other files still get theirs, and the
         // CLI fails the run once the table is printed (#401).
@@ -765,6 +796,9 @@ export function formatWriteStateSummary(result: WriteStateResult, target: string
   }
   for (const overwrite of result.overwritten ?? []) {
     lines.push(`  ⚠ ${overwrite.file}: ${overwrite.warning}`);
+  }
+  for (const file of result.uncommitted ?? []) {
+    lines.push(`  ⚠ ${file}: ${UNCOMMITTED_SOURCE_WARNING}`);
   }
   return lines.join('\n');
 }

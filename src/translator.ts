@@ -73,10 +73,11 @@ export const RETRY_CONFIG = {
 };
 
 /**
- * Estimate output tokens needed for translation
- * Returns a conservative estimate based on source content length
+ * Estimate the output tokens of a whole-document translation from the length of
+ * its source. Used only to refuse a document before the call; nothing here is
+ * sent to the model. The zh-cn factor is measured; the others are not.
  */
-function estimateOutputTokens(sourceLength: number, targetLanguage: string): number {
+export function estimateOutputTokens(sourceLength: number, targetLanguage: string): number {
   // Base estimation: ~4 chars per token for most languages
   const baseTokens = Math.ceil(sourceLength / 4);
 
@@ -90,8 +91,15 @@ function estimateOutputTokens(sourceLength: number, targetLanguage: string): num
   }
 
   // CJK languages (Chinese, Japanese, Korean) are more compact
-  if (['zh', 'zh-cn', 'zh-tw', 'ja', 'ko'].includes(targetLanguage)) {
+  if (['zh', 'zh-tw', 'ja', 'ko'].includes(targetLanguage)) {
     expansionFactor = 1.3;
+  }
+
+  // 0.49 tokens per source character. 29 whole lectures in lecture-python.myst's
+  // sync runs of 2026-10-24 to 2026-12-15 (claude-sonnet-5) took 0.44 to 0.53,
+  // and with the buffer this is at or above every one of them.
+  if (targetLanguage === 'zh-cn') {
+    expansionFactor = 1.96;
   }
 
   const estimatedTokens = Math.ceil(baseTokens * expansionFactor);
@@ -841,10 +849,7 @@ ${sourceContent}
 ${targetContent}`;
 
     // Pre-flight check: verify document is within API limits
-    const sizeError = checkDocumentSize(
-      sourceContent.length + targetContent.length,
-      targetLanguage
-    );
+    const sizeError = checkDocumentSize(sourceContent.length, targetLanguage);
     if (sizeError) {
       throw new Error(sizeError);
     }

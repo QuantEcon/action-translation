@@ -210,14 +210,12 @@ export const LANGUAGE_CONFIGS: Record<string, LanguageConfig> = {
  * Returns empty rules array if language not configured
  */
 export function getLanguageConfig(languageCode: string): LanguageConfig {
-  const normalized = languageCode.toLowerCase();
-  return (
-    LANGUAGE_CONFIGS[normalized] || {
-      code: languageCode,
-      name: languageCode,
-      additionalRules: [],
-    }
-  );
+  // Own properties only: a bare index would resolve 'constructor' up the
+  // prototype chain.
+  if (isLanguageSupported(languageCode)) {
+    return LANGUAGE_CONFIGS[languageCode.toLowerCase()];
+  }
+  return { code: languageCode, name: languageCode, additionalRules: [] };
 }
 
 /**
@@ -252,8 +250,7 @@ export function getSupportedLanguages(): string[] {
  * Check if a language code is supported (has configuration)
  */
 export function isLanguageSupported(languageCode: string): boolean {
-  const normalized = languageCode.toLowerCase();
-  return normalized in LANGUAGE_CONFIGS;
+  return Object.hasOwn(LANGUAGE_CONFIGS, languageCode.toLowerCase());
 }
 
 /**
