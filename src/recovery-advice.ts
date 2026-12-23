@@ -478,9 +478,12 @@ export interface RebaseFailureInput {
    * the rebase for them, and each gets its own advice.
    */
   heldBack?: HeldBackLecture[];
+  /** Each `_toc.yml` that could not be merged with `main`'s (#259). */
+  tocConflicts?: string[];
   /**
-   * With `unreadStates`, `failedReads` or `heldBack`: whether the rebase
-   * failed for anything else too, which keeps the general advice below theirs.
+   * With `unreadStates`, `failedReads`, `heldBack` or `tocConflicts`: whether
+   * the rebase failed for anything else too, which keeps the general advice
+   * below theirs.
    */
   otherErrors?: boolean;
 }
@@ -551,6 +554,20 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
   }
   const unread = input.unreadStates ?? [];
   const failedReads = input.failedReads ?? [];
+  const tocConflicts = input.tocConflicts ?? [];
+  if (tocConflicts.length > 0) {
+    const files = listOf(tocConflicts.map((path) => `\`${path}\``));
+    lines.push(
+      `Merge \`main\` into this PR's branch by hand, and in ${files} keep each lecture that ` +
+        'either side lists and the other did not take out. The rebase translated nothing, and no ' +
+        'lecture needs to be regenerated for this. A later rebase of this PR takes the file from ' +
+        'the source again, not from this branch: it stops here again or, if it can merge the ' +
+        'two by then, replaces your merge. So merge this PR soon after, and read the file again ' +
+        `if a rebase has run in between. A \`${RESYNC_COMMAND}\` does not help here: it writes ` +
+        "the source's file, without what `main` has gained.",
+      ''
+    );
+  }
   // A stop for two translations alone gets only its own advice: regenerating
   // the lecture, or resyncing the source PR, would make a third. A failed
   // read beside it still gets the re-run advice below.
@@ -564,6 +581,14 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
     return lines.slice(0, -1).join('\n');
   }
   const heldBack = input.heldBack ?? [];
+  // Nor does a ToC to merge by hand need a lecture regenerated.
+  if (
+    tocConflicts.length > 0 &&
+    [deleted, unread, failedReads, heldBack].every((others) => others.length === 0) &&
+    !input.otherErrors
+  ) {
+    return lines.slice(0, -1).join('\n');
+  }
   if (heldBack.length > 0) {
     lines.push(
       ...formatRebasePremiseRecovery(
@@ -617,13 +642,16 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
   }
   if (failedReads.length > 0) {
     const one = failedReads.length === 1;
-    // Beside a premise stop, a re-run stops again until that lecture is settled.
+    // Beside a premise stop, a re-run stops again until that lecture is settled,
+    // and beside a ToC to merge by hand it stops there again.
     const rerun =
-      heldBack.length > 0
-        ? `once it reads again, and ${heldBack.length === 1 ? 'the lecture above is' : 'the lectures above are'} ` +
-          'settled, re-run the failed rebase workflow run.'
-        : 'once it reads again, re-run the failed rebase workflow run, which rebuilds this PR ' +
-          'on the current `main`.';
+      tocConflicts.length > 0
+        ? 'but a re-run stops again at the merge above, so settle this in that merge too.'
+        : heldBack.length > 0
+          ? `once it reads again, and ${heldBack.length === 1 ? 'the lecture above is' : 'the lectures above are'} ` +
+            'settled, re-run the failed rebase workflow run.'
+          : 'once it reads again, re-run the failed rebase workflow run, which rebuilds this PR ' +
+            'on the current `main`.';
     lines.push(
       `The rebase stopped before the branch moved, and translated nothing: ` +
         `${one ? 'the read below' : 'each read below'} answered something other than ` +
@@ -643,7 +671,8 @@ export function rebaseFailureComment(input: RebaseFailureInput): string {
       'changes in by hand instead.'
   );
   const metadata = input.metadata;
-  if (metadata && metadata.sourcePR > 0) {
+  // A resync would write the source's ToC over what `main` has gained.
+  if (metadata && metadata.sourcePR > 0 && tocConflicts.length === 0) {
     const sourcePr = `${metadata.sourceRepo}#${metadata.sourcePR}`;
     lines.push(
       '',

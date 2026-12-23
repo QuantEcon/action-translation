@@ -130,7 +130,7 @@ src/
 ├── rebase-siblings.ts   # Stale-sibling branch refresh for rebase mode (#123)
 ├── rebase-plan.ts       # What rebase does with a lecture, from main, the PR's baseline and its branch: update, carry, translate as new, or fail (#389, #351, #467)
 ├── rebase-merge.ts      # A sibling that conflicts on the bibliography alone: main merged into its branch, .bib files by entry, instead of a rebuild; its comment names the lectures the PR declares and does not change (#368)
-├── toc-merge.ts         # That merge's _toc.yml: `git merge-file`, checked as a ToC before it is used (#368)
+├── toc-merge.ts         # A _toc.yml main and a PR both changed, checked as a ToC before it is used: that merge's, by `git merge-file` (#368), and a rebuilt PR's, by line and then by entry (#259)
 ├── git-commit.ts       # Rebase mode's branch write: one Git Data API commit on a pinned base, one ref move (#280)
 ├── inputs.ts            # Action input validation + resync trigger
 └── types.ts             # TypeScript type definitions
