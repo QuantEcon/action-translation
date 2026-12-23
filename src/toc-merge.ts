@@ -16,6 +16,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as yaml from 'js-yaml';
+import type { TranslationSyncMetadata } from './pr-creator.js';
 import { TOC_YML } from './lecture-set.js';
 import { removeTocFileEntries, TOC_FILE_LINE_RE } from './sync-orchestrator.js';
 
@@ -68,12 +69,22 @@ function mergeLines(fork: string, main: string, branch: string): string {
   }
 }
 
-/** What a merge should list: what both sides list, and what either added. */
-function wantedEntries(before: string[], theirs: string[], ours: string[]): Set<string> {
+/**
+ * What a merge should list: what both sides list, and what either added. An
+ * entry of `deleted` that only `main` lists is not wanted, whoever added it.
+ */
+function wantedEntries(
+  before: string[],
+  theirs: string[],
+  ours: string[],
+  deleted: readonly string[]
+): Set<string> {
   const [had, main, branch] = [new Set(before), new Set(theirs), new Set(ours)];
   return new Set(
     [...main, ...branch].filter(
-      (entry) => (main.has(entry) && branch.has(entry)) || !had.has(entry)
+      (entry) =>
+        (main.has(entry) && branch.has(entry)) ||
+        (!had.has(entry) && (branch.has(entry) || !deleted.includes(entry)))
     )
   );
 }
@@ -98,12 +109,18 @@ const MAIN = "the default branch's file";
  * each the entries both sides list and the ones either side added, and nothing
  * else. Where in the ToC an entry lands is git's choice, and is not checked.
  */
-export function mergeTocs(fork: string, main: string, branch: string): string {
+export function mergeTocs(
+  fork: string,
+  main: string,
+  branch: string,
+  deleted: readonly string[] = []
+): string {
   const merged = mergeLines(fork, main, branch);
   const wanted = wantedEntries(
     listed(fork, FORK),
     listed(main, MAIN),
-    listed(branch, "this PR's file")
+    listed(branch, "this PR's file"),
+    deleted
   );
   const wrong = faults(listed(merged, 'the merged file'), wanted);
   if (wrong.length > 0) throw new Error(`merged line by line, it ${wrong.join('; it ')}`);
@@ -182,11 +199,28 @@ function insertEntry(into: string[], from: readonly string[], entry: string): st
 }
 
 /**
+ * The entries of the ToC at `tocPath` whose file a PR takes away: the lectures
+ * it deletes, and the old path of each it renames.
+ */
+export function entriesTakenAway(
+  files: TranslationSyncMetadata['files'],
+  tocPath: string
+): string[] {
+  return files.flatMap(({ path: file, type, previousPath }) => {
+    const gone = type === 'removed' ? file : type === 'renamed' ? previousPath : undefined;
+    if (!gone?.endsWith('.md')) return [];
+    return [path.posix.relative(path.posix.dirname(tocPath), gone).replace(/\.md$/, '')];
+  });
+}
+
+/**
  * The `_toc.yml` of a PR rebuilt on `main` (#259). A rebuild takes the source's
  * file at the PR's own commit, which lacks what `main` has gained since the PR
  * opened: written as it is, it takes the lectures of a PR merged meanwhile out
  * of the book. So it is merged with `main`'s, from the edition's file when the
- * PR opened (`fork`). `source` has the edition's captions already.
+ * PR opened (`fork`). `source` has the edition's captions already. `deleted` is
+ * what `entriesTakenAway` gives: a lecture `main` gained that this PR deletes or
+ * renames goes, unless the source's file still lists it.
  *
  * In order, the first that lists what the merge should:
  * 1. the merge line by line, as `mergeTocs` makes it;
@@ -194,22 +228,29 @@ function insertEntry(into: string[], from: readonly string[], entry: string): st
  *    `main`'s too: PRs merged in source order that add neighbouring lectures;
  * 3. `main`'s file, with the entries this PR removes taken out and those it adds
  *    put beside their neighbours. For PRs merged out of source order that is
- *    often `main`'s file as it is.
+ *    often `main`'s file as it is. Only entries are merged then (`entriesOnly`):
+ *    a title or a move in the PR's change is not.
  *
  * Throws, saying why, when none does: a person merges it then.
  */
-export function rebuildToc(fork: string, main: string, source: string): string {
-  if (main === fork) return source;
+export function rebuildToc(
+  fork: string,
+  main: string,
+  source: string,
+  deleted: readonly string[] = []
+): { content: string; entriesOnly: boolean } {
+  const whole = (content: string) => ({ content, entriesOnly: false });
+  if (main === fork) return whole(source);
   let why: string;
   try {
-    return mergeTocs(fork, main, source);
+    return whole(mergeTocs(fork, main, source, deleted));
   } catch (error) {
     why = error instanceof Error ? error.message : String(error);
   }
   const theirs = listed(main, MAIN);
   const ours = listed(source, "the source's file");
-  const wanted = wantedEntries(listed(fork, FORK), theirs, ours);
-  if (faults(ours, wanted).length === 0) return source;
+  const wanted = wantedEntries(listed(fork, FORK), theirs, ours, deleted);
+  if (faults(ours, wanted).length === 0) return whole(source);
 
   const removed = theirs.filter((entry) => !wanted.has(entry));
   const kept = removeTocFileEntries(main, new Set(removed.flatMap((e) => [e, `${e}.md`])));
@@ -217,12 +258,15 @@ export function rebuildToc(fork: string, main: string, source: string): string {
   for (const entry of ours) {
     // An entry put in brings the ones nested under it.
     if (!wanted.has(entry) || theirs.includes(entry) || linesOf(lines, entry)) continue;
-    lines = insertEntry(lines, source.split('\n'), entry);
+    const from = source.split('\n');
+    // The root, a `glob:` or a `url:`, or a `file:` that is not on its entry's first line.
+    if (!linesOf(from, entry)) throw new Error(`${why}, and ${entry} is not a \`- file:\` entry`);
+    lines = insertEntry(lines, from, entry);
     if (!lines) throw new Error(`${why}, and ${entry} has no neighbour in ${MAIN} to go beside`);
   }
   const edited = lines.join('\n');
   const wrong = faults(listed(edited, 'the merged file'), wanted);
   if (wrong.length > 0)
     throw new Error(`${why}, and merged entry by entry, it ${wrong.join('; it ')}`);
-  return edited;
+  return { content: edited, entriesOnly: true };
 }

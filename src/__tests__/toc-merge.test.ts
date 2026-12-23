@@ -2,7 +2,7 @@
 
 import * as fs from 'fs';
 import * as os from 'os';
-import { mergeTocs, rebuildToc } from '../toc-merge.js';
+import { entriesTakenAway, mergeTocs, rebuildToc } from '../toc-merge.js';
 
 const toc = (root: string, ...files: string[]) =>
   `format: jb-book\nroot: ${root}\nchapters:\n${files.map((f) => `- file: ${f}\n`).join('')}`;
@@ -132,18 +132,19 @@ describe('mergeTocs', () => {
 
 /** The ToC of a PR rebuilt on a `main` that has moved since the PR opened (#259). */
 describe('rebuildToc', () => {
+  const rebuilt = (...args: Parameters<typeof rebuildToc>) => rebuildToc(...args).content;
   const small = (...files: string[]) => toc('intro', 'a', ...files, 'z');
 
   it("is the source's file when main's has not changed since the PR opened", () => {
     // Not even read: a layout the reader does not know is mirrored as before.
     const unknown = 'format: other\nroot: intro\n';
-    expect(rebuildToc(unknown, unknown, small('x'))).toBe(small('x'));
+    expect(rebuilt(unknown, unknown, small('x'))).toBe(small('x'));
   });
 
   it('merges changes made at different places line by line', () => {
     const main = toc('intro', 'a', 'main_new', 'b', 'c', 'd', 'e', 'f');
     const source = toc('intro', 'a', 'b', 'c', 'd', 'e', 'pr_new', 'f');
-    expect(rebuildToc(FORK, main, source)).toBe(
+    expect(rebuilt(FORK, main, source)).toBe(
       toc('intro', 'a', 'main_new', 'b', 'c', 'd', 'e', 'pr_new', 'f')
     );
   });
@@ -154,7 +155,7 @@ describe('rebuildToc', () => {
     ['the newer PR merged first', small('x', 'y'), small('x'), small('x', 'y')],
   ])('keeps two neighbouring new lectures when %s', (_when, main, source, want) => {
     expect(() => mergeTocs(small(), main, source)).toThrow('they changed the same lines');
-    expect(rebuildToc(small(), main, source)).toBe(want);
+    expect(rebuilt(small(), main, source)).toBe(want);
   });
 
   const ENDS = (...files: string[]) => toc('intro', 'a', ...files);
@@ -165,7 +166,7 @@ describe('rebuildToc', () => {
   ])('keeps a lecture added beside one the PR %s', (_what, source, want) => {
     const main = ENDS('old', 'new');
     expect(() => mergeTocs(ENDS('old'), main, source)).toThrow('they changed the same lines');
-    expect(rebuildToc(ENDS('old'), main, source)).toBe(want);
+    expect(rebuilt(ENDS('old'), main, source)).toBe(want);
   });
 
   it('puts an entry ahead of the next one when none before it is there', () => {
@@ -175,7 +176,7 @@ describe('rebuildToc', () => {
       ['x', 'b'],
     ];
     const want = toc('intro', 'new', 'x', 'b');
-    expect(rebuildToc(toc('intro', ...fork), toc('intro', ...main), toc('intro', ...source))).toBe(
+    expect(rebuilt(toc('intro', ...fork), toc('intro', ...main), toc('intro', ...source))).toBe(
       want
     );
   });
@@ -191,7 +192,7 @@ describe('rebuildToc', () => {
     );
     const source = main.replace('- file: x\n', '- file: x\n    title: X\n') + part;
     expect(() => mergeTocs(fork, main, source)).toThrow('they changed the same lines');
-    expect(rebuildToc(fork, main, source)).toBe(source);
+    expect(rebuilt(fork, main, source)).toBe(source);
   });
 
   it("keeps an entry in its own part, with its lines, at that file's indent", () => {
@@ -201,7 +202,7 @@ describe('rebuildToc', () => {
       '  - file: a\n  # said of x\n  - file: "x"  # why\n    title: 十\n\n    sections:\n    - file: x_1\n',
       '  - file: b\n'
     );
-    expect(rebuildToc(fork, main, source)).toBe(
+    expect(rebuilt(fork, main, source)).toBe(
       book(
         '    - file: a\n    - file: "x"  # why\n      title: 十\n\n      sections:\n      - file: x_1\n    - file: new\n',
         '    - file: b\n'
@@ -211,7 +212,43 @@ describe('rebuildToc', () => {
 
   it('takes an entry out whether or not it is written with its extension', () => {
     const [fork, main] = [ENDS('old.md'), ENDS('old.md', 'new')];
-    expect(rebuildToc(fork, main, ENDS())).toBe(ENDS('new'));
+    expect(rebuilt(fork, main, ENDS())).toBe(ENDS('new'));
+  });
+
+  // Source order: the PR that adds `q` merges first, then the one that deletes or renames it.
+  describe('with a lecture main gained that this PR deletes or renames', () => {
+    const FAR = ['b', 'c', 'd', 'e'];
+    it.each([
+      ['deletes', ENDS('b'), ENDS('q', 'b'), ENDS('b')],
+      ['renames', ENDS('b'), ENDS('q', 'b'), ENDS('q2', 'b')],
+      ['deletes far from its own', ENDS(...FAR), ENDS('q', ...FAR), ENDS(...FAR, 'mine')],
+    ])('takes its entry out when the PR %s it', (_what, fork, main, source) => {
+      expect(rebuilt(fork, main, source, ['q'])).toBe(source);
+      // Not told, it cannot know: the entry looks like any other that `main` gained.
+      expect(rebuilt(fork, main, source)).toContain('- file: q\n');
+    });
+
+    it("takes it out of main's file too, beside another that main gained", () => {
+      const [main, source] = [ENDS('q', 'new', 'b'), ENDS('q2', 'b')];
+      expect(rebuilt(ENDS('b'), main, source, ['q'])).toBe(ENDS('q2', 'new', 'b'));
+    });
+
+    it("keeps it when the source's file still lists it", () => {
+      const main = ENDS('q', 'new', 'b');
+      expect(rebuilt(ENDS('b'), main, ENDS('q', 'b'), ['q'])).toBe(main);
+    });
+
+    it('keeps one that only the source lists, as when a new lecture takes the old name', () => {
+      const [main, source] = [ENDS('new', 'b'), ENDS('q', 'b')];
+      expect(rebuilt(ENDS('b'), main, source, ['q'])).toBe(ENDS('q', 'new', 'b'));
+    });
+  });
+
+  it('says when only the entries were merged', () => {
+    const [fork, main, source] = [ENDS('old'), ENDS('old', 'new'), ENDS()];
+    expect(rebuildToc(fork, main, source).entriesOnly).toBe(true);
+    expect(rebuildToc(fork, ENDS('new', 'old'), ENDS('old', 'x')).entriesOnly).toBe(false);
+    expect(rebuildToc(fork, fork, source).entriesOnly).toBe(false);
   });
 
   it.each([
@@ -237,6 +274,13 @@ describe('rebuildToc', () => {
       'it does not list b',
     ],
     [
+      'a root both sides changed',
+      ENDS('b'),
+      ENDS('b').replace('intro', 'main_root'),
+      ENDS('b').replace('intro', 'pr_root'),
+      'they changed the same lines, and pr_root is not a `- file:` entry',
+    ],
+    [
       'a layout the reader does not know',
       'format: other\nroot: intro\n',
       'format: other\nroot: main\n',
@@ -244,6 +288,18 @@ describe('rebuildToc', () => {
       "the default branch's file cannot be checked (_toc.yml has format 'other'",
     ],
   ])('leaves %s to a person', (_what, fork, main, source, why) => {
-    expect(() => rebuildToc(fork, main, source)).toThrow(why);
+    expect(() => rebuilt(fork, main, source)).toThrow(why);
   });
+});
+
+it('entriesTakenAway names the lectures a PR deletes and the old path of each it renames', () => {
+  const files = [
+    { path: 'lectures/_toc.yml', type: 'toc' as const },
+    { path: 'lectures/edited.md', type: 'markdown' as const },
+    { path: 'lectures/gone.md', type: 'removed' as const },
+    { path: 'lectures/sub/new.md', type: 'renamed' as const, previousPath: 'lectures/sub/old.md' },
+    { path: 'lectures/other/_toc.yml', type: 'removed' as const },
+  ];
+  expect(entriesTakenAway(files, 'lectures/_toc.yml')).toEqual(['gone', 'sub/old']);
+  expect(entriesTakenAway([{ path: 'gone.md', type: 'removed' }], '_toc.yml')).toEqual(['gone']);
 });

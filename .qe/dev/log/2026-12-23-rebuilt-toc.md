@@ -25,7 +25,20 @@ Built on `a167e1b` (v0.35.0), for the next release. Decision record
   `main` and the PR changed the same lines.
 - **On the lane's case:** a deletion and a rename beside a lecture `main` gained, in unit tests and,
   for the deletion, through the built bundle.
-- 20 more tests: 3,439 across 94 suites. Each of 14 breaks of the new code fails a test.
+- 34 more tests: 3,453 across 94 suites. Each of 25 breaks of the new code fails a test.
+
+## Review
+
+One Fable review at `ff78e4b` (class E): should-fix first. Two findings, both put right:
+
+- A lecture that `main` gained and this PR deletes or renames kept its entry while the commit deleted
+  its file. That is source order, where the old rebuild was right, so it was a regression. None of
+  the eleven zh-cn PRs deletes or renames a lecture, so the replay could not show it.
+- The comment on a ToC that cannot be merged gave the general advice, a resync among it, which writes
+  the source's ToC. It has advice of its own now.
+
+Of its nits, the log now says when only the entries were merged, and the message for a changed `root`
+names the right reason.
 
 ## Left
 

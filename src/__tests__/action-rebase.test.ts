@@ -1710,6 +1710,19 @@ describe("rebase mode, a file the PR carries that the source's commit cannot ser
       expect(run.stdout).toContain(`${TOC}: merged with what main changed since this PR opened`);
     });
 
+    it('takes out a lecture that main gained and the PR deletes', () => {
+      const run = runRebase(
+        'toc-gained-then-deleted',
+        moved({ [`${TOC}@${OLD_BASE}`]: toc('a'), [`${TOC}@${BASE}`]: toc('a', 'old') })
+      );
+      const log = checkedLog(run, 0);
+
+      expect(written(log)).toBe(toc('a'));
+      expect(log.trees[0].tree).toContainEqual(
+        expect.objectContaining({ path: 'lectures/old.md', sha: null })
+      );
+    });
+
     it('stops, with the re-run advice, when the file the PR opened on cannot be read', () => {
       const run = runRebase('toc-baseline-502', moved({ [`${TOC}@${OLD_BASE}`]: { status: 502 } }));
       const log = checkedLog(run, 1);
@@ -1729,10 +1742,15 @@ describe("rebase mode, a file the PR carries that the source's commit cannot ser
       expect(log.trees).toEqual([]);
       expect(log.refUpdates).toEqual([]);
       expect(log.modelRequests).toBe(0);
-      expect(log.comments[0].body).toContain(
-        `${TOC}: Error: main and this PR have both changed it, and a person has to merge the two: ` +
-          'they changed the same lines, and x has no neighbour'
+      const { body } = log.comments[0];
+      expect(body).toContain(
+        `Error: merge failed for 1 file(s); branch left untouched: ${TOC}: Error: main and this PR ` +
+          'have both changed it, and the two could not be merged: they changed the same lines, ' +
+          'and x has no neighbour'
       );
+      expect(body).toContain(`Merge \`main\` into this PR's branch by hand, and in \`${TOC}\``);
+      expect(body).not.toContain('translate forward');
+      expect(body).not.toContain('This PR syncs');
     });
 
     it.each([

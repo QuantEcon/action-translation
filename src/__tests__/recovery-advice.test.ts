@@ -532,6 +532,37 @@ describe('rebase-failure comment (#281)', () => {
     expect(comment).toContain('Resolve the conflicts by hand');
   });
 
+  describe('for a `_toc.yml` it could not merge (#259)', () => {
+    const toc = { ...input, metadata: metadata(1101), tocConflicts: ['lectures/_toc.yml'] };
+    const byHand =
+      "Merge `main` into this PR's branch by hand, and in `lectures/_toc.yml` keep each lecture " +
+      'that either side lists and the other did not take out.';
+
+    it('asks for a merge by hand and nothing else, and says what a later rebase does to it', () => {
+      const [advice, ...rest] = rebaseFailureComment(toc).split('\n').slice(4);
+      expect(rest).toEqual([]);
+      expect(advice).toContain(byHand);
+      expect(advice).toContain('no lecture needs to be regenerated');
+      expect(advice).toContain('it stops here again or, if it can merge the two by then, replaces');
+      expect(advice).toContain(`A \`${RESYNC_COMMAND}\` does not help here`);
+    });
+
+    it.each([
+      ['a failed read', { failedReads: [{ file: 'a', read: 'a on b', status: 's' }] }, 're-run'],
+      [
+        'a lecture deleted since the PR opened',
+        { deletedSinceOpened: [{ editionPath: 'lectures/a.md', path: 'lectures/a.md' }] },
+        'no longer on `main`',
+      ],
+      ['anything else', { otherErrors: true }, 'Resolve the conflicts by hand'],
+    ])('keeps the advice for %s beside it, but offers no resync', (_what, others, expected) => {
+      const comment = rebaseFailureComment({ ...toc, ...others });
+      expect(comment).toContain(byHand);
+      expect(comment).toContain(expected);
+      expect(comment).not.toContain('This PR syncs');
+    });
+  });
+
   it('for a read the plan needed that failed, advises a re-run and nothing else (#467)', () => {
     const comment = rebaseFailureComment({
       ...input,

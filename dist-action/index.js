@@ -57077,10 +57077,18 @@ function rebaseFailureComment(input) {
   }
   const unread = input.unreadStates ?? [];
   const failedReads = input.failedReads ?? [];
+  const tocConflicts = input.tocConflicts ?? [];
+  if (tocConflicts.length > 0) {
+    const files2 = listOf(tocConflicts.map((path10) => `\`${path10}\``));
+    lines.push(`Merge \`main\` into this PR's branch by hand, and in ${files2} keep each lecture that either side lists and the other did not take out. The rebase translated nothing, and no lecture needs to be regenerated for this. A later rebase of this PR takes the file from the source again, not from this branch: it stops here again or, if it can merge the two by then, replaces your merge. So merge this PR soon after, and read the file again if a rebase has run in between. A \`${RESYNC_COMMAND}\` does not help here: it writes the source's file, without what \`main\` has gained.`, "");
+  }
   if (added.length > 0 && deleted.length === 0 && lectures.length === 0 && unread.length === 0 && failedReads.length === 0) {
     return lines.slice(0, -1).join("\n");
   }
   const heldBack = input.heldBack ?? [];
+  if (tocConflicts.length > 0 && [deleted, unread, failedReads, heldBack].every((others) => others.length === 0) && !input.otherErrors) {
+    return lines.slice(0, -1).join("\n");
+  }
   if (heldBack.length > 0) {
     lines.push(...formatRebasePremiseRecovery(heldBack, input.docsFolder, input.metadata?.targetLanguage ?? "<language>"), "");
     const others = input.overlapping.filter((path10) => !heldBack.some((lecture) => lecture.file === path10 || lecture.previousPath === path10));
@@ -57109,7 +57117,7 @@ function rebaseFailureComment(input) {
   }
   lines.push(`Resolve the conflicts by hand, or regenerate the overlapping lectures with \`translate forward -f <file>\`${files}, run from a checkout of the source's default branch, where \`<file>\` is the lecture's path inside the docs folder. \`translate forward\` regenerates the whole lecture, so on a lecture that has been natively reviewed, carry the changes in by hand instead.`);
   const metadata = input.metadata;
-  if (metadata && metadata.sourcePR > 0) {
+  if (metadata && metadata.sourcePR > 0 && tocConflicts.length === 0) {
     const sourcePr = `${metadata.sourceRepo}#${metadata.sourcePR}`;
     lines.push("", `This PR syncs ${sourcePr}. A \`${RESYNC_COMMAND}\` on that PR rebuilds every file it changed from its merge-time snapshot, so use it only when none of those files has changed on the source's default branch since the PR merged (${STALE_SNAPSHOT_ISSUE}).`);
   }
@@ -57201,9 +57209,9 @@ function mergeLines(fork, main, branch) {
     fs7.rmSync(dir, { recursive: true, force: true });
   }
 }
-function wantedEntries(before, theirs, ours) {
+function wantedEntries(before, theirs, ours, deleted) {
   const [had, main, branch] = [new Set(before), new Set(theirs), new Set(ours)];
-  return new Set([...main, ...branch].filter((entry) => main.has(entry) && branch.has(entry) || !had.has(entry)));
+  return new Set([...main, ...branch].filter((entry) => main.has(entry) && branch.has(entry) || !had.has(entry) && (branch.has(entry) || !deleted.includes(entry))));
 }
 function faults(got, wanted) {
   return [
@@ -57214,9 +57222,9 @@ function faults(got, wanted) {
 }
 var FORK = "the file where the two parted";
 var MAIN = "the default branch's file";
-function mergeTocs(fork, main, branch) {
+function mergeTocs(fork, main, branch, deleted = []) {
   const merged = mergeLines(fork, main, branch);
-  const wanted = wantedEntries(listed(fork, FORK), listed(main, MAIN), listed(branch, "this PR's file"));
+  const wanted = wantedEntries(listed(fork, FORK), listed(main, MAIN), listed(branch, "this PR's file"), deleted);
   const wrong = faults(listed(merged, "the merged file"), wanted);
   if (wrong.length > 0)
     throw new Error(`merged line by line, it ${wrong.join("; it ")}`);
@@ -57272,27 +57280,39 @@ function insertEntry(into, from, entry) {
   }
   return void 0;
 }
-function rebuildToc(fork, main, source) {
+function entriesTakenAway(files, tocPath) {
+  return files.flatMap(({ path: file, type: type2, previousPath }) => {
+    const gone = type2 === "removed" ? file : type2 === "renamed" ? previousPath : void 0;
+    if (!gone?.endsWith(".md"))
+      return [];
+    return [path7.posix.relative(path7.posix.dirname(tocPath), gone).replace(/\.md$/, "")];
+  });
+}
+function rebuildToc(fork, main, source, deleted = []) {
+  const whole = (content) => ({ content, entriesOnly: false });
   if (main === fork)
-    return source;
+    return whole(source);
   let why;
   try {
-    return mergeTocs(fork, main, source);
+    return whole(mergeTocs(fork, main, source, deleted));
   } catch (error4) {
     why = error4 instanceof Error ? error4.message : String(error4);
   }
   const theirs = listed(main, MAIN);
   const ours = listed(source, "the source's file");
-  const wanted = wantedEntries(listed(fork, FORK), theirs, ours);
+  const wanted = wantedEntries(listed(fork, FORK), theirs, ours, deleted);
   if (faults(ours, wanted).length === 0)
-    return source;
+    return whole(source);
   const removed = theirs.filter((entry) => !wanted.has(entry));
   const kept = removeTocFileEntries(main, new Set(removed.flatMap((e) => [e, `${e}.md`])));
   let lines = kept.split("\n");
   for (const entry of ours) {
     if (!wanted.has(entry) || theirs.includes(entry) || linesOf(lines, entry))
       continue;
-    lines = insertEntry(lines, source.split("\n"), entry);
+    const from = source.split("\n");
+    if (!linesOf(from, entry))
+      throw new Error(`${why}, and ${entry} is not a \`- file:\` entry`);
+    lines = insertEntry(lines, from, entry);
     if (!lines)
       throw new Error(`${why}, and ${entry} has no neighbour in ${MAIN} to go beside`);
   }
@@ -57300,7 +57320,7 @@ function rebuildToc(fork, main, source) {
   const wrong = faults(listed(edited, "the merged file"), wanted);
   if (wrong.length > 0)
     throw new Error(`${why}, and merged entry by entry, it ${wrong.join("; it ")}`);
-  return edited;
+  return { content: edited, entriesOnly: true };
 }
 
 // dist/rebase-merge.js
@@ -57537,7 +57557,8 @@ var RebaseReadError = class extends Error {
   otherErrors;
   failedReads;
   heldBack;
-  constructor(message, deletedSinceOpened, addedOnMainSinceOpened = [], unreadStates = [], otherErrors = false, failedReads = [], heldBack = []) {
+  tocConflicts;
+  constructor(message, deletedSinceOpened, addedOnMainSinceOpened = [], unreadStates = [], otherErrors = false, failedReads = [], heldBack = [], tocConflicts = []) {
     super(message);
     this.deletedSinceOpened = deletedSinceOpened;
     this.addedOnMainSinceOpened = addedOnMainSinceOpened;
@@ -57545,6 +57566,7 @@ var RebaseReadError = class extends Error {
     this.otherErrors = otherErrors;
     this.failedReads = failedReads;
     this.heldBack = heldBack;
+    this.tocConflicts = tocConflicts;
     this.name = "RebaseReadError";
   }
 };
@@ -59733,6 +59755,7 @@ The translation content is preserved; only unchanged sections were updated to ma
             unreadStates: error4 instanceof RebaseReadError ? error4.unreadStates : void 0,
             failedReads: error4 instanceof RebaseReadError ? error4.failedReads : void 0,
             heldBack: error4 instanceof RebaseReadError ? error4.heldBack : void 0,
+            tocConflicts: error4 instanceof RebaseReadError ? error4.tocConflicts : void 0,
             otherErrors: error4 instanceof RebaseReadError ? error4.otherErrors : void 0
           })
         });
@@ -59770,6 +59793,7 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
   const deletedSinceOpened = [];
   const addedOnMainSinceOpened = [];
   const failedReads = [];
+  const tocConflicts = [];
   const baselineReads = /* @__PURE__ */ new Map();
   const readSourceAtCommit = async (path10) => {
     const read = await readEditionFile(octokit, sourceOwner, sourceRepoName, path10, sourceCommitSha);
@@ -59833,18 +59857,19 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
           const mirrored = mergeTargetCaptions(newContent2, targetContent, coreLogger);
           let merged;
           try {
-            merged = rebuildToc(atOpening.content, targetContent, mirrored);
+            merged = rebuildToc(atOpening.content, targetContent, mirrored, entriesTakenAway(metadata.files, file.path));
           } catch (error4) {
             const why = error4 instanceof Error ? error4.message : String(error4);
-            throw new Error(`${baseBranch} and this PR have both changed it, and a person has to merge the two: ${why}`);
+            tocConflicts.push(file.path);
+            throw new Error(`${baseBranch} and this PR have both changed it, and the two could not be merged: ${why}`);
           }
-          if (merged !== mirrored) {
-            core9.info(`${file.path}: merged with what ${baseBranch} changed since this PR opened`);
+          if (merged.content !== mirrored) {
+            core9.info(`${file.path}: merged with what ${baseBranch} changed since this PR opened` + (merged.entriesOnly ? `, by its entries alone: a title or a move in this PR's change is not in it` : ""));
           }
           filesToSync.push({
             filename: file.path,
             type: "toc",
-            newContent: merged,
+            newContent: merged.content,
             existingFileSha,
             isNewFile: false
           });
@@ -60012,14 +60037,16 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
   }
   if (fetchErrors.length > 0) {
     throw new RebaseReadError(
-      `content fetch failed for ${fetchErrors.length} file(s); branch left untouched: ${fetchErrors.join("; ")}`,
+      `${tocConflicts.length === fetchErrors.length ? "merge" : "content fetch"} failed for ${fetchErrors.length} file(s); branch left untouched: ${fetchErrors.join("; ")}`,
       deletedSinceOpened,
       addedOnMainSinceOpened,
       [],
       // A lecture deleted or added on `main` since the PR opened has advice
       // of its own, so it is not one of the other errors.
-      fetchErrors.length > failedReads.length + deletedSinceOpened.length + addedOnMainSinceOpened.length,
-      failedReads
+      fetchErrors.length > failedReads.length + deletedSinceOpened.length + addedOnMainSinceOpened.length + tocConflicts.length,
+      failedReads,
+      [],
+      tocConflicts
     );
   }
   if (filesToSync.length === 0 && carried.length === 0) {
