@@ -1990,6 +1990,96 @@ describe('a reply without the subsections of the source', () => {
     expect(out.modes).toEqual(['new']);
   });
 
+  // These two headings have one id between them, since an id keeps no symbols.
+  const MORE: Sub = ['Case $b > 1$', 'More.'];
+  const LESS: Sub = ['Case $b < 1$', 'Less.'];
+  const DUO: Sub = ['情形 $b > 1$', '大于。'];
+  const SHAO: Sub = ['情形 $b < 1$', '小于。'];
+  const EQUAL: Sub = ['Case $b = 1$', 'Equal.'];
+  it.each<[string, Sub[], Sub[], string[]]>([
+    ['the first is deleted', [LESS], [SHAO], []],
+    ['they are swapped', [LESS, MORE], [SHAO, DUO], []],
+    [
+      'a third is added ahead of them',
+      [EQUAL, MORE, LESS],
+      [['译<Case $b = 1$>', '译<Equal.>'], DUO, SHAO],
+      ['new'],
+    ],
+    // $b = 1$ takes the place of the deleted $b < 1$, not of the rewritten one.
+    [
+      'one is rewritten behind a new one',
+      [EQUAL, ['Case $b > 1$', 'Rewritten.']],
+      [
+        ['译<Case $b = 1$>', '译<Equal.>'],
+        ['情形 $b > 1$', '译<Rewritten.>'],
+      ],
+      ['update', 'update'],
+    ],
+  ])(
+    'tells headings apart that differ only in symbols, when %s',
+    async (_c, after, want, modes) => {
+      const out = await sync({
+        before: [MORE, LESS],
+        after,
+        target: [DUO, SHAO],
+        map: { 'Case $b > 1$': DUO[0], 'Case $b < 1$': SHAO[0] },
+      });
+
+      expect(out.body).toBe(render(want));
+      expect(out.modes).toEqual(modes);
+      expect(out.map).toEqual(
+        Object.fromEntries(after.map(([heading], i) => [`Returns::${heading}`, want[i][0]]))
+      );
+    }
+  );
+
+  it('keeps the second of two that share a heading when the first is deleted', async () => {
+    const out = await sync({
+      before: [
+        ['Exercise', 'First.'],
+        ['Exercise', 'Second.'],
+      ],
+      after: [['Exercise', 'Second.']],
+      target: [
+        ['习题', '第一。'],
+        ['练习', '第二。'],
+      ],
+      map: { Exercise: '练习' },
+    });
+
+    expect(out.body).toBe(render([['练习', '第二。']]));
+    expect(out.modes).toEqual([]);
+  });
+
+  it('takes the new heading when only the heading changed, and keeps what is under it', async () => {
+    const out = await sync({
+      before: [['Case $b > 1$', 'Text.', [TWO, FOUR]]],
+      after: [['Case $b < 1$', 'Text.', [TWO, FOUR]]],
+      // 四 and 二 the other way round, so that position would pair them wrongly.
+      target: [['情形 $b > 1$', '文。', [QUATRE, DEUX]]],
+      map: {
+        'Case $b > 1$': '情形 $b > 1$',
+        'Case $b > 1$::Two': '二',
+        'Case $b > 1$::Four': '四',
+      },
+    });
+
+    expect(out.body).toBe(render([['译<Case $b < 1$>', '译<Text.>', [DEUX, QUATRE]]]));
+    expect(out.modes).toEqual(['update']);
+  });
+
+  it('does not report a subsection that the edition already had and is written again', async () => {
+    const out = await sync({
+      before: [ONE],
+      after: [NEW, ONE],
+      target: [['译<Zero>', '旧译文。'], UN],
+      map: { Zero: '译<Zero>', One: '一' },
+    });
+
+    expect(out.body).toBe(render([FRESH, UN]));
+    expect(out.dropped).toEqual([]);
+  });
+
   // String.prototype.replace reads these in a replacement string.
   it.each(['$1', '$&', '$`', "$'", '$$'])(
     'writes a heading that contains %s as it is',

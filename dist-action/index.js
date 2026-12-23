@@ -54374,8 +54374,8 @@ var MystParser = class _MystParser {
       const headingMatch = line.match(/^(#{2,6})\s+(.+)$/);
       if (headingMatch) {
         const level = headingMatch[1].length;
-        const headingText = headingMatch[2];
-        const id = this.generateHeadingId(headingText);
+        const headingText2 = headingMatch[2];
+        const id = this.generateHeadingId(headingText2);
         const newSection = {
           heading: line,
           level,
@@ -55171,6 +55171,9 @@ function buildHeadingMap(sourceSections, targetSections) {
 }
 
 // dist/file-processor.js
+function headingText(section) {
+  return section.heading.replace(/^#+\s+/, "").trim();
+}
 function sameSubsectionStructure(expected, parsed) {
   return expected.length === parsed.length && expected.every((sub, i) => sameSubsectionStructure(sub.subsections, parsed[i].subsections));
 }
@@ -55273,9 +55276,9 @@ var FileProcessor = class {
           includedSourceSections.push(newSection);
           this.log(`Keeping unchanged section: ${newSection.heading}`);
         } else {
-          const headingText = newSection.heading.replace(/^#+\s+/, "");
-          this.log(`Section "${headingText}" unchanged in source but missing from target \u2014 skipping (pending earlier translation PR)`);
-          onSkippedSection?.(headingText);
+          const headingText2 = newSection.heading.replace(/^#+\s+/, "");
+          this.log(`Section "${headingText2}" unchanged in source but missing from target \u2014 skipping (pending earlier translation PR)`);
+          onSkippedSection?.(headingText2);
         }
         continue;
       }
@@ -55369,9 +55372,9 @@ var FileProcessor = class {
     const resultSectionIds = new Set(resultSections.map((s) => s.id));
     for (const targetSection of target.sections) {
       if (!usedTargetSections.has(targetSection) && !resultSectionIds.has(targetSection.id)) {
-        const headingText = cleanHeadingText(targetSection.heading);
-        this.log(`Removing target-only section (no source counterpart): ${headingText}`);
-        onDroppedTargetSection?.(headingText);
+        const headingText2 = cleanHeadingText(targetSection.heading);
+        this.log(`Removing target-only section (no source counterpart): ${headingText2}`);
+        onDroppedTargetSection?.(headingText2);
       }
     }
     this.log(`Updating heading map`);
@@ -55451,7 +55454,8 @@ var FileProcessor = class {
       if (!title) {
         throw new Error(`Translation failed for ${what}: the reply has no heading`);
       }
-      const text = known ? known.target.heading.replace(/^#+\s+/, "") : title;
+      const sameHeading = known && headingText(known.old) === headingText(newSection);
+      const text = sameHeading ? headingText(known.target) : title;
       const heading = `${"#".repeat(newSection.level)} ${text}`;
       own = {
         ...known?.target ?? newSection,
@@ -55460,16 +55464,44 @@ var FileProcessor = class {
       };
     }
     const oldPath = [oldParentPath, cleanHeadingText((known?.old ?? newSection).heading)].filter(Boolean).join(PATH_SEPARATOR);
-    const unclaimed = [...known?.old.subsections ?? []];
-    const targetOf = this.pairSubsections(unclaimed, known?.target.subsections ?? [], oldPath, context3);
+    const oldOf = this.matchOldSubsections(known?.old.subsections ?? [], newSection.subsections);
+    const targetSubs = known?.target.subsections ?? [];
+    const targetOf = this.pairSubsections(known?.old.subsections ?? [], targetSubs, context3.headingMap, oldPath);
     const subsections = [];
     for (const newSub of newSection.subsections) {
-      const at = unclaimed.findIndex((oldSub) => oldSub.id === newSub.id);
-      const old = at === -1 ? void 0 : unclaimed.splice(at, 1)[0];
+      const old = oldOf.get(newSub);
       const target = old && targetOf.get(old);
       subsections.push(await this.recoverSection(newSub, old && target && { old, target }, oldPath, context3));
     }
+    const paired = new Set(targetOf.values());
+    const written = new Set(subsections.map(headingText));
+    for (const targetSub of targetSubs) {
+      if (!paired.has(targetSub) && !written.has(headingText(targetSub))) {
+        context3.onDroppedTargetSection?.(cleanHeadingText(targetSub.heading));
+      }
+    }
     return { ...own, subsections };
+  }
+  /**
+   * Which old English subsection each new one was. The same text is the surest
+   * sign, then the same heading; an id is only a hint, since headings that differ
+   * in their symbols alone (`$\beta > 1$`, `$\beta < 1$`) share one.
+   */
+  matchOldSubsections(oldSubs, newSubs) {
+    const oldOf = /* @__PURE__ */ new Map();
+    const unclaimed = new Set(oldSubs);
+    for (const key of [(s) => s.content, headingText, (s) => s.id]) {
+      for (const newSub of newSubs) {
+        if (oldOf.has(newSub))
+          continue;
+        const oldSub = [...unclaimed].find((other) => key(other) === key(newSub));
+        if (!oldSub)
+          continue;
+        oldOf.set(newSub, oldSub);
+        unclaimed.delete(oldSub);
+      }
+    }
+    return oldOf;
   }
   /**
    * Which of the edition's subsections translates which old English one. The
@@ -55477,10 +55509,8 @@ var FileProcessor = class {
    * sides hold the same number and the subsection standing there is not paired
    * already. It also settles subsections that share a heading: they have one
    * key in the map between them, holding the last one's translation.
-   *
-   * A subsection of the edition left without a pair is reported as dropped.
    */
-  pairSubsections(oldSubs, targetSubs, parentPath, context3) {
+  pairSubsections(oldSubs, targetSubs, headingMap, parentPath) {
     const targetOf = /* @__PURE__ */ new Map();
     let free = targetSubs;
     const pair = (oldSub, targetSub) => {
@@ -55491,7 +55521,7 @@ var FileProcessor = class {
     oldSubs.forEach((oldSub, i) => {
       if (keys.indexOf(keys[i]) !== keys.lastIndexOf(keys[i]))
         return;
-      const found = this.findTargetSectionByHeadingMap(oldSub, free, context3.headingMap, void 0, parentPath);
+      const found = this.findTargetSectionByHeadingMap(oldSub, free, headingMap, void 0, parentPath);
       if (found)
         pair(oldSub, found);
     });
@@ -55500,9 +55530,6 @@ var FileProcessor = class {
         if (!targetOf.has(oldSub) && free.includes(targetSubs[i]))
           pair(oldSub, targetSubs[i]);
       });
-    }
-    for (const targetSub of free) {
-      context3.onDroppedTargetSection?.(cleanHeadingText(targetSub.heading));
     }
     return targetOf;
   }
