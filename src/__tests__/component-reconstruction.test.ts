@@ -1712,8 +1712,8 @@ config: test
 
 /**
  * A reply that leaves out a section's subsections (#90). What the edition gets
- * is settled from the English: an unchanged subsection keeps its translation,
- * and a changed or new one is translated on its own. The merge this replaced
+ * is settled from the English: unchanged text keeps its translation, and
+ * changed or new text is translated on its own. The merge this replaced
  * paired the edition's subsections with the English by position, and lost text
  * in every case below with no check noticing.
  */
@@ -1731,8 +1731,8 @@ describe('a reply without the subsections of the source', () => {
         [`${marker} ${heading}`, body, render(nested, `${marker}#`)].filter(Boolean).join('\n\n')
       )
       .join('\n\n');
-  const english = (subs: Sub[], parent = 'Returns') =>
-    `# Title\n\nIntro.\n\n## ${parent}\n\nText.\n\n${render(subs)}\n`;
+  const english = (subs: Sub[], parent = 'Returns', text = 'Text.') =>
+    `# Title\n\nIntro.\n\n## ${parent}\n\n${text}\n\n${render(subs)}\n`;
   const quote = (text: string) => `'${text.replace(/'/g, () => "''")}'`;
   const edition = (subs: Sub[], map: Record<string, string>) =>
     `---\ntranslation:\n  title: 标题\n  headings:\n    Returns: 收益\n` +
@@ -1756,30 +1756,39 @@ describe('a reply without the subsections of the source', () => {
     target: Sub[];
     map?: Record<string, string>;
     parent?: string;
+    text?: string;
     reply?: string;
   }) => {
+    const dropped: string[] = [];
     translateSection.mockReset();
-    translateSection.mockImplementation(async ({ newEnglish, englishSection }) => {
-      const text = newEnglish ?? englishSection;
-      return {
-        success: true,
-        translatedSection: text.startsWith('## ')
-          ? (o.reply ?? '## 收益\n\n新正文。')
-          : fresh(text),
-      };
+    // The first call asks for the whole section; the others for one piece of it.
+    translateSection.mockResolvedValueOnce({
+      success: true,
+      translatedSection: o.reply ?? '## 收益\n\n新正文。',
     });
+    translateSection.mockImplementation(async ({ newEnglish, englishSection }) => ({
+      success: true,
+      translatedSection: fresh(newEnglish ?? englishSection),
+    }));
     const out = await processor.processSectionBased(
       english(o.before, o.parent),
-      english(o.after, o.parent),
+      english(o.after, o.parent, o.text),
       edition(o.target, o.map ?? {}),
       'lectures/returns.md',
       'en',
-      'zh-cn'
+      'zh-cn',
+      undefined,
+      undefined,
+      undefined,
+      (heading) => dropped.push(heading)
     );
+    const [own, ...rest] = out.split('\n## 收益\n\n')[1].trim().split('\n\n');
     return {
-      body: out.slice(out.indexOf('新正文。') + '新正文。'.length).trim(),
+      own,
+      body: rest.join('\n\n'),
       map: Object.fromEntries([...extractHeadingMap(out)].slice(1)),
       modes: translateSection.mock.calls.slice(1).map(([request]) => request.mode),
+      dropped,
     };
   };
 
@@ -1804,8 +1813,10 @@ describe('a reply without the subsections of the source', () => {
   ])('is right when a subsection is %s', async (_case, after, expected, modes) => {
     const out = await sync({ before: [ONE, TWO], after, target: [UN, DEUX], map: MAP });
 
+    expect(out.own).toBe('正文。');
     expect(out.body).toBe(render(expected));
     expect(out.modes).toEqual(modes);
+    expect(out.dropped).toEqual([]);
     expect(out.map).toEqual(
       Object.fromEntries(after.map(([heading], i) => [`Returns::${heading}`, expected[i][0]]))
     );
@@ -1824,6 +1835,47 @@ describe('a reply without the subsections of the source', () => {
       oldEnglish: render([TWO]),
       newEnglish: '### Two\n\nRewritten.',
       currentTranslation: render([DEUX]),
+    });
+  });
+
+  // Read as the section's own text, each of these replies would replace it.
+  it.each([
+    ['only the rewritten subsection', '### 二\n\n二新文。'],
+    [
+      'every subsection as a section',
+      '## 收益\n\n新正文。\n\n## 一\n\n一文。\n\n## 二\n\n二新文。',
+    ],
+  ])('keeps the section’s own text when the reply is %s', async (_case, reply) => {
+    const out = await sync({
+      before: [ONE, TWO],
+      after: [ONE, ['Two', 'Rewritten.']],
+      target: [UN, DEUX],
+      map: MAP,
+      reply,
+    });
+
+    expect(out.own).toBe('正文。');
+    expect(out.body).toBe(render([UN, ['二', '译<Rewritten.>']]));
+  });
+
+  it('translates the section’s own text on its own when it changed', async () => {
+    const out = await sync({
+      before: [ONE, TWO],
+      after: [ONE, TWO],
+      target: [UN, DEUX],
+      map: MAP,
+      text: 'New text.',
+      reply: '### 二\n\n二新文。',
+    });
+
+    expect(out.own).toBe('译<New text.>');
+    expect(out.body).toBe(render([UN, DEUX]));
+    expect(translateSection.mock.calls).toHaveLength(2);
+    expect(translateSection.mock.calls[1][0]).toMatchObject({
+      mode: 'update',
+      oldEnglish: '## Returns\n\nText.',
+      newEnglish: '## Returns\n\nNew text.',
+      currentTranslation: '## 收益\n\n正文。',
     });
   });
 
@@ -1910,23 +1962,32 @@ describe('a reply without the subsections of the source', () => {
     });
 
     expect(out.body).toBe(render([FRESH, ...expected]));
+    // An editor's own subsection cannot be placed, so the PR has to name it.
+    expect(out.dropped).toEqual(['补充']);
   });
 
-  it('keeps subsections that share a heading apart', async () => {
+  // The map has one key for both, with the last one's translation.
+  it.each([
+    ['the same translation', '练习', '练习'],
+    ['different translations', '习题', '练习'],
+  ])('keeps subsections that share a heading apart, with %s', async (_case, first, second) => {
+    const before: Sub[] = [
+      ['Exercise', 'First.'],
+      ['Exercise', 'Second.'],
+    ];
+    const target: Sub[] = [
+      [first, '第一。'],
+      [second, '第二。'],
+    ];
     const out = await sync({
-      before: [
-        ['Exercise', 'First.'],
-        ['Exercise', 'Second.'],
-      ],
-      after: [['Exercise', 'First.'], ['Exercise', 'Second.'], NEW],
-      target: [
-        ['练习', '第一。'],
-        ['练习', '第二。'],
-      ],
-      map: { Exercise: '练习' },
+      before,
+      after: [...before, NEW],
+      target,
+      map: { Exercise: second },
     });
 
-    expect(out.body).toBe(render([['练习', '第一。'], ['练习', '第二。'], FRESH]));
+    expect(out.body).toBe(render([...target, FRESH]));
+    expect(out.modes).toEqual(['new']);
   });
 
   // String.prototype.replace reads these in a replacement string.
@@ -1981,6 +2042,26 @@ describe('a reply without the subsections of the source', () => {
     expect(extractHeadingMap(out).get('Returns::One')).toBe('一');
   });
 
+  it('moves a subsection to the level the source gave it', async () => {
+    const before = english([ONE]).replace('### One', '#### One');
+    const target = edition([UN], { One: '一' }).replace('### 一', '#### 一');
+    translateSection.mockReset();
+    translateSection
+      .mockResolvedValueOnce({ success: true, translatedSection: '## 收益\n\n新正文。' })
+      .mockResolvedValueOnce({ success: true, translatedSection: '### 一\n\n甲。' });
+
+    const out = await processor.processSectionBased(
+      before,
+      english([ONE]),
+      target,
+      'lectures/returns.md',
+      'en',
+      'zh-cn'
+    );
+
+    expect(out).toContain('\n### 一\n\n甲。');
+  });
+
   it('gives a new subsection the level it has in the source, whatever the reply used', async () => {
     translateSection.mockReset();
     translateSection
@@ -2009,6 +2090,7 @@ describe('a reply without the subsections of the source', () => {
         [{ success: false, error: 'overloaded' }, 'overloaded'],
         // Its first line would be taken for the heading, and lost.
         [{ success: true, translatedSection: '没有标题的正文。' }, 'the reply has no heading'],
+        [{ success: true, translatedSection: '###\n\n正文。' }, 'the reply has no heading'],
       ] as const) {
         translateSection.mockReset();
         translateSection
@@ -2024,7 +2106,7 @@ describe('a reply without the subsections of the source', () => {
             'en',
             'zh-cn'
           )
-        ).rejects.toThrow(new RegExp(`${kind} subsection.*: ${reason}`));
+        ).rejects.toThrow(new RegExp(`${kind} section "### .*": ${reason}`));
       }
     }
   );

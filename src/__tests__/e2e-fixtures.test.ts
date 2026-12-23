@@ -263,8 +263,8 @@ describe('E2E Fixture-Based Tests', () => {
       expect(result).toContain('## 供给与需求');
       expect(result).toContain('## 经济模型');
 
-      // Subsection structure mismatch: translator doesn't return subsection,
-      // so we merge source structure with target Chinese heading
+      // The mock's reply leaves the subsection out, so it is translated on its
+      // own, under the heading the edition has for it
       expect(result).toContain('### 市场均衡');
 
       // Count main sections - should have 2
