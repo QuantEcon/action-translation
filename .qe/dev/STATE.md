@@ -11,8 +11,9 @@ Roadmap detail lives in the project trackers (reading order in
 - **A rebuilt PR's `_toc.yml` (#259's ToC box, in part; for the release after v0.35.0).** A rebuild
   took the source's ToC at the PR's own commit, so a PR rebuilt after a later one had merged dropped
   that one's lectures. It now merges in what `main` gained since the PR opened (record
-  `D-2026-12-23-a-rebuilt-toc-is-merged-with-main`). Sync mode still writes the source's ToC. Until
-  it is released, merge an edition's sync PRs oldest first. Log `2026-12-23-rebuilt-toc`.
+  `D-2026-12-23-a-rebuilt-toc-is-merged-with-main`). Sync mode still writes the source's ToC.
+  Editions still merge sync PRs oldest first: out of order, the older one's rebase can stop (#276,
+  #287). Log `2026-12-23-rebuilt-toc`.
 - **Rebase and the bibliography, #368 (#503, merged 2026-12-23 as `9c1c830`, in v0.35.0).** Two
   defects. A rebuild dropped the `.bib` entries of the lectures a PR adds
   (QuantEcon/lecture-python.zh-cn#340, #337, #320 and #315 lost theirs on 2026-12-22); it now carries
