@@ -356,16 +356,19 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## Next
 
-**Resume here (2026-12-23, v0.35.0's release PR open):**
+**Resume here (2026-12-23, v0.35.0 released):**
 
-*Next*: **v0.35.0** carries everything since v0.34.1: #493, #496, #497, #498, #499 and #503. Until
-it is released the editions run `@v0` at v0.34.1. §4b runs at `9c1c830`, before the tag, because
-#499 changes the zh-cn request; it stands for the tag as long as nothing that reaches a request
-differs from that commit. After the PR merges, each on @mmcky's go: tag; §4a at the tag with
-`check-state-keys.mjs --expect-full`; a rebase exercise on the zh-cn test lane with a `_toc.yml`
-both sides changed, since the gate never runs rebase mode and #503's ToC merge has not run live;
-`v0`; the `@v0` smoke; `gh release create`. #502, #504 and #505 merge after it, and
-so does #501, whose zh-cn glossary terms would otherwise put the tag outside what §4b measured.
+*Released, 2026-12-23*: **v0.35.0 is released** (#506, `a167e1b`), and `v0` points at it. It carries
+#493, #496, #497, #498, #499 and #503. §4b read 0 of 36, run at `9c1c830` before the release PR; §4a
+read 84 of 84, 83 PASS and #375's WARN, and `state keys kept: 42 across 84 PRs — PASS`; a rebase test
+at the tag and the `@v0` smoke passed. The first rebase on an edition, after
+QuantEcon/lecture-python.zh-cn#311 merged, ran with no error. Log `2026-12-23-v0350-release`.
+
+*Next*: the PRs the release held back merge one at a time, each on @mmcky's go: #502, #504, #505,
+#507 and #508. Until a release carries #508, editions merge sync PRs oldest first, since a rebuilt
+PR's `_toc.yml` lacks a lecture that a newer PR added (#259). #501 waits on the native reader. All
+seven editions' rebase workflows still need `source-repo` and `queue: max`: edition work, not
+assigned.
 
 **Before it (2026-12-22, v0.34.1 released and the order's first PR merged):**
 
@@ -606,7 +609,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- At `9c1c830` (#503): **3,419 tests across 94 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- At v0.35.0 (`a167e1b`), as at `9c1c830` (#503): **3,419 tests across 94 suites**. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the
