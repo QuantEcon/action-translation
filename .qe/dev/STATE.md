@@ -14,10 +14,10 @@ Roadmap detail lives in the project trackers (reading order in
   them, and restores them on the next rebuild. A PR in conflict on the bibliography alone was
   skipped; rebase now merges `main` into its branch, with no model call and no rebuild, so hand
   edits are kept (record `D-2026-12-22-bibliography-overlap-merges-main`). Ten zh-cn sync
-  PRs declare lectures their diff does not hold, 26 in all; the merge's comment names them. A
-  `_toc.yml` both sides changed is merged too, in its own commit. Log
-  `2026-12-22-rebase-bibliography`.
-- **zh-cn parentheses and role spacing (#499, merged 2026-12-22 as `9ec6a5c`, in v0.35.0).** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changes, so v0.35.0 needs the full gate and §4b's rate-check where the key is.
+  PRs declared lectures their diff did not hold, 26 in all on 2026-12-22; the merge's comment names
+  them, and v0.35.0's first rebase there brought some back. A `_toc.yml` both sides changed is
+  merged too, in its own commit. Log `2026-12-22-rebase-bibliography`.
+- **zh-cn parentheses and role spacing (#499, merged 2026-12-22 as `9ec6a5c`, in v0.35.0).** zh-cn gets a full-width-parentheses rule that keeps ASCII for notation, and its spacing rule now asks for a space on both sides of an inline role. Matt's ruling, at project-translation's request, as insurance alongside its edition sweep (record `D-2026-12-22-zh-cn-parentheses-and-role-spacing`). The zh-cn request changed with it, so v0.35.0 had the full gate and §4b's rate check, and passed both.
 - **#344 `sync-scope: existing` — #376 (2026-10-19), released in v0.30.0 (2026-10-22)**; #344
   is closed. A partial edition syncs only the lectures that have a state file on its default
   branch; the check lives in `src/sync-scope.ts` so D2 (#259) can reuse it, and the input is a
@@ -359,16 +359,16 @@ Roadmap detail lives in the project trackers (reading order in
 **Resume here (2026-12-23, v0.35.0 released):**
 
 *Released, 2026-12-23*: **v0.35.0 is released** (#506, `a167e1b`), and `v0` points at it. It carries
-#493, #496, #497, #498, #499 and #503. §4b read 0 of 36, run at `9c1c830` before the release PR; §4a
+#493, #496, #497, #498, #499 and #503. §4b read 0 of 36, run at `9c1c830` before the tag; §4a
 read 84 of 84, 83 PASS and #375's WARN, and `state keys kept: 42 across 84 PRs — PASS`; a rebase test
 at the tag and the `@v0` smoke passed. The first rebase on an edition, after
 QuantEcon/lecture-python.zh-cn#311 merged, ran with no error. Log `2026-12-23-v0350-release`.
 
-*Next*: the PRs the release held back merge one at a time, each on @mmcky's go: #502, #504, #505,
-#507 and #508. Until a release carries #508, editions merge sync PRs oldest first, since a rebuilt
-PR's `_toc.yml` lacks a lecture that a newer PR added (#259). #501 waits on the native reader. All
-seven editions' rebase workflows still need `source-repo` and `queue: max`: edition work, not
-assigned.
+*Next*: the open PRs merge one at a time, each on @mmcky's go: #502, #504 and #505, which the
+release held back, and #507 and #508. Editions merge sync PRs oldest first: out of order, the older
+one's rebase stops (#276, #287), or drops the newer one's lecture from `_toc.yml` (#259). #508
+removes only the second reason. #501 waits on the native reader. All seven editions' rebase
+workflows still need `source-repo` and `queue: max`: edition work, not assigned.
 
 **Before it (2026-12-22, v0.34.1 released and the order's first PR merged):**
 
