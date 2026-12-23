@@ -4,8 +4,6 @@ title: Architecture
 
 # Architecture
 
-**Last Updated**: 17 August 2026 — v0.26.0  
-
 This document covers the complete system architecture: design philosophy, operational modes, module structure, data flow, and key design decisions.
 
 ## Design philosophy

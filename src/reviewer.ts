@@ -159,6 +159,17 @@ export function validateCriterionScores(result: Record<string, unknown>): {
 }
 
 /**
+ * A free-text field of a model reply, as text. The prompt asks for a string,
+ * but nothing holds the model to it, and a `summary` that came back as a list
+ * threw in the comment builder after both review calls were paid for. Another
+ * shape is shown as its JSON; an absent or empty one is the empty string.
+ */
+function replyText(value: unknown): string {
+  if (!value) return '';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+/**
  * Whether `body` is a review comment posted by this action.
  *
  * Both patterns are anchored at the start of the body: these comments get deleted as
@@ -1802,9 +1813,13 @@ export class TranslationReviewer {
       ko: 'Korean',
       ml: 'Malayalam',
     };
-    const targetLangName = targetLanguage
-      ? languageNames[targetLanguage] || targetLanguage
-      : 'the target language';
+    // Own properties only: a bare index would resolve 'constructor' up the
+    // prototype chain.
+    const targetLangName = !targetLanguage
+      ? 'the target language'
+      : Object.hasOwn(languageNames, targetLanguage)
+        ? languageNames[targetLanguage]
+        : targetLanguage;
 
     const glossarySection = glossaryTerms
       ? `\n## Reference Glossary\nThe translation should follow this established terminology glossary:\n${glossaryTerms}\n`
@@ -1976,7 +1991,7 @@ Note: "syntaxErrors" should be an empty array [] if no markdown syntax errors ar
       strengths: Array.isArray(result.strengths)
         ? result.strengths.map((s: unknown) => String(s))
         : [],
-      summary: result.summary || '',
+      summary: replyText(result.summary),
     };
   }
 
@@ -2094,10 +2109,10 @@ Respond with ONLY valid JSON:
       structurePreserved,
       headingMapCorrect,
       issues: Array.isArray(result.issues) ? result.issues.map((i: unknown) => String(i)) : [],
-      summary: result.summary || '',
-      scopeDetails: result.scopeDetails || '',
-      positionDetails: result.positionDetails || '',
-      structureDetails: result.structureDetails || '',
+      summary: replyText(result.summary),
+      scopeDetails: replyText(result.scopeDetails),
+      positionDetails: replyText(result.positionDetails),
+      structureDetails: replyText(result.structureDetails),
     };
   }
 

@@ -47547,19 +47547,16 @@ var LANGUAGE_CONFIGS = {
   // },
 };
 function getLanguageConfig(languageCode) {
-  const normalized = languageCode.toLowerCase();
-  return LANGUAGE_CONFIGS[normalized] || {
-    code: languageCode,
-    name: languageCode,
-    additionalRules: []
-  };
+  if (isLanguageSupported(languageCode)) {
+    return LANGUAGE_CONFIGS[languageCode.toLowerCase()];
+  }
+  return { code: languageCode, name: languageCode, additionalRules: [] };
 }
 function getSupportedLanguages() {
   return Object.keys(LANGUAGE_CONFIGS);
 }
 function isLanguageSupported(languageCode) {
-  const normalized = languageCode.toLowerCase();
-  return normalized in LANGUAGE_CONFIGS;
+  return Object.hasOwn(LANGUAGE_CONFIGS, languageCode.toLowerCase());
 }
 function validateLanguageCode(languageCode) {
   if (!isLanguageSupported(languageCode)) {
@@ -47627,7 +47624,8 @@ var MODEL_REQUEST_POLICIES = {
   "claude-sonnet-5-5": BETWEEN_TOOLS_HIGH,
   "claude-opus-5-5": ADAPTIVE_MEDIUM,
   "claude-fable-5": ADAPTIVE_MEDIUM,
-  "claude-fable-5-1": ADAPTIVE_MEDIUM
+  "claude-fable-5-1": ADAPTIVE_MEDIUM,
+  "claude-fable-5-2": ADAPTIVE_MEDIUM
 };
 var VALID_MODEL_PATTERNS = [
   /^claude-sonnet-5-6$/,
@@ -47638,8 +47636,10 @@ var VALID_MODEL_PATTERNS = [
   // claude-sonnet-5-5 (previous-generation Sonnet)
   /^claude-opus-5-5$/,
   // claude-opus-5-5 (previous-generation Opus)
+  /^claude-fable-5-2$/,
+  // claude-fable-5-2 (current Fable, highest-capability tier)
   /^claude-fable-5-1$/,
-  // claude-fable-5-1 (current Fable, highest-capability tier)
+  // claude-fable-5-1 (previous-generation Fable)
   /^claude-haiku-5-5$/,
   // claude-haiku-5-5 (current-generation Haiku; accepts thinking disabled at effort <= high, so no table entry)
   /^claude-fable-5$/,
@@ -53315,13 +53315,10 @@ function validateResyncComment(payload) {
     core2.info("Ignoring issue_comment without resync command.");
     return noOp;
   }
-  const parts = commentBody.split(/\s+/);
-  const requestedLang = parts.length > 1 ? parts[1].toLowerCase() : void 0;
-  const supportedLanguages = new Set(getSupportedLanguages());
-  const resyncLanguage = requestedLang && supportedLanguages.has(requestedLang) ? requestedLang : void 0;
-  if (requestedLang && !resyncLanguage) {
-    core2.warning(`Ignoring unsupported language '${requestedLang}' in ${RESYNC_COMMAND}. Proceeding with resync for all languages.`);
-  }
+  const commandLine = commentBody.split(/\r\n|\r|\n/, 1)[0].trim();
+  const [command, argument, ...rest] = commandLine.split(/\s+/);
+  const requestedLang = rest.length === 0 ? argument?.toLowerCase() : void 0;
+  const resyncLanguage = requestedLang && getSupportedLanguages().includes(requestedLang) ? requestedLang : void 0;
   const association = payload.comment?.author_association || "";
   if (!TRUSTED_ASSOCIATIONS.has(association)) {
     core2.warning(`Ignoring \\translate-resync from user with association '${association}'. Only OWNER, MEMBER, and COLLABORATOR can trigger resync.`);
@@ -53330,6 +53327,15 @@ function validateResyncComment(payload) {
   const prNumber = payload.issue?.number;
   if (!prNumber) {
     throw new Error("Could not determine PR number from issue_comment payload");
+  }
+  if (commandLine !== RESYNC_COMMAND && !(command === RESYNC_COMMAND && resyncLanguage)) {
+    return {
+      merged: false,
+      prNumber,
+      isTestMode: false,
+      isResync: true,
+      refusedCommand: commandLine
+    };
   }
   if (resyncLanguage) {
     core2.info(`\u{1F504} RESYNC triggered by comment on PR #${prNumber} for language '${resyncLanguage}'`);
@@ -53660,8 +53666,11 @@ function estimateOutputTokens(sourceLength, targetLanguage) {
   if (["ar", "fa", "he"].includes(targetLanguage)) {
     expansionFactor = 1.8;
   }
-  if (["zh", "zh-cn", "zh-tw", "ja", "ko"].includes(targetLanguage)) {
+  if (["zh", "zh-tw", "ja", "ko"].includes(targetLanguage)) {
     expansionFactor = 1.3;
+  }
+  if (targetLanguage === "zh-cn") {
+    expansionFactor = 1.96;
   }
   const estimatedTokens = Math.ceil(baseTokens * expansionFactor);
   const buffer = 2e3;
@@ -54222,7 +54231,7 @@ ${sourceContent}
 ## Current ${targetLanguage} Translation
 
 ${targetContent}`;
-    const sizeError = checkDocumentSize(sourceContent.length + targetContent.length, targetLanguage);
+    const sizeError = checkDocumentSize(sourceContent.length, targetLanguage);
     if (sizeError) {
       throw new Error(sizeError);
     }
@@ -54905,6 +54914,7 @@ function applyTypography(content, language) {
 var core5 = __toESM(require_core(), 1);
 
 // dist/heading-map.js
+var import_util2 = require("util");
 var PATH_SEPARATOR = "::";
 function normalizeHeadingForMatch(heading) {
   return MystParser.stripMystRoles(heading.replace(/^#+\s+/, "")).replace(/[\u2018\u2019]/g, "'").replace(/[\u00A0\u202F]/g, " ").replace(/\s+/g, " ").replace(/ ([;:!?])/g, "$1").trim();
@@ -55029,6 +55039,26 @@ function lookupTargetHeading(sourceHeading, headingMap, parentPath) {
   }
   return void 0;
 }
+function cutTranslationBlocks(yamlText) {
+  const kept = [];
+  let at;
+  let inBlock = false;
+  for (const line of yamlText.split("\n")) {
+    const key = line.match(/^(heading-map|translation):/)?.[1];
+    if (key) {
+      inBlock = true;
+      if (key === "translation")
+        at = kept.length;
+      continue;
+    }
+    if (inBlock && (/^[ \t]/.test(line) || line.trim() === "")) {
+      continue;
+    }
+    inBlock = false;
+    kept.push(line);
+  }
+  return { kept, at };
+}
 function injectHeadingMap(content, headingMap, title) {
   const frontmatterMatch = content.match(/^---\n(.*?)\n---\n(.*)/s);
   if (!frontmatterMatch) {
@@ -55062,6 +55092,16 @@ ${content}`;
     } else {
       delete frontmatter.translation;
     }
+    const { kept, at } = cutTranslationBlocks(existingYaml);
+    const mapYaml = serializeHeadingMap(headingMap, title).trimEnd();
+    kept.splice(at ?? kept.length, 0, ...mapYaml ? [mapYaml] : []);
+    const edited = kept.join("\n").trimEnd();
+    if (parsesTo(edited, frontmatter)) {
+      return `---
+${edited}
+---
+${bodyContent}`;
+    }
     const newYaml = dump(frontmatter, {
       indent: 2,
       lineWidth: -1,
@@ -55074,25 +55114,7 @@ ${bodyContent}`;
   } catch (error4) {
     if (headingMap.size > 0 || title) {
       try {
-        const lines = existingYaml.split("\n");
-        const keptLines = [];
-        let inBlock = false;
-        for (const line of lines) {
-          if (/^(heading-map|translation):/.test(line)) {
-            inBlock = true;
-            continue;
-          }
-          if (inBlock) {
-            if (/^[ \t]/.test(line) || line.trim() === "") {
-              continue;
-            }
-            inBlock = false;
-            keptLines.push(line);
-            continue;
-          }
-          keptLines.push(line);
-        }
-        const strippedYaml = keptLines.join("\n").trim();
+        const strippedYaml = cutTranslationBlocks(existingYaml).kept.join("\n").trim();
         const mapYaml = serializeHeadingMap(headingMap, title).trim();
         const newYaml = strippedYaml ? `${strippedYaml}
 ${mapYaml}` : mapYaml;
@@ -55107,6 +55129,13 @@ ${bodyContent}`;
     }
     console.error("Failed to update frontmatter with translation:", error4);
     return content;
+  }
+}
+function parsesTo(yamlText, intended) {
+  try {
+    return (0, import_util2.isDeepStrictEqual)(load(yamlText), intended);
+  } catch {
+    return false;
   }
 }
 function buildHeadingMap(sourceSections, targetSections) {
@@ -55360,7 +55389,7 @@ ${bodyLines.join("\n")}`;
                 return sourceSub;
               }
               this.log(`Found translated heading in map for: ${sourcePath} \u2192 ${chineseHeading}`);
-              const translatedHeadingLine = sourceSub.heading.replace(/^(#+\s+).*/, `$1${chineseHeading}`);
+              const translatedHeadingLine = sourceSub.heading.replace(/^(#+\s+).*/, (_line, marker) => `${marker}${chineseHeading}`);
               return {
                 ...sourceSub,
                 heading: translatedHeadingLine,
@@ -55368,7 +55397,7 @@ ${bodyLines.join("\n")}`;
                 // heading — the substitution must land there too, or the body
                 // keeps the English heading while updateHeadingMap records the
                 // translated one and the next sync can't match the section.
-                content: sourceSub.content.replace(/^#+[^\n]*/, translatedHeadingLine),
+                content: sourceSub.content.replace(/^#+[^\n]*/, () => translatedHeadingLine),
                 subsections: mergeSubsectionsWithTargetTranslations(sourceSub.subsections, [], sourcePath)
               };
             }
@@ -55381,7 +55410,7 @@ ${bodyLines.join("\n")}`;
             this.log(`Using ${parsedSubsectionCount} translated subsections (structure validated)`);
           } else {
             this.log(`Warning: Subsection structure mismatch (counts match but nested structure differs), merging with target headings`);
-            const parentPath = newSection.heading.replace(/^#+\s+/, "");
+            const parentPath = cleanHeadingText(newSection.heading);
             finalSubsections = mergeSubsectionsWithTargetTranslations(newSection.subsections, targetSection.subsections, parentPath);
           }
         } else if (parsedSubsectionCount === 0 && expectedSubsectionCount === 0) {
@@ -55391,7 +55420,7 @@ ${bodyLines.join("\n")}`;
           finalSubsections = [];
         } else {
           this.log(`Warning: Expected ${expectedSubsectionCount} subsections but got ${parsedSubsectionCount}, merging with target headings`);
-          const parentPath = newSection.heading.replace(/^#+\s+/, "");
+          const parentPath = cleanHeadingText(newSection.heading);
           finalSubsections = mergeSubsectionsWithTargetTranslations(newSection.subsections, targetSection.subsections, parentPath);
         }
         resultSections.push({
@@ -55696,7 +55725,7 @@ ${translatedContent}`;
 };
 
 // dist/verbatim-directives.js
-var FENCE_OPEN2 = /^(\s{0,3})(`{3,}|~{3,}|:{3,})\s*(?:\{([\w:+.-]+)\}.*)?$/;
+var FENCE_LINE3 = /^\s{0,3}(`{3,}|~{3,}|:{3,})\s*(?:\{([\w:+.-]+)\})?(.*)$/;
 var SIMPLE_DIRECTIVES = /* @__PURE__ */ new Set(["exercise", "hint", "solution"]);
 var START_DIRECTIVES = /* @__PURE__ */ new Map([
   ["exercise-start", "exercise-end"],
@@ -55723,12 +55752,13 @@ function extractVerbatimBlocks(content) {
         inFrontmatter = false;
       continue;
     }
-    const open = FENCE_OPEN2.exec(line);
-    if (!open)
+    const fence = FENCE_LINE3.exec(line);
+    if (!fence)
       continue;
-    const [, , marker, rawDirective] = open;
+    const [, marker, rawDirective, rest] = fence;
     const top = stack[stack.length - 1];
-    if (top && !rawDirective && marker[0] === top.marker[0] && marker.length >= top.marker.length) {
+    const bare = !rawDirective && rest.trim() === "";
+    if (top && bare && marker[0] === top.marker[0] && marker.length >= top.marker.length) {
       const popped = stack.pop();
       if (region && stack.length === region.depth) {
         const closes = region.endName ? popped.directive === region.endName : true;
@@ -55741,8 +55771,10 @@ function extractVerbatimBlocks(content) {
     }
     if (top && top.literal)
       continue;
+    if (!rawDirective && marker[0] === "`" && rest.includes("`"))
+      continue;
     const directive = rawDirective ? rawDirective.toLowerCase() : null;
-    const literal = !directive || !PROSE_DIRECTIVES.has(directive);
+    const literal = directive ? !PROSE_DIRECTIVES.has(directive) : marker[0] !== ":";
     if (!region && directive) {
       if (SIMPLE_DIRECTIVES.has(directive)) {
         region = { kind: directive, start: i, depth: stack.length, endName: null };
@@ -58376,6 +58408,11 @@ function validateCriterionScores(result) {
   }
   return missing.length === 0 ? { valid: true, missing, scores } : { valid: false, missing };
 }
+function replyText(value) {
+  if (!value)
+    return "";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
 function isActionReviewComment(body) {
   if (!body)
     return false;
@@ -59342,7 +59379,7 @@ Every file removed here is also deleted by source PR #${sourcePrNumber}, so the 
       ko: "Korean",
       ml: "Malayalam"
     };
-    const targetLangName = targetLanguage ? languageNames[targetLanguage] || targetLanguage : "the target language";
+    const targetLangName = !targetLanguage ? "the target language" : Object.hasOwn(languageNames, targetLanguage) ? languageNames[targetLanguage] : targetLanguage;
     const glossarySection = glossaryTerms ? `
 ## Reference Glossary
 The translation should follow this established terminology glossary:
@@ -59489,7 +59526,7 @@ Note: "syntaxErrors" should be an empty array [] if no markdown syntax errors ar
       // answering `"strengths": "clear"` crashed the comment builder after
       // both review calls were paid for (#163/F81).
       strengths: Array.isArray(result.strengths) ? result.strengths.map((s) => String(s)) : [],
-      summary: result.summary || ""
+      summary: replyText(result.summary)
     };
   }
   /**
@@ -59589,10 +59626,10 @@ Respond with ONLY valid JSON:
       structurePreserved,
       headingMapCorrect,
       issues: Array.isArray(result.issues) ? result.issues.map((i) => String(i)) : [],
-      summary: result.summary || "",
-      scopeDetails: result.scopeDetails || "",
-      positionDetails: result.positionDetails || "",
-      structureDetails: result.structureDetails || ""
+      summary: replyText(result.summary),
+      scopeDetails: replyText(result.scopeDetails),
+      positionDetails: replyText(result.positionDetails),
+      structureDetails: replyText(result.structureDetails)
     };
   }
   /**
@@ -60493,7 +60530,11 @@ async function runSync() {
   core9.info("Getting action inputs...");
   const inputs = getInputs();
   core9.info("Validating PR event...");
-  const { merged, prNumber, isTestMode, isResync, resyncLanguage } = validatePREvent(github3.context, inputs.testMode);
+  const { merged, prNumber, isTestMode, isResync, resyncLanguage, refusedCommand } = validatePREvent(github3.context, inputs.testMode);
+  if (refusedCommand) {
+    await refuseResync(github3.getOctokit(inputs.githubToken), prNumber, inputs.targetLanguage, refusedCommand);
+    return;
+  }
   if (!merged) {
     core9.info("PR was not merged. Exiting.");
     return;
@@ -61181,6 +61222,24 @@ async function postSuccessComment(octokit, prNumber, targetLanguage, targetRepo,
     core9.info(`Posted success comment on PR #${prNumber}`);
   } catch (error4) {
     core9.warning(`Could not post success comment on PR #${prNumber}: ${error4}`);
+  }
+}
+async function refuseResync(octokit, prNumber, targetLanguage, refusedCommand) {
+  const characters = Array.from(refusedCommand.replace(/`/g, "'"));
+  const command = characters.slice(0, 60).join("") + (characters.length > 60 ? "\u2026" : "");
+  const reason = `\`${command}\` is not a command this action knows, so nothing was translated. Comment \`${RESYNC_COMMAND} ${targetLanguage}\` to resync this language, or \`${RESYNC_COMMAND}\` alone to resync every language.`;
+  try {
+    await octokit.rest.issues.createComment({
+      owner: github3.context.repo.owner,
+      repo: github3.context.repo.repo,
+      issue_number: prNumber,
+      body: `### Translation resync not run (${targetLanguage})
+
+${reason}`
+    });
+    core9.warning(`Resync not run: ${reason}`);
+  } catch (error4) {
+    core9.setFailed(`Resync not run: ${reason} Could not say so on PR #${prNumber}: ${error4}`);
   }
 }
 async function closeFailureIssues(octokit, prNumber, targetLanguage, resolution) {

@@ -82,7 +82,7 @@ Step-by-step guides for common scenarios:
 
 ## Current status
 
-**Version**: v0.26.0  
+**Version**: the [latest release](https://github.com/QuantEcon/action-translation/releases/latest)  
 **Tests**: run `npm test` for current counts (exact count in CI)  
 **Glossary**: 357 terms (zh-cn, fa, ja), 369 (fr), 93 (ml)  
 **Languages**: English → Simplified Chinese, Farsi, French, Malayalam, Japanese (more planned)

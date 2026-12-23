@@ -8,6 +8,14 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## In flight
 
+- **PR 5 of #257, small deterministic changes (#504, for the release after v0.35.0).**
+  The nine items of #257's PR 5, one commit each, and the points of its review. Two more, on what
+  the review gate counts, were built here and reverted: they are not items of #257 and need
+  @mmcky's ruling, so they are #507. What the gate counts is
+  unchanged here. Nothing sent to the model changes for a current model and language: 5,012
+  captured requests are byte for byte the same as at `9ec6a5c`. Two whole-document admissions
+  change before the call (zh-cn's limit falls to 126,528 characters, and a resync counts its
+  source alone). Log `2026-12-22-small-deterministic-fixes`.
 - **Declared equals delivered (#502, for the release after v0.35.0).** PR 4 of the project-review order: #259's boxes 1, 2 and 4, with #256's defects 1 and 5. A sync computes one record, each file delivered (with its companions), failed or explained, in `src/sync-delivery.ts`; the metadata `files`, the commit and the PR body come from it, every undelivered file is listed under **Files Failed**, and an unexplained file or an unaccounted path fails the run. Metadata gains an optional `failed` list, whose `isNew` paths rebase keeps out of a rebuilt ToC. Its review follow-up (#502): a failed new lecture's ToC entry is left for the editor to add back, named in the body and the failure issue; a failed rename beside a ToC change gets a warning, not a repair (#259's third box); a new lecture a check held back is treated as new, and a rename only when the edition answers 404 for both its names. Record `D-2026-12-22-companions-accounted-not-declared`; log `2026-12-22-declared-equals-delivered`. Four scenarios ran live on the zh-cn test lane on 2026-12-23 (its log).
 - **A rebuilt PR's `_toc.yml` (#259's ToC box, in part; for the release after v0.35.0).** A rebuild
   took the source's ToC at the PR's own commit, so a PR rebuilt after a later one had merged dropped
@@ -374,7 +382,7 @@ read 84 of 84, 83 PASS and #375's WARN, and `state keys kept: 42 across 84 PRs â
 at the tag and the `@v0` smoke passed. The first rebase on an edition, after
 QuantEcon/lecture-python.zh-cn#311 merged, ran with no error. Log `2026-12-23-v0350-release`.
 
-*Next*: the open PRs merge one at a time, each on @mmcky's go: #504 and #505, which the
+*Next*: the open PRs merge one at a time, each on @mmcky's go: #505, which the
 release held back, and #507. Editions merge sync PRs oldest first: out of order, the older
 one's rebase stops (#276, #287), or drops the newer one's lecture from `_toc.yml` (#259). #508
 (merged, `f2bf941`) removes only the second reason, and editions get it with the release after
@@ -620,7 +628,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- With #502 merged: **3,534 tests across 95 suites**. At `b6c82f8` (#510): 3,459 across 94. At `f2bf941` (#508): 3,458 across 94. At v0.35.0 (`a167e1b`), as at `9c1c830` (#503): 3,419 across 94. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- With #504 merged: **3,644 tests across 95 suites**. At `b63d777` (#502): 3,534 across 95. At `b6c82f8` (#510): 3,459 across 94. At `f2bf941` (#508): 3,458 across 94. At v0.35.0 (`a167e1b`), as at `9c1c830` (#503): 3,419 across 94. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the

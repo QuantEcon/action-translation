@@ -1141,6 +1141,53 @@ describe('reviewPR verdict block emission', () => {
     expect(captured.comment).toContain('**Shadow gate**: would auto-merge');
   });
 
+  // Both model calls are paid for by the time the comment is built, so a
+  // `summary` of another shape must not lose the review (#257).
+  it.each([
+    ['an array', ['Clear.', 'Accurate.'], '["Clear.","Accurate."]'],
+    ['an object', { overall: 'Clear.' }, '{"overall":"Clear."}'],
+    ['a number', 9, '9'],
+    ['null', null, ''],
+  ])('posts the review when a summary is %s', async (_shape, value, shown) => {
+    const captured: { comment?: string } = {};
+    const reviewer = makeReviewer({ ...CLEAN_RESPONSE, summary: value }, captured);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const answer = (reviewer as any).callWithRetry;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (reviewer as any).callWithRetry = async (p: string, m: number, operation: string) => {
+      const reply = await answer(p, m, operation);
+      return operation === 'evaluateDiff'
+        ? {
+            ...reply,
+            summary: value,
+            scopeDetails: value,
+            positionDetails: value,
+            structureDetails: value,
+          }
+        : reply;
+    };
+
+    const result = await reviewer.reviewPR(
+      42,
+      'QuantEcon/lecture-python-programming',
+      'QuantEcon',
+      'lecture-python-programming.zh-cn',
+      'lectures',
+      undefined,
+      'zh-cn',
+      'off'
+    );
+
+    expect(result.recommendation).toBe('auto-merge');
+    expect(parseReviewVerdict(captured.comment!)).toBeDefined();
+    expect(captured.comment!.split(`**Summary**: ${shown}`)).toHaveLength(3);
+    expect(result.translationQuality.summary).toBe(shown);
+    expect(result.diffQuality.summary).toBe(shown);
+    expect(result.diffQuality.scopeDetails).toBe(shown);
+    expect(result.diffQuality.positionDetails).toBe(shown);
+    expect(result.diffQuality.structureDetails).toBe(shown);
+  });
+
   it('diff-quality prose does not gate on its own; the diffChecks booleans do', async () => {
     // Harness runs showed evaluateDiff emits narration and self-correction
     // alongside real observations ("wait, checking again…"). Recording that at

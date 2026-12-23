@@ -51,21 +51,21 @@ Check that:
 
 Yes. Comment `\translate-resync` on the **merged** PR in the source repo. The workflow will re-run the sync for that PR's changed files.
 
-To retrigger only a specific language, add the language code:
+To retrigger only a specific language, add the language code. The command is the comment's first line, with nothing else on it:
 
-```
-\translate-resync fa        # retrigger Farsi only
-\translate-resync zh-cn     # retrigger Chinese only
-\translate-resync            # retrigger all languages (default)
-```
+| First line of the comment | What it retriggers |
+|---|---|
+| `\translate-resync` | All languages |
+| `\translate-resync fa` | Farsi only |
+| `\translate-resync zh-cn` | Chinese only |
 
 Requirements:
 - The workflow must include the `issue_comment` trigger (see [Action Reference](action-reference.md) for the YAML)
 - The comment must be on a pull request, not a plain issue — GitHub raises `issue_comment` for both
 - You must be an `OWNER`, `MEMBER` or `COLLABORATOR` of the source repo. A resync run spends Anthropic credits and uses the target-repo PAT, so comments from anyone else are ignored — at the workflow level (no job starts) and again inside the action. `CONTRIBUTOR` (anyone with one merged PR) is deliberately not enough
-- The PR must be merged (resync on open PRs is ignored)
+- The PR must be merged (on an open PR, nothing is translated)
 - The comment body must start with `\translate-resync`
-- The language code (if provided) must match a supported language; unsupported values are ignored with a warning and fall back to all-language resync
+- The language code, if you give one, must be one supported language. For anything else on that line, such as a mistyped code (`\translate-resync frr`) or a second language (`\translate-resync fa zh-cn`), nothing is translated, and each language's workflow run says so in a comment on the PR. For two languages, post two comments. A note goes on a line of its own below the command, where it is not read
 
 A resync rebuilds every file the PR changed from the PR's merge-time snapshot, not from the source as it is now. Use it only when none of those files has changed on the source's default branch since the PR merged (`git rev-list --count <merge sha>..origin/main -- <path>` prints 0 for each); otherwise it reverts the later changes (#276). For anything else, including drift recovery beyond a single PR, use the CLI `forward` command — it works on any file regardless of PR history.
 

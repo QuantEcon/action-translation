@@ -219,6 +219,10 @@ interface Scenario {
   scope: 'all' | 'existing';
   /** Run as a `test-translation` label event with `test-mode: true`. */
   testMode?: boolean;
+  /** Run as an `issue_comment` event: a member's comment on the source PR, with this body. */
+  comment?: string;
+  /** Status every new comment is refused with; accepted when absent. */
+  commentStatus?: number;
   /** Status of the read of the edition repository itself; 200 when absent. */
   editionStatus?: number;
   /**
@@ -388,11 +392,18 @@ function runBundle(name: string, scenario: Scenario): BundleRun {
         pull_request: { ...pullRequest, merged: false },
         repository: { default_branch: 'main' },
       }
-    : {
-        action: 'closed',
-        pull_request: { ...pullRequest, merged: true },
-        repository: { default_branch: 'main' },
-      };
+    : scenario.comment !== undefined
+      ? {
+          action: 'created',
+          issue: { number: PR_NUMBER, pull_request: {} },
+          comment: { body: scenario.comment, author_association: 'MEMBER' },
+          repository: { default_branch: 'main' },
+        }
+      : {
+          action: 'closed',
+          pull_request: { ...pullRequest, merged: true },
+          repository: { default_branch: 'main' },
+        };
   const scenarioPath = file('scenario.json', JSON.stringify(scenario));
   const eventPath = file('event.json', JSON.stringify(event));
   const summaryPath = file('summary.md', '');
@@ -405,7 +416,7 @@ function runBundle(name: string, scenario: Scenario): BundleRun {
     ANTHROPIC_BASE_URL: MODEL_HOST,
     GITHUB_API_URL: GITHUB_API,
     GITHUB_SERVER_URL: SERVER,
-    GITHUB_EVENT_NAME: 'pull_request',
+    GITHUB_EVENT_NAME: scenario.comment === undefined ? 'pull_request' : 'issue_comment',
     GITHUB_EVENT_PATH: eventPath,
     GITHUB_REPOSITORY: SOURCE_REPO,
     GITHUB_SHA: SHA,
@@ -4520,5 +4531,111 @@ describe("a state file's other keys in the built bundle's runSync (#290)", () =>
         expectCleanRun(log);
       });
     });
+  });
+});
+
+describe("a \\translate-resync comment in the built bundle's runSync (#257)", () => {
+  // Each language of a source has its own workflow run, and every one of them
+  // sees the comment. These are the run for `ml`.
+  const resync = (name: string, comment: string, more: Partial<Scenario> = {}) =>
+    runBundle(name, { scope: 'all', prFiles: [], source: {}, target: {}, comment, ...more });
+  const COMMENT_ON_PR = `POST /repos/${SOURCE_REPO}/issues/${PR_NUMBER}/comments`;
+
+  it('refuses a language it does not know, and tells the commenter', () => {
+    const run = resync('resync-mistyped', '\\translate-resync m`l` please');
+    check(run, (log) => {
+      expect(log.requests).toEqual([COMMENT_ON_PR]);
+      expect(log.comments).toEqual([
+        {
+          on: `${SOURCE_REPO}#${PR_NUMBER}`,
+          body: [
+            '### Translation resync not run (ml)',
+            '',
+            "`\\translate-resync m'l' please` is not a command this action knows, so nothing was translated. " +
+              'Comment `\\translate-resync ml` to resync this language, or `\\translate-resync` ' +
+              'alone to resync every language.',
+          ].join('\n'),
+        },
+      ]);
+      expect(run.status).toBe(0);
+      expect(run.stdout).toContain('::warning::Resync not run: ');
+    });
+  }, 90_000);
+
+  it('cuts a long line down in the reply, by whole characters, and shows the cut', () => {
+    // The emoji is the 60th character, and takes two UTF-16 units.
+    const start = `\\translate-resync ${'x'.repeat(41)}\u{1f600}`;
+    const run = resync('resync-long', `${start}${'x'.repeat(70_000)}`);
+    check(run, (log) => {
+      expect(log.comments).toHaveLength(1);
+      expect(log.comments[0].body).toContain(`\n\n\`${start}…\` is not a command`);
+      expect(log.comments[0].body.length).toBeLessThan(400);
+    });
+  }, 90_000);
+
+  it('fails the run when it cannot tell the commenter', () => {
+    const run = resync('resync-untold', '\\translate-resync m1', { commentStatus: 403 });
+    check(run, (log) => {
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain('::error::Resync not run: ');
+      expect(log.issues).toEqual([]);
+      expect(log.modelRequests).toBe(0);
+    });
+  }, 90_000);
+
+  it('stays quiet when the comment names another language', () => {
+    const run = resync('resync-other', '\\translate-resync zh-cn');
+    check(run, (log) => {
+      expect(run.status).toBe(0);
+      expect(log.requests).toEqual([]);
+      expect(run.stdout).not.toContain('::warning::');
+    });
+  }, 90_000);
+
+  // The PR changes a lecture the edition does not have yet, so a resync sends
+  // it to the model.
+  describe('on a PR with a lecture to translate', () => {
+    const CHANGES_B: Partial<Scenario> = {
+      prFiles: [{ filename: 'lectures/b.md', status: 'modified' }],
+      source: { ...changedInSource('lectures/b.md', 'Bravo'), ...listedAtMerge('b') },
+    };
+
+    it.each([
+      ['every language', 'all', '\\translate-resync'],
+      ['this language', 'ml', '\\translate-resync ml'],
+      ['every language, with a note', 'note', '\\translate-resync\r\n\r\nzh-cn needs it too.'],
+    ])(
+      'translates it for %s',
+      (_what, name, comment) => {
+        const run = resync(`resync-runs-${name}`, comment, CHANGES_B);
+        check(run, (log) => {
+          expect(log.requests).toContain(PR_FILES);
+          expect(log.modelRequests).toBeGreaterThan(0);
+          expect(log.comments).toEqual([]);
+        });
+      },
+      90_000
+    );
+
+    it.each([
+      ['an unknown language', 'unknown', '\\translate-resync m1'],
+      ['a second language', 'second', '\\translate-resync ml zh-cn'],
+    ])(
+      'translates nothing for %s, and only replies',
+      (_what, name, comment) => {
+        const run = resync(`resync-refused-${name}`, comment, CHANGES_B);
+        check(run, (log) => {
+          expect(log.requests).toEqual([COMMENT_ON_PR]);
+          expect(log.comments).toHaveLength(1);
+          expect(log.comments[0].body).toContain(`\`${comment}\` is not a command`);
+          expect(log.writes).toEqual([]);
+          expect(log.pulls).toEqual([]);
+          expect(log.issues).toEqual([]);
+          expect(run.status).toBe(0);
+          expectCleanRun(log);
+        });
+      },
+      90_000
+    );
   });
 });

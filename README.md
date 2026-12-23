@@ -2,7 +2,7 @@
 
 A GitHub Action and CLI tool for managing translations of MyST Markdown documents using Claude AI.
 
-**Version**: v0.26.0 | [Full Documentation](docs/)
+[Full Documentation](docs/) | [Latest release](https://github.com/QuantEcon/action-translation/releases/latest)
 
 ## What it does
 

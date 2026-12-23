@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'util';
 import * as yaml from 'js-yaml';
 import { Section } from './types.js';
 import { MystParser } from './parser.js';
@@ -312,10 +313,40 @@ export function lookupTargetHeading(
 }
 
 /**
+ * Cut the top-level `heading-map:` and `translation:` blocks out of frontmatter
+ * text, line by line. `at` is the index in `kept` where `translation:` stood,
+ * undefined when there was none.
+ */
+function cutTranslationBlocks(yamlText: string): { kept: string[]; at: number | undefined } {
+  const kept: string[] = [];
+  let at: number | undefined;
+  let inBlock = false;
+  for (const line of yamlText.split('\n')) {
+    const key = line.match(/^(heading-map|translation):/)?.[1];
+    if (key) {
+      inBlock = true;
+      if (key === 'translation') at = kept.length;
+      continue;
+    }
+    if (inBlock && (/^[ \t]/.test(line) || line.trim() === '')) {
+      continue;
+    }
+    inBlock = false;
+    kept.push(line);
+  }
+  return { kept, at };
+}
+
+/**
  * Inject or update translation metadata in frontmatter.
  * Writes new `translation:` format with `title` and `headings` fields.
  * Removes legacy `heading-map:` key if present.
- * Preserves all other existing frontmatter fields.
+ *
+ * Every other line stays as it was written (#90): a yaml.load / yaml.dump round
+ * trip types each value and writes the typed form back, so `date: 2026-07-15`
+ * became `2026-07-15T00:00:00.000Z`, `1.10` became `1.1`, and comments were
+ * lost. The edited text is parsed and compared with the intended frontmatter,
+ * and only when they differ is the whole block re-serialised.
  */
 export function injectHeadingMap(content: string, headingMap: HeadingMap, title?: string): string {
   // Extract existing frontmatter
@@ -360,6 +391,14 @@ export function injectHeadingMap(content: string, headingMap: HeadingMap, title?
       delete frontmatter.translation;
     }
 
+    const { kept, at } = cutTranslationBlocks(existingYaml);
+    const mapYaml = serializeHeadingMap(headingMap, title).trimEnd();
+    kept.splice(at ?? kept.length, 0, ...(mapYaml ? [mapYaml] : []));
+    const edited = kept.join('\n').trimEnd();
+    if (parsesTo(edited, frontmatter)) {
+      return `---\n${edited}\n---\n${bodyContent}`;
+    }
+
     // Serialize back to YAML
     const newYaml = yaml
       .dump(frontmatter, {
@@ -375,25 +414,7 @@ export function injectHeadingMap(content: string, headingMap: HeadingMap, title?
     // Strip old heading-map and translation blocks via regex and rebuild.
     if (headingMap.size > 0 || title) {
       try {
-        const lines = existingYaml.split('\n');
-        const keptLines: string[] = [];
-        let inBlock = false;
-        for (const line of lines) {
-          if (/^(heading-map|translation):/.test(line)) {
-            inBlock = true;
-            continue;
-          }
-          if (inBlock) {
-            if (/^[ \t]/.test(line) || line.trim() === '') {
-              continue;
-            }
-            inBlock = false;
-            keptLines.push(line);
-            continue;
-          }
-          keptLines.push(line);
-        }
-        const strippedYaml = keptLines.join('\n').trim();
+        const strippedYaml = cutTranslationBlocks(existingYaml).kept.join('\n').trim();
 
         const mapYaml = serializeHeadingMap(headingMap, title).trim();
 
@@ -406,6 +427,15 @@ export function injectHeadingMap(content: string, headingMap: HeadingMap, title?
     }
     console.error('Failed to update frontmatter with translation:', error);
     return content;
+  }
+}
+
+/** Whether YAML text parses, and to exactly `intended`. */
+function parsesTo(yamlText: string, intended: unknown): boolean {
+  try {
+    return isDeepStrictEqual(yaml.load(yamlText), intended);
+  } catch {
+    return false;
   }
 }
 

@@ -21,7 +21,7 @@ jest.mock('@actions/core', () => ({
   getInput: jest.fn(),
 }));
 
-import { TranslationService } from '../translator.js';
+import { TranslationService, estimateOutputTokens } from '../translator.js';
 
 // We need to test internal functions, so we'll use a workaround
 // by testing through the module's behavior
@@ -251,18 +251,54 @@ describe('Translator Module', () => {
       expect(callWithRetry.mock.calls[0][0].max_tokens).toBe(128000);
     });
 
-    it('document resync admits on source + target length, against the same budget', async () => {
+    // The output is the translation of the source, however long the target is
+    // (#173): the two lengths used to be added up.
+    it('document resync admits on the source length alone, against the same budget', async () => {
       const { service, callWithRetry } = serviceWithStubbedCall('claude-opus-5-5');
-
-      await expect(
+      const resync = (sourceLength: number) =>
         service.translateDocumentResync({
-          sourceContent: 'x'.repeat(OVER_BUDGET - 1000),
-          targetContent: 'y'.repeat(1000),
+          sourceContent: 'x'.repeat(sourceLength),
+          targetContent: 'y'.repeat(AT_BUDGET),
           sourceLanguage: 'en',
           targetLanguage: 'fr',
-        })
-      ).rejects.toThrow('exceeds the output budget of 64000 tokens');
+        });
+
+      await expect(resync(OVER_BUDGET)).rejects.toThrow('estimated 64001 tokens exceeds');
       expect(callWithRetry).not.toHaveBeenCalled();
+
+      expect((await resync(AT_BUDGET)).success).toBe(true);
+      expect(callWithRetry).toHaveBeenCalledTimes(1);
+    });
+
+    // zh-cn: ceil(ceil(chars / 4) × 1.96) + 2000, so 0.49 tokens per character.
+    it('admits a zh-cn document up to 126,528 characters', async () => {
+      const { service, callWithRetry } = serviceWithStubbedCall('claude-sonnet-5');
+      const translate = (length: number) =>
+        service.translateFullDocument({
+          content: 'x'.repeat(length),
+          sourceLanguage: 'en',
+          targetLanguage: 'zh-cn',
+        });
+
+      await expect(translate(126_529)).rejects.toThrow('estimated 64001 tokens exceeds');
+      expect(callWithRetry).not.toHaveBeenCalled();
+
+      // `two_computation`, the longest lecture of the series on 2026-12-22.
+      expect((await translate(121_286)).success).toBe(true);
+      expect((await translate(126_528)).success).toBe(true);
+    });
+
+    // [characters of English, output tokens], measured on whole zh-cn
+    // translations by claude-sonnet-5 in lecture-python.myst's sync runs: the
+    // two longest, and the three with the most tokens per character.
+    it.each([
+      [115_629, 51_643],
+      [96_988, 48_338],
+      [57_221, 29_804],
+      [44_512, 22_990],
+      [33_238, 17_600],
+    ])('estimates no fewer tokens than a zh-cn lecture took (%d characters)', (length, tokens) => {
+      expect(estimateOutputTokens(length, 'zh-cn')).toBeGreaterThanOrEqual(tokens);
     });
   });
 

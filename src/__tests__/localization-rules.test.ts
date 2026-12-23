@@ -52,6 +52,13 @@ describe('localization-rules', () => {
       );
     });
 
+    it.each(['constructor', '__proto__', 'code-comments,constructor'])(
+      'throws on a name every object inherits: %s',
+      (rules) => {
+        expect(() => parseLocalizationRules(rules)).toThrow(/Unknown localization rule/);
+      }
+    );
+
     it('throws on multiple unknown rules', () => {
       expect(() => parseLocalizationRules('foo,bar')).toThrow(/foo, bar/);
     });
@@ -132,6 +139,12 @@ describe('localization-rules', () => {
       expect(prompt).toContain('定常状態を計算する');
     });
 
+    it('gives an inherited name what it gives any other unknown language', () => {
+      expect(buildLocalizationPrompt([...ALL_RULE_IDS], 'constructor')).toBe(
+        buildLocalizationPrompt([...ALL_RULE_IDS], 'xx').replace(/\bxx\b/g, 'constructor')
+      );
+    });
+
     it('works for unsupported language (no examples)', () => {
       const prompt = buildLocalizationPrompt(['code-comments', 'figure-labels'], 'ko');
       expect(prompt).toContain('Localize code comments');
@@ -151,6 +164,10 @@ describe('localization-rules', () => {
       expect(reqs).toHaveLength(1);
       expect(reqs[0].filename).toBe('SourceHanSerifSC-SemiBold.otf');
       expect(reqs[0].url).toContain('source-han-serif');
+    });
+
+    it('returns empty for a name every object inherits', () => {
+      expect(getFontRequirements('constructor')).toEqual([]);
     });
 
     it('returns empty for unsupported language', () => {
