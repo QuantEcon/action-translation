@@ -16,6 +16,7 @@ import {
   bibKeySet,
   buildCitationNotice,
   extractCitationKeys,
+  mergeBibliographies,
   parseBib,
   parseBibliographyMode,
   parseBibtexBibfiles,
@@ -178,6 +179,99 @@ describe('appendBibEntries', () => {
   });
 });
 
+describe('mergeBibliographies', () => {
+  const entry = (key: string, title = key) => `@book{${key},\n  title = {${title}}\n}\n`;
+  const FORK = `${entry('A')}\n${entry('B')}`;
+  const added = (key: string, title?: string) => appendBibEntries(FORK, entriesOf(key, title));
+  const entriesOf = (key: string, title?: string) => parseBib(entry(key, title)).entries;
+
+  it("appends the branch's new entries to main's, once each", () => {
+    const { merged, conflicts } = mergeBibliographies(
+      FORK,
+      added('Main'),
+      appendBibEntries(added('Main'), entriesOf('Branch'))
+    );
+    expect(conflicts).toEqual([]);
+    expect(merged).toBe(appendBibEntries(added('Main'), entriesOf('Branch')));
+  });
+
+  it.each([
+    ['edited', `${entry('A')}\n${entry('B', 'Corrected $& here')}`, 'Corrected $& here'],
+    ['removed', entry('A'), undefined],
+  ])('keeps an entry the branch %s, where main left it alone', (_what, branch, title) => {
+    const { merged, conflicts } = mergeBibliographies(FORK, added('Main'), branch);
+    expect(conflicts).toEqual([]);
+    expect([...parseBib(merged).byKey.keys()].sort()).toEqual(
+      title ? ['A', 'B', 'Main'] : ['A', 'Main']
+    );
+    if (title) expect(merged).toContain(title);
+  });
+
+  it("keeps main's edit to an entry the branch left alone", () => {
+    const main = `${entry('A', 'Localised')}\n${entry('B')}`;
+    const { merged, conflicts } = mergeBibliographies(FORK, main, added('Branch'));
+    expect(conflicts).toEqual([]);
+    expect(merged).toBe(appendBibEntries(main, entriesOf('Branch')));
+  });
+
+  it.each([
+    ['an entry both edited', entry('A', 'One') + entry('B'), entry('A', 'Two') + entry('B'), 'A'],
+    ['an entry main edited and the branch removed', FORK.replace('{A}', '{X}'), entry('B'), 'A'],
+    ['an entry both added, with different text', added('C', 'One'), added('C', 'Two'), 'C'],
+    ['an entry both added, in different case', added('key'), added('Key'), 'Key'],
+    ['comments both changed', `% one\n${FORK}`, `% two\n${FORK}`, 'the text outside its entries'],
+  ])('reports %s', (_what, main, branch, conflict) => {
+    expect(mergeBibliographies(FORK, main, branch).conflicts).toEqual([conflict]);
+  });
+
+  it('takes the same change outside the entries on both sides for no conflict', () => {
+    const [main, branch] = ['Main', 'Branch'].map((key) => `% note\n${added(key)}`);
+    const { merged, conflicts } = mergeBibliographies(FORK, main, branch);
+    expect(conflicts).toEqual([]);
+    expect(merged).toBe(appendBibEntries(main, entriesOf('Branch')));
+  });
+
+  it('stops for an entry with no closing brace in any of the files, naming the side', () => {
+    // As QuantEcon/lecture-python.zh-cn#311 stood at 7ff93267, after a merge by hand.
+    const broken =
+      '@article{MalmendierNagel2016,\n  title   = {Learning from Inflation Experiences},\n' +
+      '  pages   = {53--87}\n\n' +
+      "@article{Hayashi1982,\n  title   = {Tobin's Marginal $q$ and Average $q$}\n}\n";
+    const whole = broken.replace('{53--87}\n', '{53--87}\n}\n');
+    const conflicts = (fork: string, main: string, branch: string) =>
+      mergeBibliographies(fork, main, branch).conflicts;
+    const inSide = (side: string) => [`MalmendierNagel2016 has no closing brace in ${side}`];
+
+    // Both added it: without the stop, the result held the broken entry and the whole one.
+    expect(conflicts(FORK, `${FORK}\n${whole}`, `${FORK}\n${broken}`)).toEqual(inSide('this PR'));
+    expect(conflicts(FORK, `${FORK}\n${broken}`, added('Branch'))).toEqual(inSide('main'));
+    // `main` removed it, and the branch has it broken.
+    expect(conflicts(`${FORK}\n${whole}`, FORK, `${FORK}\n${broken}`)).toEqual(inSide('this PR'));
+    expect(conflicts(`${FORK}\n${broken}`, FORK, FORK)).toEqual(
+      inSide('the commit where the two parted')
+    );
+  });
+
+  it.each([
+    // The edit would land in the comment, which holds the same text first.
+    ['a comment holding the same text', `% ${entry('A').trim().replace(/\n */g, ' ')}`],
+    ['the key twice', entry('A', 'Again')],
+  ])('reports an edit it cannot place: %s', (_what, above) => {
+    const one = '@book{A, title = {A}}';
+    const fork = `${above.startsWith('%') ? '% @book{A, title = {A}}' : above}\n${one}\n`;
+    const main = appendBibEntries(fork, entriesOf('Main'));
+    const branch = `${fork.slice(0, fork.lastIndexOf(one))}@book{A, title = {New}}\n`;
+    expect(mergeBibliographies(fork, main, branch).conflicts).toEqual(['A']);
+  });
+
+  it('keeps what the branch changed outside the entries, with the entries of both', () => {
+    const branch = `@string{jpe = {JPE}}\n${added('Branch')}`;
+    const { merged, conflicts } = mergeBibliographies(FORK, added('Main'), branch);
+    expect(conflicts).toEqual([]);
+    expect(merged).toBe(appendBibEntries(branch, entriesOf('Main')));
+  });
+});
+
 describe('parseBibtexBibfiles', () => {
   it('reads a block sequence', () => {
     expect(parseBibtexBibfiles('bibtex_bibfiles:\n   - _static/quant-econ.bib\n')).toEqual([
@@ -303,6 +397,36 @@ describe('planCitationBackfill', () => {
     });
     expect(plan.mergedBib).toBeUndefined();
     expect(plan.errors[0]).toMatch(/bibliography mode is 'lint'/);
+  });
+
+  describe("with a rebased PR's branch", () => {
+    const target = '@article{Present,\n}\n';
+    const reviewed = '@book{NewKey,\n  title = {Reviewed}\n}\n';
+    const plan = (branch: string, mode: 'backfill' | 'lint' = 'backfill') =>
+      planCitationBackfill({
+        docs: [{ file: 'lectures/a.md', before: '', after: '{cite}`NewKey`' }],
+        bib: {
+          ...sources(target),
+          branch: [{ path: 'lectures/_static/quant-econ.bib', content: branch }],
+        },
+        mode,
+      });
+
+    it("takes the branch's text for an entry before the source's", () => {
+      expect(plan(target + reviewed).mergedBib).toContain('title = {Reviewed}');
+    });
+
+    it('leaves a key the branch declares twice to the source', () => {
+      const { mergedBib, errors } = plan(target + reviewed + reviewed);
+      expect(errors).toEqual([]);
+      expect(mergedBib).toContain('@book{NewKey,');
+      expect(mergedBib).not.toContain('title = {Reviewed}');
+    });
+
+    it("carries the branch's entry in lint mode, which only stops copies from the source", () => {
+      expect(plan(target + reviewed, 'lint').mergedBib).toContain('title = {Reviewed}');
+      expect(plan(target, 'lint').errors[0]).toMatch(/bibliography mode is 'lint'/);
+    });
   });
 
   it('appends a key once when several documents introduce it', () => {

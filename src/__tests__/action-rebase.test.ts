@@ -28,6 +28,7 @@
  */
 
 import { spawnSync } from 'child_process';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -117,9 +118,21 @@ interface Scenario {
   source: Record<string, string | { status: number }>;
   /** A path absent here answers 404; `{ status }` fails the read with that status. */
   target: Record<string, string | { status: number }>;
-  pullStates?: Record<string, string>;
+  /** What an open PR reads back as, in turn when a list; `ref` is a renamed head branch. */
+  pullStates?: Record<string, string | Array<string | { state: string; ref: string }>>;
   treeUnchanged?: boolean;
   gitFailures?: { trees?: number; commits?: number; refs?: number };
+  /** The files an open PR changes on GitHub, by its number; one not listed changes none. */
+  pullFiles?: Record<string, string[] | { status: number }>;
+  /** The edition's whole tree at a commit, by its SHA. */
+  commits?: Record<
+    string,
+    | Record<string, string | { content: string; mode: string; type?: string }>
+    | { status: number }
+    | { truncated: Record<string, string> }
+  >;
+  /** Where `main` and a PR's branch parted. */
+  mergeBase?: string;
   /** The model's replies, in turn; with none, every model call fails. */
   modelReplies?: string[];
   /**
@@ -257,11 +270,12 @@ function runRebase(
     'INPUT_DOCS-FOLDER': 'lectures',
     'INPUT_ANTHROPIC-API-KEY': 'test-key',
     'INPUT_GITHUB-TOKEN': 'test-token',
+    TMPDIR: dir,
     ...inputs,
   };
   for (const variable of ['PATH', 'HOME']) {
     const value = process.env[variable];
-    if (value !== undefined) env[variable] = value;
+    if (value !== undefined) env[variable] ??= value;
   }
 
   const child = spawnSync(process.execPath, [RUNNER, scenarioPath, logPath], {
@@ -532,6 +546,148 @@ describe('rebase mode, a removed lecture main cannot serve (#396)', () => {
     ]);
     expect(log.refUpdates).toHaveLength(1);
     expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
+  });
+});
+
+describe('rebase mode, a new lecture the PR did not deliver (#259)', () => {
+  // A partial sync PR: its new lecture failed, so the PR declares only the
+  // ToC and the removal, lists the lecture in `failed`, and left its entry out
+  // of the ToC. The source's ToC at the PR's commit lists it.
+  const TOC_WITH_NEW = `${TOC_AFTER}  - file: new\n`;
+  const PARTIAL = {
+    ...METADATA,
+    failed: [
+      { path: 'lectures/new.md', type: 'markdown', isNew: true, reason: 'its translation failed' },
+    ],
+  };
+  const partial = (extra: Partial<Scenario> = {}) =>
+    rebaseScenario({
+      openPulls: [
+        {
+          number: SIBLING_PR,
+          head: { ref: SIBLING_BRANCH, sha: 'head000' },
+          body: bodyFor(PARTIAL),
+        },
+      ],
+      source: { [`lectures/_toc.yml@${SOURCE_SHA}`]: TOC_WITH_NEW },
+      ...extra,
+    });
+  const tocInTree = (log: RunLog) =>
+    log.trees[0]?.tree.find((entry) => entry.path === 'lectures/_toc.yml')?.content;
+
+  it('keeps its entry out of the rebuilt ToC while main lacks it, and does not retry it', () => {
+    const run = runRebase('undelivered-new', partial());
+    const log = checkedLog(run, 0);
+
+    expect(editionReads(log)).toContain(
+      `GET /repos/${EDITION}/contents/lectures/new.md?ref=${BASE}`
+    );
+    expect(
+      log.requests.filter((line) => line.includes(`lectures/new.md?ref=${SOURCE_SHA}`))
+    ).toEqual([]);
+    expect(tocInTree(log)).toBe(TOC_AFTER);
+    expect(log.trees[0].tree.map((entry) => entry.path)).not.toContain('lectures/new.md');
+    expect(log.refUpdates).toHaveLength(1);
+  });
+
+  it('leaves the entry of a failed file the edition had to the source, and reads nothing for it', () => {
+    // A failed rename of a lecture the edition has: not new, so its entry is
+    // the source's, as sync shipped it, and the PR body warns about it.
+    const withRename = {
+      ...PARTIAL,
+      failed: [
+        ...PARTIAL.failed,
+        {
+          path: 'lectures/b-new.md',
+          type: 'renamed',
+          previousPath: 'lectures/b.md',
+          reason: 'its translation failed',
+        },
+      ],
+    };
+    const run = runRebase(
+      'undelivered-rename',
+      partial({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor(withRename),
+          },
+        ],
+        source: { [`lectures/_toc.yml@${SOURCE_SHA}`]: `${TOC_WITH_NEW}  - file: b-new\n` },
+      })
+    );
+    const log = checkedLog(run, 0);
+
+    expect(log.requests.filter((line) => line.includes('lectures/b-new.md'))).toEqual([]);
+    expect(tocInTree(log)).toBe(`${TOC_AFTER}  - file: b-new\n`);
+  });
+
+  it('keeps its entry when main has the lecture by now', () => {
+    const run = runRebase(
+      'undelivered-new-on-main',
+      partial({ target: { ...rebaseScenario().target, 'lectures/new.md': '# നവം\n' } })
+    );
+    const log = checkedLog(run, 0);
+
+    expect(tocInTree(log)).toBe(TOC_WITH_NEW);
+  });
+
+  it('keeps its entry out, and the lecture that main gained since in, where both sit in one place', () => {
+    const run = runRebase(
+      'undelivered-new-main-gained',
+      partial({
+        target: {
+          ...rebaseScenario().target,
+          [`lectures/_toc.yml@${BASE}`]: `${TOC_BEFORE}  - file: gained\n`,
+        },
+      })
+    );
+    const log = checkedLog(run, 0);
+
+    expect(tocInTree(log)).toBe(`${TOC_AFTER}  - file: gained\n`);
+    expect(log.modelRequests).toBe(0);
+  });
+
+  it('fails the run with the branch untouched when main cannot say whether it has it', () => {
+    const run = runRebase(
+      'undelivered-new-502',
+      partial({ target: { ...rebaseScenario().target, 'lectures/new.md': { status: 502 } } })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments).toHaveLength(1);
+    expect(log.comments[0].body).toContain(
+      `Could not read lectures/new.md from ${EDITION} at ${BASE}, which says whether the ` +
+        'rebuilt ToC lists it'
+    );
+  });
+
+  it('refuses a failed entry whose path is outside the lectures, with no read or move', () => {
+    const run = runRebase(
+      'undelivered-new-invalid',
+      partial({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor({
+              ...PARTIAL,
+              failed: [{ path: '.github/x.md', type: 'markdown', isNew: 'yes', reason: 'x' }],
+            }),
+          },
+        ],
+      })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.requests.filter((line) => line.includes('/contents/'))).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain('- failed[0].path ".github/x.md" is under .github/');
+    expect(log.comments[0].body).toContain('- failed[0].isNew "yes" is not true or false');
   });
 });
 
@@ -1671,6 +1827,100 @@ describe("rebase mode, a file the PR carries that the source's commit cannot ser
     expect(run.stdout).toContain('♻️ Rebase complete: 0 rebased, 0 skipped, 1 errors.');
   });
 
+  describe("when main's `_toc.yml` has changed since the PR opened (#259)", () => {
+    const TOC = 'lectures/_toc.yml';
+    const toc = (...files: string[]) =>
+      `format: jb-book\nroot: intro\nchapters:\n${files.map((f) => `  - file: ${f}\n`).join('')}`;
+    /** The PR takes `old` out; `main` has gained `new` beside it. */
+    const moved = (extra: Partial<Scenario['target']> = {}, source = TOC_AFTER) =>
+      rebaseScenario({
+        source: { [`${TOC}@${SOURCE_SHA}`]: source },
+        target: {
+          ...rebaseScenario().target,
+          [`${TOC}@${BASE}`]: toc('a', 'old', 'new'),
+          ...extra,
+        } as Scenario['target'],
+      });
+    const written = (log: RunLog) => log.trees[0].tree.find((file) => file.path === TOC)?.content;
+
+    it('keeps the lecture that main gained, and still takes out the one the PR deletes', () => {
+      const run = runRebase('toc-main-gained', moved());
+      const log = checkedLog(run, 0);
+
+      expect(written(log)).toBe(toc('a', 'new'));
+      expect(log.modelRequests).toBe(0);
+      expect(run.stdout).toContain(
+        `${TOC}: merged with what main changed since this PR opened, by its entries alone`
+      );
+    });
+
+    it('takes out a lecture that main gained and the PR deletes', () => {
+      const run = runRebase(
+        'toc-gained-then-deleted',
+        moved({ [`${TOC}@${OLD_BASE}`]: toc('a'), [`${TOC}@${BASE}`]: toc('new', 'a', 'old') })
+      );
+      const log = checkedLog(run, 0);
+
+      expect(written(log)).toBe(toc('new', 'a'));
+      expect(run.stdout).toMatch(/merged with what main changed since this PR opened$/m);
+      expect(log.trees[0].tree).toContainEqual(
+        expect.objectContaining({ path: 'lectures/old.md', sha: null })
+      );
+    });
+
+    it('stops, with the re-run advice, when the file the PR opened on cannot be read', () => {
+      const run = runRebase('toc-baseline-502', moved({ [`${TOC}@${OLD_BASE}`]: { status: 502 } }));
+      const log = checkedLog(run, 1);
+
+      expect(log.trees).toEqual([]);
+      expect(log.refUpdates).toEqual([]);
+      expect(log.comments[0].body).toContain(
+        `Could not read ${TOC} at this PR's baseline ${OLD_BASE_SHORT} (status 502: HTTP 502)`
+      );
+      expect(log.comments[0].body).toContain('re-run the failed rebase workflow run');
+    });
+
+    it('stops, and says why, when the two cannot be merged', () => {
+      const run = runRebase('toc-clash', moved({ [`${TOC}@${BASE}`]: toc('new') }, toc('x')));
+      const log = checkedLog(run, 1);
+
+      expect(log.trees).toEqual([]);
+      expect(log.refUpdates).toEqual([]);
+      expect(log.modelRequests).toBe(0);
+      const { body } = log.comments[0];
+      expect(body).toContain(
+        `Error: merge failed for 1 file(s); branch left untouched: ${TOC}: Error: main and this PR ` +
+          'have both changed it, and the two could not be merged: they changed the same lines, ' +
+          'and x has no neighbour'
+      );
+      expect(body).toContain(`Merge \`main\` into this PR's branch by hand, and in \`${TOC}\``);
+      expect(body).not.toContain('translate forward');
+      expect(body).not.toContain('This PR syncs');
+    });
+
+    it.each([
+      ['records no baseline', 'toc-no-baseline', { targetBaseSha: '' }, {}],
+      [
+        'opened before the edition had one',
+        'toc-404',
+        {},
+        { [`${TOC}@${OLD_BASE}`]: { status: 404 } },
+      ],
+    ])(
+      "takes the source's file, with a warning, when the PR %s",
+      (_what, name, metadata, extra) => {
+        const scenario = moved(extra);
+        scenario.openPulls[0].body = bodyFor({ ...METADATA, ...metadata });
+        const run = runRebase(name, scenario);
+
+        expect(written(checkedLog(run, 0))).toBe(TOC_AFTER);
+        expect(run.stdout).toMatch(
+          /::warning::lectures\/_toc\.yml: the edition's file when this PR/
+        );
+      }
+    );
+  });
+
   it('fails the same way when the ToC read fails', () => {
     const run = runRebase(
       'source-toc-502',
@@ -2024,5 +2274,703 @@ describe("rebase mode, the premise of the rebuild: main's translation starts fro
         'rebuilding as before'
     );
     expect(log.refUpdates).toHaveLength(1);
+  });
+});
+
+describe('rebase mode, the bibliography entries of a lecture the PR adds (#368)', () => {
+  const EN = '# Lecture X\n\nIntro {cite}`NewKey`.\n';
+  const ML = '# പാഠം X\n\nആമുഖം {cite}`NewKey`.\n';
+  const NEW_STATE = STATE.replace('source-sha: 1111111', `source-sha: ${SOURCE_SHA}`);
+  const CONFIG = 'title: T\nbibtex_bibfiles:\n  - _static/refs.bib\n';
+  const BIB = 'lectures/_static/refs.bib';
+  const PRESENT = '@article{Present,\n  year = {2000}\n}\n';
+  const FROM_SOURCE = '@book{NewKey,\n  title = {From the source}\n}';
+  const REVIEWED = '@book{NewKey,\n  title = {Corrected by a reviewer}\n}';
+  /** `main`'s bibliography with `entry` appended, as a sync or a rebase writes it. */
+  const withEntry = (entry: string) =>
+    `${PRESENT}\n% --- Entries below added automatically by action-translation (#117) ---\n\n${entry}\n`;
+
+  /** The sibling adds `new.md`, its citation's entry and a ToC line; the merged PR changed the ToC. */
+  const adds = (
+    branchBib: string | { status: number } | undefined,
+    sourceBib: string,
+    extra: Partial<Scenario> = {}
+  ): Scenario =>
+    rebaseScenario({
+      openPulls: [
+        {
+          number: SIBLING_PR,
+          head: { ref: SIBLING_BRANCH, sha: 'head000' },
+          body: bodyFor({
+            ...METADATA,
+            files: [
+              { path: 'lectures/_toc.yml', type: 'toc' },
+              { path: 'lectures/new.md', type: 'markdown' },
+            ],
+          }),
+        },
+      ],
+      source: {
+        [`lectures/_toc.yml@${SOURCE_SHA}`]: TOC_AFTER,
+        [`lectures/new.md@${SOURCE_SHA}`]: EN,
+        [`${BIB}@${SOURCE_SHA}`]: sourceBib,
+      },
+      target: {
+        'lectures/_toc.yml': TOC_BEFORE,
+        'lectures/_config.yml': CONFIG,
+        [`${BIB}@${BASE}`]: PRESENT,
+        ...(branchBib === undefined ? {} : { [`${BIB}@${SIBLING_BRANCH}`]: branchBib }),
+        [`lectures/new.md@${SIBLING_BRANCH}`]: ML,
+        [`.translate/state/new.md.yml@${SIBLING_BRANCH}`]: NEW_STATE,
+      },
+      ...extra,
+    });
+  const written = (log: RunLog) =>
+    Object.fromEntries(log.trees[0].tree.map((entry) => [entry.path, entry.content]));
+
+  it("keeps the entry the PR adds, in the branch's text", () => {
+    const run = runRebase('bib-kept', adds(withEntry(REVIEWED), `${PRESENT}\n${FROM_SOURCE}\n`));
+    const log = checkedLog(run, 0);
+
+    expect(written(log)).toEqual({
+      'lectures/_toc.yml': TOC_AFTER,
+      'lectures/new.md': ML,
+      '.translate/state/new.md.yml': NEW_STATE,
+      [BIB]: withEntry(REVIEWED),
+    });
+    expect(log.refUpdates).toHaveLength(1);
+    expect(run.stdout).toContain('♻️ Rebase complete: 1 rebased, 0 skipped, 0 errors.');
+  });
+
+  it('gives a PR that an earlier rebase stripped of its entry the entry back, from the source', () => {
+    // The branch's bibliography is `main`'s own, as lecture-python.zh-cn#340's was.
+    const run = runRebase('bib-restored', adds(PRESENT, `${PRESENT}\n${FROM_SOURCE}\n`));
+
+    expect(written(checkedLog(run, 0))[BIB]).toBe(withEntry(FROM_SOURCE));
+  });
+
+  it('keeps an entry added by hand that the source lacks, rather than refuse the PR', () => {
+    const run = runRebase('bib-by-hand', adds(withEntry(REVIEWED), PRESENT));
+
+    expect(written(checkedLog(run, 0))[BIB]).toBe(withEntry(REVIEWED));
+  });
+
+  it('writes the entry when the carried lecture is all the rebuild has', () => {
+    const run = runRebase(
+      'bib-carried-only',
+      adds(undefined, `${PRESENT}\n${FROM_SOURCE}\n`, {
+        // The merged PR removed old.md, which the sibling removes too, so
+        // `main` has nothing left for the sibling to change but new.md.
+        mergedPrFiles: [{ filename: 'lectures/old.md', status: 'removed' }],
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: SIBLING_BRANCH, sha: 'head000' },
+            body: bodyFor({
+              ...METADATA,
+              files: [
+                { path: 'lectures/old.md', type: 'removed' },
+                { path: 'lectures/new.md', type: 'markdown' },
+              ],
+            }),
+          },
+        ],
+      })
+    );
+
+    expect(written(checkedLog(run, 0))).toEqual({
+      'lectures/new.md': ML,
+      '.translate/state/new.md.yml': NEW_STATE,
+      [BIB]: withEntry(FROM_SOURCE),
+    });
+  });
+
+  it("does not take a note in a carried lecture's state file for a citation", () => {
+    const noted = `${NEW_STATE}reviewed: "see {cite}\`Nowhere\`"\n`;
+    const base = adds(withEntry(REVIEWED), PRESENT);
+    const run = runRebase('bib-state-note', {
+      ...base,
+      target: { ...base.target, [`.translate/state/new.md.yml@${SIBLING_BRANCH}`]: noted },
+    });
+
+    expect(written(checkedLog(run, 0))['.translate/state/new.md.yml']).toBe(noted);
+  });
+
+  it('stops, with the branch untouched, for a citation that resolves nowhere', () => {
+    const run = runRebase('bib-unresolved', adds(PRESENT, PRESENT));
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments).toHaveLength(1);
+    expect(log.comments[0].body).toContain(
+      "lectures/new.md:3: citation 'NewKey' resolves in neither the target nor the source " +
+        'bibliography'
+    );
+  });
+
+  it("stops, with a re-run advised, when the branch's bibliography cannot be read", () => {
+    const run = runRebase(
+      'bib-branch-read-failed',
+      adds({ status: 502 }, `${PRESENT}\n${FROM_SOURCE}\n`)
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.trees).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain('re-run the failed rebase workflow run');
+    expect(log.comments[0].body).toContain(`\`${BIB}\`: ${BIB} on ${SIBLING_BRANCH} (status 502`);
+  });
+});
+
+describe('rebase mode, a PR that shares only the bibliography with the merged one (#368)', () => {
+  const FORK = 'fork000';
+  const HEAD = 'head000';
+  const BIB = 'lectures/_static/refs.bib';
+  const HEADER = '% --- Entries below added automatically by action-translation (#117) ---';
+  const PRESENT = '@article{Present,\n  year = {2000}\n}\n';
+  const THEIRS = '@book{FromTheMergedPR,\n  title = {One}\n}\n';
+  const OURS = '@book{FromThisPR,\n  title = {Two}\n}\n';
+  const appended = (...entries: string[]) => `${PRESENT}\n${HEADER}\n\n${entries.join('\n')}`;
+
+  const lecture = (title: string, two: string) =>
+    `---\ntranslation:\n  title: ${title}\n  headings:\n    Two: ${two}\n---\n\n` +
+    `# ${title}\n\nആമുഖം.\n\n## ${two}\n\nരണ്ട്.\n`;
+  /** The lecture the PR updates: as `main` has it, and with a reviewer's corrected title and heading. */
+  const UPDATED = lecture('പഴയ ശീർഷകം', 'പഴയ തലക്കെട്ട്');
+  const HAND_EDITED = lecture('തിരുത്തിയ ശീർഷകം', 'തിരുത്തിയ തലക്കെട്ട്');
+  /** The lecture the PR adds, corrected by hand too. */
+  const ADDED = '# പുതിയത്\n\nകൈകൊണ്ട് തിരുത്തിയത് {cite}`FromThisPR`.\n';
+
+  const AT_FORK = {
+    'lectures/x.md': UPDATED,
+    'lectures/other.md': 'before\n',
+    'lectures/gone.md': 'removed by the PR\n',
+    [BIB]: PRESENT,
+  };
+  const ON_MAIN = { ...AT_FORK, 'lectures/other.md': 'after\n', [BIB]: appended(THEIRS) };
+  const ON_BRANCH = {
+    'lectures/x.md': HAND_EDITED,
+    'lectures/other.md': 'before\n',
+    'lectures/new.md': ADDED,
+    'notes/by-hand.md': 'A file no metadata declares.\n',
+    [BIB]: appended(OURS),
+  };
+  const FILES = [
+    { path: 'lectures/gone.md', type: 'removed' },
+    { path: 'lectures/new.md', type: 'markdown' },
+    { path: 'lectures/x.md', type: 'markdown' },
+  ];
+
+  /** The merged PR changed other.md and the bibliography; the sibling's metadata declares neither. */
+  const shares = (extra: Partial<Scenario> = {}): Scenario =>
+    rebaseScenario({
+      mergedPrFiles: [
+        { filename: 'lectures/other.md', status: 'modified' },
+        { filename: BIB, status: 'modified' },
+      ],
+      openPulls: [
+        {
+          number: SIBLING_PR,
+          head: { ref: SIBLING_BRANCH, sha: HEAD },
+          body: bodyFor({ ...METADATA, files: FILES }),
+        },
+      ],
+      pullFiles: { [SIBLING_PR]: [...FILES.map(({ path: p }) => p), BIB] },
+      mergeBase: FORK,
+      commits: { [FORK]: AT_FORK, [BASE]: ON_MAIN, [HEAD]: ON_BRANCH },
+      source: {},
+      target: {},
+      ...extra,
+    });
+  /** The whole tree the run committed: `main`'s, with the run's entries applied. */
+  const committed = (log: RunLog) => {
+    const files: Record<string, string> = { ...ON_MAIN };
+    const known = [ON_MAIN, ON_BRANCH].flatMap((tree) => Object.values(tree));
+    const bySha = new Map(
+      known.map((content) => [createHash('sha1').update(content).digest('hex'), content])
+    );
+    expect(log.trees[0].base_tree).toBe(BASE_TREE);
+    for (const entry of log.trees[0].tree) {
+      const name = entry.path as string;
+      if (entry.sha === null) delete files[name];
+      else files[name] = (entry.content as string) ?? bySha.get(entry.sha as string);
+    }
+    return files;
+  };
+  const untouched = (log: RunLog) => {
+    expect(log.trees).toEqual([]);
+    expect(log.commits).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+  };
+
+  it("gives the PR both PRs' entries, and keeps every edit made on its branch, with no model call", () => {
+    const run = runRebase('shared-bib', shares());
+    const log = checkedLog(run, 0);
+
+    expect(committed(log)).toEqual({
+      'lectures/x.md': HAND_EDITED,
+      'lectures/new.md': ADDED,
+      'notes/by-hand.md': 'A file no metadata declares.\n',
+      'lectures/other.md': 'after\n',
+      [BIB]: appended(THEIRS, OURS),
+    });
+    expect(log.commits).toHaveLength(1);
+    expect(log.commits[0].parents).toEqual([HEAD, BASE]);
+    // Not forced, so a commit pushed meanwhile stops the move.
+    expect(log.refUpdates).toEqual([
+      { ref: `heads/${SIBLING_BRANCH}`, sha: 'commit-rebased', force: false },
+    ]);
+    expect(log.comments).toHaveLength(1);
+    expect(log.comments[0].on).toBe(`${EDITION}#${SIBLING_PR}`);
+    expect(log.comments[0].body).toContain('♻️ **Merged `main` into this branch**');
+    expect(log.comments[0].body).toContain(`Both PRs change \`${BIB}\``);
+    expect(log.comments[0].body).toContain("`main`'s other changes since the branch last had it");
+    expect(run.stdout).toContain(
+      '♻️ Rebase complete: 0 rebased, 1 merged with main, 0 skipped, 0 errors.'
+    );
+  });
+
+  describe('naming the declared lectures the PR does not change', () => {
+    const NOTICE = '**Not delivered by this PR.**';
+    /** The PR also declares two lectures the sync refused: one the edition has, one it lacks. */
+    const declares = (extra: Partial<Scenario> = {}) => {
+      const files = [
+        { path: 'lectures/refused.md', type: 'markdown' },
+        { path: 'lectures/refused-new.md', type: 'markdown' },
+        ...FILES,
+      ];
+      const base = shares();
+      return shares({
+        openPulls: [{ ...base.openPulls[0], body: bodyFor({ ...METADATA, files }) }],
+        commits: {
+          [FORK]: { ...AT_FORK, 'lectures/refused.md': 'old\n' },
+          [BASE]: { ...ON_MAIN, 'lectures/refused.md': 'old\n' },
+          [HEAD]: { ...ON_BRANCH, 'lectures/refused.md': 'old\n' },
+        },
+        ...extra,
+      });
+    };
+
+    it('names them in the comment of a merge, and warns in the log', () => {
+      const run = runRebase('undelivered-merged', declares());
+      const { comments, refUpdates } = checkedLog(run, 0);
+
+      expect(refUpdates).toHaveLength(1);
+      const [done, notice] = comments[0].body.split(`\n\n⚠️ ${NOTICE}`);
+      expect(done).toMatch(/^♻️ \*\*Merged `main` into this branch\*\*.*came in too\.$/s);
+      expect(notice.split('\n').filter((line) => line.startsWith('- '))).toEqual([
+        '- `lectures/refused.md`',
+        '- `lectures/refused-new.md` (`main` does not have it either)',
+      ]);
+      expect(notice).toContain(`the source PR, ${SOURCE_REPO}#12, if one was opened`);
+      expect(notice).toContain('`Translation sync failed for PR #12 (ml)`');
+      expect(run.stdout).toContain(
+        `::warning::PR #${SIBLING_PR}: declares 2 lecture(s) that its diff does not change, so ` +
+          'merging it does not deliver them: lectures/refused.md, lectures/refused-new.md'
+      );
+    });
+
+    it('names them when the merge is left to a person, who would clear the conflict too', () => {
+      const base = declares();
+      const run = runRebase('undelivered-conflict', {
+        ...base,
+        commits: { ...base.commits, [HEAD]: { ...ON_BRANCH, 'lectures/other.md': 'mine\n' } },
+      });
+      const { comments } = checkedLog(run, 1);
+
+      expect(comments[0].body).toContain('**Not brought up to date**');
+      expect(comments[0].body).toContain(NOTICE);
+      expect(comments[0].body).toContain('- `lectures/refused-new.md` (`main` does not have');
+      expect(run.stdout).toContain('declares 2 lecture(s) that its diff does not change');
+    });
+
+    it('names what the two lists show when a tree cannot be read', () => {
+      const base = declares();
+      const run = runRebase('undelivered-half-read', {
+        ...base,
+        commits: { ...base.commits, [BASE]: { status: 403 } },
+      });
+      const { body } = checkedLog(run, 1).comments[0];
+
+      expect(body).toContain('- `lectures/refused.md`\n- `lectures/refused-new.md`\n');
+    });
+
+    it("says nothing of them when the PR's files are unread, or it is no longer open", () => {
+      const pullFiles = { [SIBLING_PR]: { status: 403 } };
+      const unread = checkedLog(runRebase('undelivered-unread', declares({ pullFiles })), 1);
+      expect(unread.comments[0].body).not.toContain(NOTICE);
+
+      const pullStates = { [SIBLING_PR]: ['open', 'closed'] };
+      const closed = runRebase('undelivered-closed', declares({ pullStates }));
+      expect(checkedLog(closed, 0).comments).toEqual([]);
+      expect(closed.stdout).not.toContain('declares 2 lecture(s)');
+    });
+
+    it('says nothing on a PR whose diff changes all it declares', () => {
+      const run = runRebase('undelivered-none', shares());
+
+      expect(checkedLog(run, 0).comments[0].body).not.toContain(NOTICE);
+      expect(run.stdout).not.toContain('that its diff does not change');
+    });
+  });
+
+  it('skips a PR that shares no file with the merged one, state files included', () => {
+    const run = runRebase(
+      'shared-nothing',
+      shares({
+        mergedPrFiles: [
+          { filename: 'lectures/other.md', status: 'modified' },
+          { filename: '.translate/state/other.md.yml', status: 'modified' },
+          { filename: BIB, status: 'modified' },
+        ],
+        pullFiles: { [SIBLING_PR]: ['lectures/x.md', '.translate/state/x.md.yml'] },
+      })
+    );
+    const log = checkedLog(run, 0);
+
+    untouched(log);
+    expect(log.comments).toEqual([]);
+    expect(run.stdout).toContain(`PR #${SIBLING_PR}: No file overlap with merged PR — skipping.`);
+    expect(run.stdout).toContain('♻️ Rebase complete: 0 rebased, 1 skipped, 0 errors.');
+  });
+
+  it('skips a PR that changes the bibliography when the merged one did not', () => {
+    const run = runRebase(
+      'bib-not-merged',
+      shares({ mergedPrFiles: [{ filename: 'lectures/other.md', status: 'modified' }] })
+    );
+    const log = checkedLog(run, 0);
+
+    untouched(log);
+    expect(log.comments).toEqual([]);
+    expect(run.stdout).toContain('♻️ Rebase complete: 0 rebased, 1 skipped, 0 errors.');
+  });
+
+  it("fails, rather than skip the PR, when the PR's files cannot be read", () => {
+    const run = runRebase('files-unread', shares({ pullFiles: { [SIBLING_PR]: { status: 403 } } }));
+    const log = checkedLog(run, 1);
+
+    untouched(log);
+    expect(log.comments).toHaveLength(1);
+    expect(log.comments[0].body).toContain('files unread');
+    expect(log.comments[0].body).toContain('re-run the failed rebase workflow run');
+    expect(run.stdout).toContain('Rebase complete: 0 rebased, 0 skipped, 1 errors.');
+  });
+
+  it('only warns about a shared file that is not a bibliography', () => {
+    const run = runRebase(
+      'shared-other',
+      shares({ pullFiles: { [SIBLING_PR]: ['lectures/x.md', 'lectures/other.md'] } })
+    );
+
+    untouched(checkedLog(run, 0));
+    expect(run.stdout).toContain(`PR #${SIBLING_PR}: also changes lectures/other.md, which`);
+    expect(run.stdout).toContain('0 rebased, 1 skipped, 0 errors.');
+  });
+
+  it('leaves the branch alone when main and the PR changed another file too', () => {
+    const run = runRebase(
+      'shared-conflict',
+      shares({
+        commits: {
+          [FORK]: AT_FORK,
+          [BASE]: { ...ON_MAIN, 'lectures/x.md': `${UPDATED}\nമറ്റൊന്ന്.\n` },
+          [HEAD]: ON_BRANCH,
+        },
+      })
+    );
+    const log = checkedLog(run, 1);
+
+    untouched(log);
+    expect(log.comments[0].body).toContain('main and this PR have both changed `lectures/x.md`');
+    expect(log.comments[0].body).not.toContain('resync');
+  });
+
+  describe('when main and the PR have both changed `_toc.yml` too', () => {
+    const TOC = 'lectures/_toc.yml';
+    const toc = (...files: string[]) =>
+      `format: jb-book\nroot: intro\nchapters:\n${files.map((f) => `- file: ${f}\n`).join('')}`;
+    const MERGED = toc('from_main', 'a', 'b', 'c', 'new');
+    /** `main` lists a lecture first, the PR lists its own last, unless `extra` says otherwise. */
+    const both = (extra: { main?: object; branch?: object; fork?: object } = {}) =>
+      shares({
+        commits: {
+          [FORK]: { ...AT_FORK, [TOC]: toc('a', 'b', 'c'), ...extra.fork },
+          [BASE]: { ...ON_MAIN, [TOC]: toc('from_main', 'a', 'b', 'c'), ...extra.main },
+          [HEAD]: { ...ON_BRANCH, [TOC]: toc('a', 'b', 'c', 'new'), ...extra.branch },
+        } as Scenario['commits'],
+      });
+
+    it('merges it as git does, and says so', () => {
+      const run = runRebase('shared-toc', both());
+      const log = checkedLog(run, 0);
+      const files = committed(log);
+
+      expect(files[TOC]).toBe(MERGED);
+      expect(files[BIB]).toBe(appended(THEIRS, OURS));
+      expect(log.commits[0].parents).toEqual([HEAD, BASE]);
+      expect(log.comments[0].body).toContain(`Both PRs change \`${BIB}\`. Both`);
+      expect(log.comments[0].body).toContain(
+        `\`main\` and this PR had both changed \`${TOC}\` too; it now has the changes of both.`
+      );
+      expect(run.stdout).toContain(`keeping both sides' changes to ${BIB}, ${TOC}.`);
+    });
+
+    it('says nothing of a ToC only one side changed', () => {
+      const run = runRebase('shared-toc-one', both({ main: { [TOC]: toc('a', 'b', 'c') } }));
+      const log = checkedLog(run, 0);
+
+      expect(log.trees[0].tree.find(({ path: name }) => name === TOC)).toHaveProperty('sha');
+      expect(log.comments[0].body).not.toContain(TOC);
+      expect(log.comments[0].body).not.toContain('had both changed');
+    });
+
+    const other = 'lectures/other_toc.yml';
+    const state = '.translate/state/x.md.yml';
+    it.each([
+      [
+        'the two changed the same lines',
+        { main: { [TOC]: toc('a', 'b', 'c', 'mine') } },
+        `both changed \`${TOC}\`: they changed the same lines`,
+      ],
+      [
+        'the merge would list a lecture twice',
+        { main: { [TOC]: toc('new', 'a', 'b', 'c') } },
+        `both changed \`${TOC}\`: merged line by line, it lists new twice`,
+      ],
+      // The texts would merge, so only the mode stands in the way.
+      [
+        'the PR made it a link',
+        { branch: { [TOC]: { content: toc('a', 'b', 'c', 'new'), mode: '120000' } } },
+        `both changed \`${TOC}\``,
+      ],
+      [
+        'main made it executable',
+        { main: { [TOC]: { content: toc('from_main', 'a', 'b', 'c'), mode: '100755' } } },
+        `both changed \`${TOC}\``,
+      ],
+      ['the PR deleted it', { branch: { [TOC]: undefined } }, `both changed \`${TOC}\``],
+      [
+        'a state file differs as well',
+        { fork: { [state]: '1\n' }, main: { [state]: '2\n' }, branch: { [state]: '3\n' } },
+        `both changed \`${state}\``,
+      ],
+      [
+        'a lecture was changed in different places by the two',
+        { main: { 'lectures/x.md': UPDATED.replace('രണ്ട്.', 'രണ്ട്, main-ൽ.') } },
+        'both changed `lectures/x.md`',
+      ],
+      [
+        'the file is named otherwise',
+        {
+          fork: { [other]: toc('a', 'b', 'c') },
+          main: { [other]: toc('from_main', 'a', 'b', 'c') },
+          branch: { [other]: toc('a', 'b', 'c', 'new') },
+        },
+        `both changed \`${other}\``,
+      ],
+    ])('leaves the branch alone when %s', (_what, extra, error) => {
+      const log = checkedLog(runRebase('shared-toc-conflict', both(extra)), 1);
+
+      untouched(log);
+      expect(log.comments[0].body).toContain(`main and this PR have ${error}`);
+    });
+
+    it('leaves the branch alone, and says why, when git cannot be run', () => {
+      const run = runRebase('shared-toc-no-git', both(), { PATH: '/nonexistent' });
+      const log = checkedLog(run, 1);
+
+      untouched(log);
+      expect(log.comments[0].body).toMatch(
+        /both changed `lectures\/_toc\.yml`: git could not merge it \(.*ENOENT/
+      );
+    });
+
+    it('names what the PR does not deliver, which the ToC no longer shows', () => {
+      const base = both();
+      const files = [...FILES, { path: 'lectures/refused.md', type: 'markdown' }];
+      const openPulls = [{ ...base.openPulls[0], body: bodyFor({ ...METADATA, files }) }];
+      const log = checkedLog(runRebase('shared-toc-undelivered', { ...base, openPulls }), 0);
+
+      expect(log.comments[0].body).toContain('- `lectures/refused.md` (`main` does not have it');
+    });
+  });
+
+  it('leaves the branch alone when both changed the same entry', () => {
+    const run = runRebase(
+      'shared-entry',
+      shares({
+        commits: {
+          [FORK]: AT_FORK,
+          [BASE]: ON_MAIN,
+          [HEAD]: { ...ON_BRANCH, [BIB]: appended(THEIRS.replace('One', 'Uno')) },
+        },
+      })
+    );
+    const log = checkedLog(run, 1);
+
+    untouched(log);
+    expect(log.comments[0].body).toContain('to be settled by hand: FromTheMergedPR');
+  });
+
+  it('writes nothing when the branch has main in it already', () => {
+    const run = runRebase(
+      'shared-merged',
+      shares({ mergeBase: BASE, commits: { [BASE]: ON_MAIN, [HEAD]: ON_BRANCH } })
+    );
+
+    untouched(checkedLog(run, 0));
+    expect(run.stdout).toContain('0 rebased, 1 skipped, 0 errors.');
+  });
+
+  it('leaves the branch alone when GitHub does not list all its files', () => {
+    // Taken for the whole branch, the cut list would say that the PR deletes z.md.
+    const z = { 'lectures/z.md': 'on every side\n' };
+    const commits = {
+      [FORK]: { ...AT_FORK, ...z },
+      [BASE]: { ...ON_MAIN, ...z },
+      [HEAD]: { truncated: ON_BRANCH },
+    };
+    const log = checkedLog(runRebase('shared-truncated', shares({ commits })), 1);
+
+    untouched(log);
+    expect(log.comments[0].body).toContain('GitHub did not list every file at ');
+  });
+
+  it('fails when the branch moved meanwhile, and the PR is told', () => {
+    const run = runRebase('shared-raced', shares({ gitFailures: { refs: 422 } }));
+    const log = checkedLog(run, 1);
+
+    expect(log.refUpdates[0].force).toBe(false);
+    expect(log.comments[0].body).toContain('ref refused');
+    expect(run.stdout).toContain('Rebase complete: 0 rebased, 0 skipped, 1 errors.');
+  });
+
+  const without = (tree: Record<string, string>, name: string) =>
+    Object.fromEntries(Object.entries(tree).filter(([key]) => key !== name));
+  const BOTH_CHANGED = `have both changed \`${BIB}\``;
+  it.each([
+    ['was deleted on main', without(ON_MAIN, BIB), ON_BRANCH, BOTH_CHANGED],
+    ['was deleted by the PR', ON_MAIN, without(ON_BRANCH, BIB), BOTH_CHANGED],
+    [
+      'has an entry with no closing brace on the branch',
+      ON_MAIN,
+      { ...ON_BRANCH, [BIB]: appended(OURS.replace(/\}\n$/, '')) },
+      'FromThisPR has no closing brace in this PR',
+    ],
+  ])('leaves the branch alone when the bibliography %s', (_what, main, branch, error) => {
+    const commits = { [FORK]: AT_FORK, [BASE]: main, [HEAD]: branch };
+    const log = checkedLog(runRebase('shared-bib-unmergeable', shares({ commits })), 1);
+
+    untouched(log);
+    expect(log.comments[0].body).toContain(error);
+  });
+
+  it('keeps an executable file, a link, a submodule and a mode the branch changed', () => {
+    const script = { content: '#!/bin/sh\n', mode: '100755' };
+    const link = { content: 'x.md', mode: '120000' };
+    const submodule = { content: 'theme commit', mode: '160000', type: 'commit' };
+    const run = runRebase(
+      'shared-modes',
+      shares({
+        commits: {
+          [FORK]: { ...AT_FORK, 'tools/run.sh': script.content },
+          [BASE]: { ...ON_MAIN, 'tools/run.sh': script.content },
+          [HEAD]: {
+            ...ON_BRANCH,
+            'tools/run.sh': script,
+            'lectures/link.md': link,
+            theme: submodule,
+          },
+        },
+      })
+    );
+    const { tree } = checkedLog(run, 0).trees[0];
+    const entry = (name: string) => tree.find((item) => item.path === name);
+
+    expect(entry('tools/run.sh')).toMatchObject({ mode: '100755', type: 'blob' });
+    expect(entry('lectures/link.md')).toMatchObject({ mode: '120000', type: 'blob' });
+    expect(entry('theme')).toMatchObject({ mode: '160000', type: 'commit' });
+  });
+
+  it('moves nothing, and says so, when main already holds all that the PR changes', () => {
+    const run = runRebase('shared-nothing-left', shares({ treeUnchanged: true }));
+    const log = checkedLog(run, 1);
+
+    expect(log.commits).toEqual([]);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain('main already holds everything this PR changes');
+  });
+
+  it.each([
+    ['before its turn', ['closed'], {}, 0],
+    // Its branch is deleted, so the read of its files fails.
+    ['while its files are read', ['open', 'closed'], { [HEAD]: { status: 404 } }, 0],
+    ['once its commit is ready', ['open', 'closed'], {}, 1],
+  ])('leaves a PR merged or closed %s alone, with no comment', (_when, states, commits, made) => {
+    const base = shares();
+    const run = runRebase('shared-closed', {
+      ...base,
+      pullStates: { [SIBLING_PR]: states },
+      commits: { ...base.commits, ...commits },
+    });
+    const log = checkedLog(run, 0);
+
+    expect(log.commits).toHaveLength(made);
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments).toEqual([]);
+    expect(run.stdout).toContain(`PR #${SIBLING_PR}: merged or closed since the run began`);
+    expect(run.stdout).not.toContain('No file overlap');
+    expect(run.stdout).toContain('♻️ Rebase complete: 0 rebased, 1 skipped, 0 errors.');
+  });
+
+  it("does not refresh a closed PR's branch with `rebase-stale-siblings` on", () => {
+    const run = runRebase(
+      'shared-closed-stale',
+      shares({ pullStates: { [SIBLING_PR]: 'closed' } }),
+      {
+        'INPUT_REBASE-STALE-SIBLINGS': 'true',
+      }
+    );
+
+    expect(checkedLog(run, 0).comments).toEqual([]);
+  });
+
+  it('fails when the head branch was renamed meanwhile', () => {
+    const run = runRebase(
+      'shared-renamed',
+      shares({ pullStates: { [SIBLING_PR]: ['open', { state: 'open', ref: 'renamed' }] } })
+    );
+    const log = checkedLog(run, 1);
+
+    expect(log.refUpdates).toEqual([]);
+    expect(log.comments[0].body).toContain('is now renamed, which a re-run of the workflow');
+  });
+
+  it('merges with `bibliography: off` too', () => {
+    const run = runRebase('shared-off', shares(), { INPUT_BIBLIOGRAPHY: 'off' });
+
+    expect(committed(checkedLog(run, 0))[BIB]).toBe(appended(THEIRS, OURS));
+  });
+
+  it('leaves a `translate forward` PR to its usual treatment, its files unread', () => {
+    const run = runRebase(
+      'shared-resync',
+      shares({
+        openPulls: [
+          {
+            number: SIBLING_PR,
+            head: { ref: 'resync/x', sha: HEAD },
+            body: bodyFor({ ...METADATA, mode: 'resync', sourcePR: 0, files: [FILES[2]] }),
+          },
+        ],
+      })
+    );
+    const log = checkedLog(run, 0);
+
+    untouched(log);
+    expect(log.requests.filter((line) => line.includes(`/pulls/${SIBLING_PR}/files`))).toEqual([]);
+    expect(run.stdout).toContain('0 rebased, 1 skipped, 0 errors.');
   });
 });

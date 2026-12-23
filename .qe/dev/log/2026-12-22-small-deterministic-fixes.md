@@ -62,3 +62,15 @@ caught each mutation.
   every run quiet: no run can tell that no other one will answer.
 - On GitHub, only the refusal of a mistyped language has run (the live test of 2026-12-23, on
   the test lane).
+
+## `main` merged in (2026-12-23)
+
+Conflicts only in STATE.md and the bundle's map. The two gate changes reverted above are now #507.
+
+Two corrections from the audit of v0.35.0's release PR (#506) came in with the merge. `README.md`,
+`docs/index.md` and `docs/developer/architecture.md` still said v0.26.0; they now carry no version,
+and the first two link to the latest release. `action.yml` said bibliography entries are "only ever
+appended", which holds for what is copied and not for rebase's merge of `main` (#503); it now says
+both.
+
+**Tests.** 3,643 across 95 suites.

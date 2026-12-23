@@ -211,7 +211,9 @@ export class RebaseReadError extends Error {
      */
     readonly failedReads: FailedRead[] = [],
     /** Lectures the premise check stopped, `behind` or `ahead` (#276, #287). */
-    readonly heldBack: HeldBackLecture[] = []
+    readonly heldBack: HeldBackLecture[] = [],
+    /** Each `_toc.yml` that could not be merged with `main`'s (#259). */
+    readonly tocConflicts: string[] = []
   ) {
     super(message);
     this.name = 'RebaseReadError';

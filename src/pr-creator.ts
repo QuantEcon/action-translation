@@ -18,6 +18,7 @@ import { SYNC_BRANCH_PREFIX } from './branch-naming.js';
 import { getSupportedLanguages } from './language-config.js';
 import { ScopeSkip, formatScopeNotice } from './sync-scope.js';
 import { LectureSetReport, formatLectureSetNotice } from './sync-lecture-set.js';
+import type { ExplainedFileNotice, FailedFileNotice, RenamedTocEntry } from './sync-delivery.js';
 
 // =============================================================================
 // INTERFACES
@@ -78,10 +79,35 @@ export interface TranslationSyncMetadata {
   sourceLanguage: string;
   targetLanguage: string;
   claudeModel: string;
+  /**
+   * The files the PR delivers, and nothing else (#259): a file the run failed
+   * is in `failed`, and a lecture's companions (its state file, bibliography
+   * entries) are not listed.
+   */
   files: Array<{
     path: string;
     type?: 'markdown' | 'renamed' | 'removed' | 'toc';
     previousPath?: string;
+  }>;
+  /**
+   * The files the run set out to sync and did not deliver, each with its
+   * reason (#259), a clause: the error a file failed on is in the PR body and
+   * the failure issue, not here, so that the body stays within GitHub's size
+   * limit however many files fail. Absent when every file was delivered, and
+   * on PRs created before this field existed. Rebase reads only its new files'
+   * paths, to keep their entries out of a rebuilt ToC.
+   */
+  failed?: Array<{
+    path: string;
+    type?: 'markdown' | 'renamed' | 'removed' | 'toc';
+    previousPath?: string;
+    /**
+     * The edition did not have the file, so the PR's ToC left its entry out
+     * (#156). Rebase keeps it out of a rebuilt ToC while the edition still
+     * lacks the file. Absent for a file the edition has.
+     */
+    isNew?: boolean;
+    reason: string;
   }>;
 }
 
@@ -94,19 +120,126 @@ export interface SourcePrInfo {
 }
 
 /**
- * Result of PR creation
+ * The files a sync run did not deliver, and those it had nothing to change
+ * for, from its delivery record (#259), for the PR body's "Files Failed" and
+ * "Files With No Change Required" notices and the metadata's `failed`.
  */
-/**
- * New files a sync run did not deliver, for the PR-body notice (#156).
- */
-export interface FailedNewFilesNotice {
-  /** Source paths of the undelivered new files. */
-  files: string[];
+export interface DeliveryNotice {
+  /** Every file the run set out to sync and did not deliver, existing and new. */
+  failed: FailedFileNotice[];
+  /** The files that needed no change. */
+  explained?: ExplainedFileNotice[];
   /**
-   * `_toc.yml` paths their entries were removed from.  Empty when no TOC was
-   * in the run's changeset, so nothing was removed.
+   * `_toc.yml` paths the failed new files' entries were removed from (#156).
+   * Empty when no TOC was in the run's changeset, so nothing was removed.
    */
   filteredTocPaths: string[];
+  /**
+   * Entries of the PR's `_toc.yml` that name a failed rename by its new name,
+   * which the edition does not have (#259): the body warns that each must be
+   * changed back before merging.
+   */
+  renamedTocEntries?: RenamedTocEntry[];
+  /**
+   * The title of the failure issue the run opens on the source PR, or
+   * undefined when it opens none (test mode).
+   */
+  failureIssue?: string;
+}
+
+/** GitHub refuses a longer PR body, and with it the PR. */
+export const MAX_PR_BODY_LENGTH = 65_536;
+
+/** The PR-body heading for the files a sync run did not deliver (#259). */
+export const FILES_FAILED_HEADING = '### ⚠️ Files Failed';
+
+/** The PR-body heading for the files a sync run had nothing to change for (#259). */
+export const NO_CHANGE_HEADING = '### Files With No Change Required';
+
+/** A file's label in a notice: its path, and for a rename the old one too. */
+function fileLabel(file: { path: string; previousPath?: string }): string {
+  return file.previousPath
+    ? `\`${file.path}\` (renamed from \`${file.previousPath}\`)`
+    : `\`${file.path}\``;
+}
+
+/**
+ * The PR-body notice for the files the run did not deliver, or '' when it
+ * delivered every one (#259, `D-2026-08-10-partial-sync-pr-ships-annotated`).
+ * Each file gets its reason, and a file that failed in translation the first
+ * line of its error, as code so that nothing in it renders or mentions anyone.
+ * When a new file failed, it says what became of its `_toc.yml` entry (#156).
+ */
+export function formatFailedFilesNotice(notice: DeliveryNotice | undefined): string {
+  const failed = notice?.failed ?? [];
+  if (!notice || failed.length === 0) return '';
+  const lines = failed.map((f) => {
+    const detail = f.detail ? `: \`${f.detail.replace(/`/g, "'")}\`` : '';
+    return `- ❌ ${fileLabel(f)}${f.isNew ? ' (new to the edition)' : ''}: ${f.reason}${detail}`;
+  });
+  const newOnes = failed.filter((f) => f.isNew).length;
+  const single = newOnes === 1;
+  let tocSentence = '';
+  if (newOnes > 0) {
+    const tocs = notice.filteredTocPaths.map((p) => `\`${p}\``).join(', ');
+    tocSentence =
+      notice.filteredTocPaths.length > 0
+        ? `${single ? "The new file's entry has" : "The new files' entries have"} been removed from ${tocs} so the target build stays green. A later sync puts ${single ? 'it' : 'them'} back only if it changes that ToC again, so once ${single ? 'the file is' : 'a file is'} in the edition, add its entry back by hand, where the source's ToC lists it. `
+        : `No \`_toc.yml\` was part of this sync, so nothing was removed from it — if the target's TOC already lists ${single ? 'the new file' : 'the new files'}, its build will fail until ${single ? 'it is' : 'they are'} delivered. `;
+  }
+  const issue = notice.failureIssue
+    ? `The error details and recovery steps are in the failure issue this run opens on the source PR, \`${notice.failureIssue}\`: read it before merging.`
+    : 'This run is in test mode, so it opens no failure issue: its log has the error details.';
+  const one = failed.length === 1;
+  const renamed = formatRenamedTocWarning(notice.renamedTocEntries ?? []);
+  return `\n\n${FILES_FAILED_HEADING}\n\nThis PR is partial: ${one ? 'the file below was' : 'the files below were'} **not delivered**. It leaves ${one ? 'that file' : 'each'} as the edition has it, and does not advance ${one ? 'its state file' : 'their state files'}. ${tocSentence}${issue}\n\n${lines.join('\n')}${renamed}`;
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function andList(items: string[]): string {
+  return items.length <= 1
+    ? items.join('')
+    : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/**
+ * The warning, one paragraph per ToC, that the PR's `_toc.yml` names a failed
+ * rename by its new name, or '' when it names none (#259). The ToC comes from
+ * the source, so the target build fails on it until the entry is changed back.
+ * Repairing the ToC itself is #259's structured merge.
+ */
+function formatRenamedTocWarning(entries: RenamedTocEntry[]): string {
+  const tocs = [...new Set(entries.map((e) => e.toc))];
+  return tocs
+    .map((toc) => {
+      const at = entries.filter((e) => e.toc === toc);
+      const one = at.length === 1;
+      const listed = andList(at.map((e) => `\`${e.listed}\``));
+      const edition = andList(at.map((e) => `\`${e.edition}\``));
+      const back = at.map((e) => `\`${e.listed}\` to \`${e.edition}\``).join(', ');
+      return (
+        `\n\n⚠️ **Change this PR's ToC before merging.** \`${toc}\` comes from the source, so it ` +
+        `lists ${listed}, the new ${one ? 'name of a rename' : 'names of renames'} this PR did ` +
+        `not deliver, and not ${edition}, the ${one ? 'name' : 'names'} the edition has ` +
+        `${one ? 'the lecture' : 'the lectures'} under. The target build fails until ` +
+        `${one ? 'the entry is' : 'the entries are'} changed back: ${back}. Do it just before ` +
+        "merging: a rebase of this PR takes the source's ToC again and undoes the change. Once " +
+        `${one ? 'the rename is' : 'a rename is'} delivered, change ${one ? 'it' : 'its entry'} ` +
+        'to the new name again.'
+      );
+    })
+    .join('');
+}
+
+/**
+ * The PR-body notice for the files the run had nothing to change for, or ''
+ * when there are none (#259).
+ */
+export function formatNoChangeNotice(notice: DeliveryNotice | undefined): string {
+  const explained = notice?.explained ?? [];
+  if (explained.length === 0) return '';
+  const lines = explained.map((f) => `- ${fileLabel(f)}: ${f.reason}`);
+  return `\n\n${NO_CHANGE_HEADING}\n\n${lines.join('\n')}`;
 }
 
 /**
@@ -155,6 +288,7 @@ export function formatOverwrittenStatesNotice(states: OverwrittenState[]): strin
   return `\n\n### \u{26a0}\u{fe0f} State Files Overwritten\n\nEach state file below could not be read as a YAML mapping, so this PR writes it afresh: any keys it held besides the ones sync writes, such as a sign-off, are gone. Restore them from the file's history if they matter.\n\n${lines.join('\n')}`;
 }
 
+/** Result of PR creation */
 export interface PrCreationResult {
   prUrl: string;
   branchName: string;
@@ -177,6 +311,7 @@ export interface PrCreationResult {
  * @param config - PR configuration
  * @param logger - Logger instance
  * @param sourcePrInfo - Optional source PR metadata
+ * @param delivery - The files the run did not deliver, or had nothing to change for (#259)
  * @param scopeSkipped - Lectures `sync-scope: existing` left out of the run (#344)
  * @param stillOpen - Lectures synced on top of an open translation PR (#420)
  * @param lectureSet - What the lecture set left out or found missing (#449)
@@ -194,7 +329,7 @@ export async function createTranslationPR(
   skippedSections?: Map<string, string[]>,
   fileMetadata?: Array<{ path: string; type: string; previousPath?: string }>,
   droppedTargetSections?: Map<string, string[]>,
-  failedNewFiles?: FailedNewFilesNotice,
+  delivery?: DeliveryNotice,
   scopeSkipped?: ScopeSkip[],
   stillOpen?: StillOpenNotice[],
   lectureSet?: LectureSetReport,
@@ -267,7 +402,7 @@ export async function createTranslationPR(
     baseSha,
     fileMetadata,
     droppedTargetSections,
-    failedNewFiles,
+    delivery,
     scopeSkipped,
     stillOpen,
     lectureSet,
@@ -410,7 +545,7 @@ export function buildPrBody(
   targetBaseSha?: string,
   fileMetadata?: Array<{ path: string; type: string; previousPath?: string }>,
   droppedTargetSections?: Map<string, string[]>,
-  failedNewFiles?: FailedNewFilesNotice,
+  delivery?: DeliveryNotice,
   scopeSkipped?: ScopeSkip[],
   stillOpen?: StillOpenNotice[],
   lectureSet?: LectureSetReport,
@@ -467,25 +602,19 @@ export function buildPrBody(
     droppedNotice = `\n\n### ⚠️ Target-Only Sections Removed\n\nThe following sections exist in the current translation but have **no counterpart in the source document**, so this sync removes them (the translation mirrors the source's structure). If the source deleted these sections, this removal is correct — merge as usual. If they are human-authored additions you want to keep, move them into a target-only file before merging (see [adding content to a translated edition](https://github.com/QuantEcon/action-translation/blob/main/docs/user/faq.md#how-do-i-add-content-to-a-translated-edition-that-isnt-in-the-source)).\n\n${lines.join('\n')}`;
   }
 
-  // Build failed-files notice (#156): new files that were not delivered are
-  // absent from the target.  Surface them so the reviewer knows the PR is
-  // intentionally partial, and say precisely what happened to their TOC
-  // entries — removed from a TOC in this changeset, or nothing to remove
-  // because no TOC was part of the run (in which case a pre-existing target
-  // entry may still dangle, and the reviewer needs to know that too).
-  let failedFilesNotice = '';
-  if (failedNewFiles && failedNewFiles.files.length > 0) {
-    const lines = failedNewFiles.files.map((f) => `- ❌ \`${f}\``);
-    const tocSentence =
-      failedNewFiles.filteredTocPaths.length > 0
-        ? `Their entries have been removed from ${failedNewFiles.filteredTocPaths
-            .map((p) => `\`${p}\``)
-            .join(
-              ', '
-            )} so the target build stays green; the entries return with the files once they are delivered.`
-        : `No \`_toc.yml\` was part of this sync, so nothing was removed from it — if the target's TOC already lists these files, its build will fail until they are delivered.`;
-    failedFilesNotice = `\n\n### ⚠️ Files Failed to Translate\n\nThe following new file(s) could not be translated and are **absent from this PR**. ${tocSentence} The error details and recovery steps are in the failure issue this run opens on the source repository.\n\n${lines.join('\n')}`;
-  }
+  // Every file the run did not deliver, existing lectures as well as new ones,
+  // each with its reason, from the delivery record (#259, #156), and the files
+  // it had nothing to change for. Absent when there are none.
+  const failedFilesNotice = formatFailedFilesNotice(delivery);
+  // The same without the error details, which the failure issue and the run
+  // log have, for a body that would be longer than GitHub takes.
+  const briefFailedFilesNotice = formatFailedFilesNotice(
+    delivery && {
+      ...delivery,
+      failed: delivery.failed.map((file) => ({ ...file, detail: undefined })),
+    }
+  );
+  const noChangeNotice = formatNoChangeNotice(delivery);
 
   // Lectures `sync-scope: existing` left out (#344). Absent under `all`, so
   // that body is unchanged; never part of the metadata's `files` below.
@@ -533,17 +662,34 @@ export function buildPrBody(
     claudeModel: config.claudeModel,
     files: metadataFiles,
   };
+  // The files not delivered, for a reader of the metadata (#259); absent when
+  // every file was delivered, so that body is unchanged.
+  if (delivery && delivery.failed.length > 0) {
+    metadata.failed = delivery.failed.map((f) => ({
+      path: f.path,
+      type: f.type,
+      ...(f.previousPath ? { previousPath: f.previousPath } : {}),
+      ...(f.isNew ? { isNew: true } : {}),
+      reason: f.reason,
+    }));
+  }
 
-  const metadataBlock = `<!-- translation-sync-metadata\n${JSON.stringify(metadata, null, 2)}\n-->`;
+  // `<` and `>` are written as JSON escapes, so that no text the block holds,
+  // such as a quoted `-->`, ends the HTML comment early. The fields hold
+  // paths, SHAs and fixed clauses, which have neither, so their text is as it was.
+  const metadataJson = JSON.stringify(metadata, null, 2)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e');
+  const metadataBlock = `<!-- translation-sync-metadata\n${metadataJson}\n-->`;
 
-  return `## Automated Translation Sync
+  const withFailedFiles = (notice: string) => `## Automated Translation Sync
 
 This PR contains automated translations from [${sourceRepoOwner}/${sourceRepoName}](https://github.com/${sourceRepoOwner}/${sourceRepoName}).
 
 ### Source PR
 **[#${prNumber}${sourcePrTitle ? ` - ${sourcePrTitle}` : ''}](https://github.com/${sourceRepoOwner}/${sourceRepoName}/pull/${prNumber})**
 
-${filesChangedSection}${failedFilesNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
+${filesChangedSection}${notice}${noChangeNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
 
 ### Details
 - **Source Language**: ${config.sourceLanguage}
@@ -554,6 +700,9 @@ ${filesChangedSection}${failedFilesNotice}${stillOpenNotice}${skippedNotice}${dr
 *This PR was created automatically by the [translation action](https://github.com/quantecon/action-translation).*
 
 ${metadataBlock}`;
+
+  const body = withFailedFiles(failedFilesNotice);
+  return body.length <= MAX_PR_BODY_LENGTH ? body : withFailedFiles(briefFailedFilesNotice);
 }
 
 /**
@@ -855,5 +1004,24 @@ export function validateSyncMetadata(
       problems.push(...metadataPathProblems(`${at}.previousPath`, entry.previousPath, docsFolder));
     }
   });
+  // Rebase reads a failed new lecture's path, to keep it out of a rebuilt ToC
+  // (#259), so the same checks apply to it.
+  if (metadata.failed !== undefined) {
+    if (!Array.isArray(metadata.failed)) {
+      problems.push('failed is not an array');
+    } else {
+      metadata.failed.forEach((entry, index) => {
+        const at = `failed[${index}]`;
+        if (entry === null || typeof entry !== 'object') {
+          problems.push(`${at} is not an object`);
+          return;
+        }
+        problems.push(...metadataPathProblems(`${at}.path`, entry.path, docsFolder));
+        if (entry.isNew !== undefined && typeof entry.isNew !== 'boolean') {
+          problems.push(`${at}.isNew ${JSON.stringify(entry.isNew)} is not true or false`);
+        }
+      });
+    }
+  }
   return problems;
 }

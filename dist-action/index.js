@@ -109,11 +109,11 @@ var require_command = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.issueCommand = issueCommand;
     exports2.issue = issue;
-    var os2 = __importStar(require("os"));
+    var os3 = __importStar(require("os"));
     var utils_1 = require_utils();
     function issueCommand(command, properties, message) {
       const cmd = new Command(command, properties, message);
-      process.stdout.write(cmd.toString() + os2.EOL);
+      process.stdout.write(cmd.toString() + os3.EOL);
     }
     function issue(name, message = "") {
       issueCommand(name, {}, message);
@@ -205,18 +205,18 @@ var require_file_command = __commonJS({
     exports2.issueFileCommand = issueFileCommand;
     exports2.prepareKeyValueMessage = prepareKeyValueMessage;
     var crypto3 = __importStar(require("crypto"));
-    var fs8 = __importStar(require("fs"));
-    var os2 = __importStar(require("os"));
+    var fs9 = __importStar(require("fs"));
+    var os3 = __importStar(require("os"));
     var utils_1 = require_utils();
     function issueFileCommand(command, message) {
       const filePath = process.env[`GITHUB_${command}`];
       if (!filePath) {
         throw new Error(`Unable to find environment variable for file command ${command}`);
       }
-      if (!fs8.existsSync(filePath)) {
+      if (!fs9.existsSync(filePath)) {
         throw new Error(`Missing file at path: ${filePath}`);
       }
-      fs8.appendFileSync(filePath, `${(0, utils_1.toCommandValue)(message)}${os2.EOL}`, {
+      fs9.appendFileSync(filePath, `${(0, utils_1.toCommandValue)(message)}${os3.EOL}`, {
         encoding: "utf8"
       });
     }
@@ -229,7 +229,7 @@ var require_file_command = __commonJS({
       if (convertedValue.includes(delimiter2)) {
         throw new Error(`Unexpected input: value should not contain the delimiter "${delimiter2}"`);
       }
-      return `${key}<<${delimiter2}${os2.EOL}${convertedValue}${os2.EOL}${delimiter2}`;
+      return `${key}<<${delimiter2}${os3.EOL}${convertedValue}${os3.EOL}${delimiter2}`;
     }
   }
 });
@@ -1354,14 +1354,14 @@ var require_util = __commonJS({
         }
         const port = url.port != null ? url.port : url.protocol === "https:" ? 443 : 80;
         let origin = url.origin != null ? url.origin : `${url.protocol || ""}//${url.hostname || ""}:${port}`;
-        let path9 = url.path != null ? url.path : `${url.pathname || ""}${url.search || ""}`;
+        let path12 = url.path != null ? url.path : `${url.pathname || ""}${url.search || ""}`;
         if (origin[origin.length - 1] === "/") {
           origin = origin.slice(0, origin.length - 1);
         }
-        if (path9 && path9[0] !== "/") {
-          path9 = `/${path9}`;
+        if (path12 && path12[0] !== "/") {
+          path12 = `/${path12}`;
         }
-        return new URL(`${origin}${path9}`);
+        return new URL(`${origin}${path12}`);
       }
       if (!isHttpOrHttpsPrefixed(url.origin || url.protocol)) {
         throw new InvalidArgumentError("Invalid URL protocol: the URL must start with `http:` or `https:`.");
@@ -1812,39 +1812,39 @@ var require_diagnostics = __commonJS({
       });
       diagnosticsChannel.channel("undici:client:sendHeaders").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin }
+          request: { method, path: path12, origin }
         } = evt;
-        debuglog("sending request to %s %s/%s", method, origin, path9);
+        debuglog("sending request to %s %s/%s", method, origin, path12);
       });
       diagnosticsChannel.channel("undici:request:headers").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin },
+          request: { method, path: path12, origin },
           response: { statusCode }
         } = evt;
         debuglog(
           "received response to %s %s/%s - HTTP %d",
           method,
           origin,
-          path9,
+          path12,
           statusCode
         );
       });
       diagnosticsChannel.channel("undici:request:trailers").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin }
+          request: { method, path: path12, origin }
         } = evt;
-        debuglog("trailers received from %s %s/%s", method, origin, path9);
+        debuglog("trailers received from %s %s/%s", method, origin, path12);
       });
       diagnosticsChannel.channel("undici:request:error").subscribe((evt) => {
         const {
-          request: { method, path: path9, origin },
+          request: { method, path: path12, origin },
           error: error4
         } = evt;
         debuglog(
           "request to %s %s/%s errored - %s",
           method,
           origin,
-          path9,
+          path12,
           error4.message
         );
       });
@@ -1893,9 +1893,9 @@ var require_diagnostics = __commonJS({
         });
         diagnosticsChannel.channel("undici:client:sendHeaders").subscribe((evt) => {
           const {
-            request: { method, path: path9, origin }
+            request: { method, path: path12, origin }
           } = evt;
-          debuglog("sending request to %s %s/%s", method, origin, path9);
+          debuglog("sending request to %s %s/%s", method, origin, path12);
         });
       }
       diagnosticsChannel.channel("undici:websocket:open").subscribe((evt) => {
@@ -1958,7 +1958,7 @@ var require_request = __commonJS({
     var kHandler = /* @__PURE__ */ Symbol("handler");
     var Request = class {
       constructor(origin, {
-        path: path9,
+        path: path12,
         method,
         body,
         headers,
@@ -1973,11 +1973,11 @@ var require_request = __commonJS({
         expectContinue,
         servername
       }, handler2) {
-        if (typeof path9 !== "string") {
+        if (typeof path12 !== "string") {
           throw new InvalidArgumentError("path must be a string");
-        } else if (path9[0] !== "/" && !(path9.startsWith("http://") || path9.startsWith("https://")) && method !== "CONNECT") {
+        } else if (path12[0] !== "/" && !(path12.startsWith("http://") || path12.startsWith("https://")) && method !== "CONNECT") {
           throw new InvalidArgumentError("path must be an absolute URL or start with a slash");
-        } else if (invalidPathRegex.test(path9)) {
+        } else if (invalidPathRegex.test(path12)) {
           throw new InvalidArgumentError("invalid request path");
         }
         if (typeof method !== "string") {
@@ -2043,7 +2043,7 @@ var require_request = __commonJS({
         this.completed = false;
         this.aborted = false;
         this.upgrade = upgrade || null;
-        this.path = query ? buildURL(path9, query) : path9;
+        this.path = query ? buildURL(path12, query) : path12;
         this.origin = origin;
         this.idempotent = idempotent == null ? method === "HEAD" || method === "GET" : idempotent;
         this.blocking = blocking == null ? false : blocking;
@@ -6736,7 +6736,7 @@ var require_client_h1 = __commonJS({
       return method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && method !== "TRACE" && method !== "CONNECT";
     }
     function writeH1(client, request2) {
-      const { method, path: path9, host, upgrade, blocking, reset } = request2;
+      const { method, path: path12, host, upgrade, blocking, reset } = request2;
       let { body, headers, contentLength } = request2;
       const expectsPayload = method === "PUT" || method === "POST" || method === "PATCH" || method === "QUERY" || method === "PROPFIND" || method === "PROPPATCH";
       if (util2.isFormDataLike(body)) {
@@ -6817,7 +6817,7 @@ var require_client_h1 = __commonJS({
       if (blocking) {
         socket[kBlocking] = true;
       }
-      let header = `${method} ${path9} HTTP/1.1\r
+      let header = `${method} ${path12} HTTP/1.1\r
 `;
       if (typeof host === "string") {
         header += `host: ${host}\r
@@ -7346,7 +7346,7 @@ var require_client_h2 = __commonJS({
     }
     function writeH2(client, request2) {
       const session = client[kHTTP2Session];
-      const { method, path: path9, host, upgrade, expectContinue, signal, headers: reqHeaders } = request2;
+      const { method, path: path12, host, upgrade, expectContinue, signal, headers: reqHeaders } = request2;
       let { body } = request2;
       if (upgrade) {
         util2.errorRequest(client, request2, new Error("Upgrade not supported for H2"));
@@ -7443,7 +7443,7 @@ var require_client_h2 = __commonJS({
         });
         return true;
       }
-      headers[HTTP2_HEADER_PATH] = path9;
+      headers[HTTP2_HEADER_PATH] = path12;
       headers[HTTP2_HEADER_SCHEME] = "https";
       const expectsPayload = method === "PUT" || method === "POST" || method === "PATCH";
       if (body && typeof body.read === "function") {
@@ -7796,9 +7796,9 @@ var require_redirect_handler = __commonJS({
           return this.handler.onHeaders(statusCode, headers, resume, statusText);
         }
         const { origin, pathname, search } = util2.parseURL(new URL(this.location, this.opts.origin && new URL(this.opts.path, this.opts.origin)));
-        const path9 = search ? `${pathname}${search}` : pathname;
+        const path12 = search ? `${pathname}${search}` : pathname;
         this.opts.headers = cleanRequestHeaders(this.opts.headers, statusCode === 303, this.opts.origin !== origin);
-        this.opts.path = path9;
+        this.opts.path = path12;
         this.opts.origin = origin;
         this.opts.maxRedirections = 0;
         this.opts.query = null;
@@ -9037,10 +9037,10 @@ var require_proxy_agent = __commonJS({
         };
         const {
           origin,
-          path: path9 = "/",
+          path: path12 = "/",
           headers = {}
         } = opts;
-        opts.path = origin + path9;
+        opts.path = origin + path12;
         if (!("host" in headers) && !("Host" in headers)) {
           const { host } = new URL2(origin);
           headers.host = host;
@@ -11012,20 +11012,20 @@ var require_mock_utils = __commonJS({
       }
       return true;
     }
-    function safeUrl(path9) {
-      if (typeof path9 !== "string") {
-        return path9;
+    function safeUrl(path12) {
+      if (typeof path12 !== "string") {
+        return path12;
       }
-      const pathSegments = path9.split("?");
+      const pathSegments = path12.split("?");
       if (pathSegments.length !== 2) {
-        return path9;
+        return path12;
       }
       const qp = new URLSearchParams(pathSegments.pop());
       qp.sort();
       return [...pathSegments, qp.toString()].join("?");
     }
-    function matchKey(mockDispatch2, { path: path9, method, body, headers }) {
-      const pathMatch = matchValue(mockDispatch2.path, path9);
+    function matchKey(mockDispatch2, { path: path12, method, body, headers }) {
+      const pathMatch = matchValue(mockDispatch2.path, path12);
       const methodMatch = matchValue(mockDispatch2.method, method);
       const bodyMatch = typeof mockDispatch2.body !== "undefined" ? matchValue(mockDispatch2.body, body) : true;
       const headersMatch = matchHeaders(mockDispatch2, headers);
@@ -11047,7 +11047,7 @@ var require_mock_utils = __commonJS({
     function getMockDispatch(mockDispatches, key) {
       const basePath = key.query ? buildURL(key.path, key.query) : key.path;
       const resolvedPath = typeof basePath === "string" ? safeUrl(basePath) : basePath;
-      let matchedMockDispatches = mockDispatches.filter(({ consumed }) => !consumed).filter(({ path: path9 }) => matchValue(safeUrl(path9), resolvedPath));
+      let matchedMockDispatches = mockDispatches.filter(({ consumed }) => !consumed).filter(({ path: path12 }) => matchValue(safeUrl(path12), resolvedPath));
       if (matchedMockDispatches.length === 0) {
         throw new MockNotMatchedError(`Mock dispatch not matched for path '${resolvedPath}'`);
       }
@@ -11085,9 +11085,9 @@ var require_mock_utils = __commonJS({
       }
     }
     function buildKey(opts) {
-      const { path: path9, method, body, headers, query } = opts;
+      const { path: path12, method, body, headers, query } = opts;
       return {
-        path: path9,
+        path: path12,
         method,
         body,
         headers,
@@ -11550,10 +11550,10 @@ var require_pending_interceptors_formatter = __commonJS({
       }
       format(pendingInterceptors) {
         const withPrettyHeaders = pendingInterceptors.map(
-          ({ method, path: path9, data: { statusCode }, persist, times, timesInvoked, origin }) => ({
+          ({ method, path: path12, data: { statusCode }, persist, times, timesInvoked, origin }) => ({
             Method: method,
             Origin: origin,
-            Path: path9,
+            Path: path12,
             "Status code": statusCode,
             Persistent: persist ? PERSISTENT : NOT_PERSISTENT,
             Invocations: timesInvoked,
@@ -16432,9 +16432,9 @@ var require_util6 = __commonJS({
         }
       }
     }
-    function validateCookiePath(path9) {
-      for (let i = 0; i < path9.length; ++i) {
-        const code = path9.charCodeAt(i);
+    function validateCookiePath(path12) {
+      for (let i = 0; i < path12.length; ++i) {
+        const code = path12.charCodeAt(i);
         if (code < 32 || // exclude CTLs (0-31)
         code > 126 || // exclude DEL and non-ascii
         code === 59) {
@@ -19354,11 +19354,11 @@ var require_undici = __commonJS({
           if (typeof opts.path !== "string") {
             throw new InvalidArgumentError("invalid opts.path");
           }
-          let path9 = opts.path;
+          let path12 = opts.path;
           if (!opts.path.startsWith("/")) {
-            path9 = `/${path9}`;
+            path12 = `/${path12}`;
           }
-          url = new URL(util2.parseOrigin(url).origin + path9);
+          url = new URL(util2.parseOrigin(url).origin + path12);
         } else {
           if (!opts) {
             opts = typeof url === "object" ? url : {};
@@ -20661,7 +20661,7 @@ var require_path_utils = __commonJS({
     exports2.toPosixPath = toPosixPath;
     exports2.toWin32Path = toWin32Path;
     exports2.toPlatformPath = toPlatformPath;
-    var path9 = __importStar(require("path"));
+    var path12 = __importStar(require("path"));
     function toPosixPath(pth) {
       return pth.replace(/[\\]/g, "/");
     }
@@ -20669,7 +20669,7 @@ var require_path_utils = __commonJS({
       return pth.replace(/[/]/g, "\\");
     }
     function toPlatformPath(pth) {
-      return pth.replace(/[/\\]/g, path9.sep);
+      return pth.replace(/[/\\]/g, path12.sep);
     }
   }
 });
@@ -20751,13 +20751,13 @@ var require_io_util = __commonJS({
     exports2.isRooted = isRooted;
     exports2.tryGetExecutablePath = tryGetExecutablePath;
     exports2.getCmdPath = getCmdPath;
-    var fs8 = __importStar(require("fs"));
-    var path9 = __importStar(require("path"));
-    _a2 = fs8.promises, exports2.chmod = _a2.chmod, exports2.copyFile = _a2.copyFile, exports2.lstat = _a2.lstat, exports2.mkdir = _a2.mkdir, exports2.open = _a2.open, exports2.readdir = _a2.readdir, exports2.rename = _a2.rename, exports2.rm = _a2.rm, exports2.rmdir = _a2.rmdir, exports2.stat = _a2.stat, exports2.symlink = _a2.symlink, exports2.unlink = _a2.unlink;
+    var fs9 = __importStar(require("fs"));
+    var path12 = __importStar(require("path"));
+    _a2 = fs9.promises, exports2.chmod = _a2.chmod, exports2.copyFile = _a2.copyFile, exports2.lstat = _a2.lstat, exports2.mkdir = _a2.mkdir, exports2.open = _a2.open, exports2.readdir = _a2.readdir, exports2.rename = _a2.rename, exports2.rm = _a2.rm, exports2.rmdir = _a2.rmdir, exports2.stat = _a2.stat, exports2.symlink = _a2.symlink, exports2.unlink = _a2.unlink;
     exports2.IS_WINDOWS = process.platform === "win32";
     function readlink(fsPath) {
       return __awaiter(this, void 0, void 0, function* () {
-        const result = yield fs8.promises.readlink(fsPath);
+        const result = yield fs9.promises.readlink(fsPath);
         if (exports2.IS_WINDOWS && !result.endsWith("\\")) {
           return `${result}\\`;
         }
@@ -20765,7 +20765,7 @@ var require_io_util = __commonJS({
       });
     }
     exports2.UV_FS_O_EXLOCK = 268435456;
-    exports2.READONLY = fs8.constants.O_RDONLY;
+    exports2.READONLY = fs9.constants.O_RDONLY;
     function exists(fsPath) {
       return __awaiter(this, void 0, void 0, function* () {
         try {
@@ -20807,7 +20807,7 @@ var require_io_util = __commonJS({
         }
         if (stats && stats.isFile()) {
           if (exports2.IS_WINDOWS) {
-            const upperExt = path9.extname(filePath).toUpperCase();
+            const upperExt = path12.extname(filePath).toUpperCase();
             if (extensions.some((validExt) => validExt.toUpperCase() === upperExt)) {
               return filePath;
             }
@@ -20831,11 +20831,11 @@ var require_io_util = __commonJS({
           if (stats && stats.isFile()) {
             if (exports2.IS_WINDOWS) {
               try {
-                const directory = path9.dirname(filePath);
-                const upperName = path9.basename(filePath).toUpperCase();
+                const directory = path12.dirname(filePath);
+                const upperName = path12.basename(filePath).toUpperCase();
                 for (const actualName of yield (0, exports2.readdir)(directory)) {
                   if (upperName === actualName.toUpperCase()) {
-                    filePath = path9.join(directory, actualName);
+                    filePath = path12.join(directory, actualName);
                     break;
                   }
                 }
@@ -20947,7 +20947,7 @@ var require_io = __commonJS({
     exports2.which = which;
     exports2.findInPath = findInPath;
     var assert_1 = require("assert");
-    var path9 = __importStar(require("path"));
+    var path12 = __importStar(require("path"));
     var ioUtil = __importStar(require_io_util());
     function cp2(source_1, dest_1) {
       return __awaiter(this, arguments, void 0, function* (source, dest, options = {}) {
@@ -20956,7 +20956,7 @@ var require_io = __commonJS({
         if (destStat && destStat.isFile() && !force) {
           return;
         }
-        const newDest = destStat && destStat.isDirectory() && copySourceDirectory ? path9.join(dest, path9.basename(source)) : dest;
+        const newDest = destStat && destStat.isDirectory() && copySourceDirectory ? path12.join(dest, path12.basename(source)) : dest;
         if (!(yield ioUtil.exists(source))) {
           throw new Error(`no such file or directory: ${source}`);
         }
@@ -20968,7 +20968,7 @@ var require_io = __commonJS({
             yield cpDirRecursive(source, newDest, 0, force);
           }
         } else {
-          if (path9.relative(source, newDest) === "") {
+          if (path12.relative(source, newDest) === "") {
             throw new Error(`'${newDest}' and '${source}' are the same file`);
           }
           yield copyFile(source, newDest, force);
@@ -20980,7 +20980,7 @@ var require_io = __commonJS({
         if (yield ioUtil.exists(dest)) {
           let destExists = true;
           if (yield ioUtil.isDirectory(dest)) {
-            dest = path9.join(dest, path9.basename(source));
+            dest = path12.join(dest, path12.basename(source));
             destExists = yield ioUtil.exists(dest);
           }
           if (destExists) {
@@ -20991,7 +20991,7 @@ var require_io = __commonJS({
             }
           }
         }
-        yield mkdirP(path9.dirname(dest));
+        yield mkdirP(path12.dirname(dest));
         yield ioUtil.rename(source, dest);
       });
     }
@@ -21050,7 +21050,7 @@ var require_io = __commonJS({
         }
         const extensions = [];
         if (ioUtil.IS_WINDOWS && process.env["PATHEXT"]) {
-          for (const extension of process.env["PATHEXT"].split(path9.delimiter)) {
+          for (const extension of process.env["PATHEXT"].split(path12.delimiter)) {
             if (extension) {
               extensions.push(extension);
             }
@@ -21063,12 +21063,12 @@ var require_io = __commonJS({
           }
           return [];
         }
-        if (tool.includes(path9.sep)) {
+        if (tool.includes(path12.sep)) {
           return [];
         }
         const directories = [];
         if (process.env.PATH) {
-          for (const p of process.env.PATH.split(path9.delimiter)) {
+          for (const p of process.env.PATH.split(path12.delimiter)) {
             if (p) {
               directories.push(p);
             }
@@ -21076,7 +21076,7 @@ var require_io = __commonJS({
         }
         const matches = [];
         for (const directory of directories) {
-          const filePath = yield ioUtil.tryGetExecutablePath(path9.join(directory, tool), extensions);
+          const filePath = yield ioUtil.tryGetExecutablePath(path12.join(directory, tool), extensions);
           if (filePath) {
             matches.push(filePath);
           }
@@ -21203,10 +21203,10 @@ var require_toolrunner = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.ToolRunner = void 0;
     exports2.argStringToArray = argStringToArray;
-    var os2 = __importStar(require("os"));
+    var os3 = __importStar(require("os"));
     var events = __importStar(require("events"));
     var child = __importStar(require("child_process"));
-    var path9 = __importStar(require("path"));
+    var path12 = __importStar(require("path"));
     var io = __importStar(require_io());
     var ioUtil = __importStar(require_io_util());
     var timers_1 = require("timers");
@@ -21258,12 +21258,12 @@ var require_toolrunner = __commonJS({
       _processLineBuffer(data, strBuffer, onLine) {
         try {
           let s = strBuffer + data.toString();
-          let n = s.indexOf(os2.EOL);
+          let n = s.indexOf(os3.EOL);
           while (n > -1) {
             const line = s.substring(0, n);
             onLine(line);
-            s = s.substring(n + os2.EOL.length);
-            n = s.indexOf(os2.EOL);
+            s = s.substring(n + os3.EOL.length);
+            n = s.indexOf(os3.EOL);
           }
           return s;
         } catch (err) {
@@ -21421,7 +21421,7 @@ var require_toolrunner = __commonJS({
       exec() {
         return __awaiter(this, void 0, void 0, function* () {
           if (!ioUtil.isRooted(this.toolPath) && (this.toolPath.includes("/") || IS_WINDOWS && this.toolPath.includes("\\"))) {
-            this.toolPath = path9.resolve(process.cwd(), this.options.cwd || process.cwd(), this.toolPath);
+            this.toolPath = path12.resolve(process.cwd(), this.options.cwd || process.cwd(), this.toolPath);
           }
           this.toolPath = yield io.which(this.toolPath, true);
           return new Promise((resolve4, reject) => __awaiter(this, void 0, void 0, function* () {
@@ -21432,7 +21432,7 @@ var require_toolrunner = __commonJS({
             }
             const optionsNonNull = this._cloneExecOptions(this.options);
             if (!optionsNonNull.silent && optionsNonNull.outStream) {
-              optionsNonNull.outStream.write(this._getCommandString(optionsNonNull) + os2.EOL);
+              optionsNonNull.outStream.write(this._getCommandString(optionsNonNull) + os3.EOL);
             }
             const state = new ExecState(optionsNonNull, this.toolPath);
             state.on("debug", (message) => {
@@ -21973,8 +21973,8 @@ var require_core = __commonJS({
     var command_1 = require_command();
     var file_command_1 = require_file_command();
     var utils_1 = require_utils();
-    var os2 = __importStar(require("os"));
-    var path9 = __importStar(require("path"));
+    var os3 = __importStar(require("os"));
+    var path12 = __importStar(require("path"));
     var oidc_utils_1 = require_oidc_utils();
     var ExitCode;
     (function(ExitCode2) {
@@ -22000,7 +22000,7 @@ var require_core = __commonJS({
       } else {
         (0, command_1.issueCommand)("add-path", {}, inputPath);
       }
-      process.env["PATH"] = `${inputPath}${path9.delimiter}${process.env["PATH"]}`;
+      process.env["PATH"] = `${inputPath}${path12.delimiter}${process.env["PATH"]}`;
     }
     function getInput2(name, options) {
       const val = process.env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`] || "";
@@ -22035,7 +22035,7 @@ Support boolean input list: \`true | True | TRUE | false | False | FALSE\``);
       if (filePath) {
         return (0, file_command_1.issueFileCommand)("OUTPUT", (0, file_command_1.prepareKeyValueMessage)(name, value));
       }
-      process.stdout.write(os2.EOL);
+      process.stdout.write(os3.EOL);
       (0, command_1.issueCommand)("set-output", { name }, (0, utils_1.toCommandValue)(value));
     }
     function setCommandEcho(enabled) {
@@ -22061,7 +22061,7 @@ Support boolean input list: \`true | True | TRUE | false | False | FALSE\``);
       (0, command_1.issueCommand)("notice", (0, utils_1.toCommandProperties)(properties), message instanceof Error ? message.toString() : message);
     }
     function info9(message) {
-      process.stdout.write(message + os2.EOL);
+      process.stdout.write(message + os3.EOL);
     }
     function startGroup(name) {
       (0, command_1.issue)("group", name);
@@ -22137,8 +22137,8 @@ var require_context = __commonJS({
           if ((0, fs_1.existsSync)(process.env.GITHUB_EVENT_PATH)) {
             this.payload = JSON.parse((0, fs_1.readFileSync)(process.env.GITHUB_EVENT_PATH, { encoding: "utf8" }));
           } else {
-            const path9 = process.env.GITHUB_EVENT_PATH;
-            process.stdout.write(`GITHUB_EVENT_PATH ${path9} does not exist${os_1.EOL}`);
+            const path12 = process.env.GITHUB_EVENT_PATH;
+            process.stdout.write(`GITHUB_EVENT_PATH ${path12} does not exist${os_1.EOL}`);
           }
         }
         this.eventName = process.env.GITHUB_EVENT_NAME;
@@ -27742,15 +27742,15 @@ function redactSensitive(body) {
   }
   return null;
 }
-async function checkCredentialsFileSafety(path9, onWarn = (m) => console.warn(`anthropic-sdk: ${m}`)) {
+async function checkCredentialsFileSafety(path12, onWarn = (m) => console.warn(`anthropic-sdk: ${m}`)) {
   if (typeof process === "undefined" || process.platform === "win32")
     return;
-  const { fs: fs8 } = await Promise.resolve().then(() => (init_node(), node_exports));
-  let resolved = path9;
+  const { fs: fs9 } = await Promise.resolve().then(() => (init_node(), node_exports));
+  let resolved = path12;
   let st;
   try {
-    resolved = await fs8.promises.realpath(path9);
-    st = await fs8.promises.stat(resolved);
+    resolved = await fs9.promises.realpath(path12);
+    st = await fs9.promises.stat(resolved);
   } catch {
     return;
   }
@@ -27766,26 +27766,26 @@ async function checkCredentialsFileSafety(path9, onWarn = (m) => console.warn(`a
   }
 }
 async function writeCredentialsFileAtomic(targetPath, data) {
-  const { fs: fs8, path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-  const dir = path9.dirname(targetPath);
-  await fs8.promises.mkdir(dir, { recursive: true, mode: 448 });
+  const { fs: fs9, path: path12 } = await Promise.resolve().then(() => (init_node(), node_exports));
+  const dir = path12.dirname(targetPath);
+  await fs9.promises.mkdir(dir, { recursive: true, mode: 448 });
   const tmpPath = `${targetPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
-    const fh = await fs8.promises.open(tmpPath, "w", 384);
+    const fh = await fs9.promises.open(tmpPath, "w", 384);
     try {
       await fh.writeFile(JSON.stringify(data, null, 2));
       await fh.sync();
     } finally {
       await fh.close();
     }
-    await fs8.promises.rename(tmpPath, targetPath);
+    await fs9.promises.rename(tmpPath, targetPath);
   } catch (err) {
-    await fs8.promises.unlink(tmpPath).catch(() => {
+    await fs9.promises.unlink(tmpPath).catch(() => {
     });
     throw err;
   }
   try {
-    const dirFh = await fs8.promises.open(dir, "r");
+    const dirFh = await fs9.promises.open(dir, "r");
     try {
       await dirFh.sync();
     } finally {
@@ -28187,11 +28187,11 @@ var init_credentials = __esm({
         return null;
       }
       validateProfileName(profileName);
-      const { fs: fs8, path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      const configPath = path9.join(rootConfigPath, "configs", `${profileName}.json`);
+      const { fs: fs9, path: path12 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      const configPath = path12.join(rootConfigPath, "configs", `${profileName}.json`);
       let configRaw;
       try {
-        configRaw = await fs8.promises.readFile(configPath, "utf-8");
+        configRaw = await fs9.promises.readFile(configPath, "utf-8");
       } catch (err) {
         if (err?.code !== "ENOENT") {
           throw new Error(`failed to read config file ${configPath}: ${err}`);
@@ -28272,37 +28272,37 @@ var init_credentials = __esm({
         return null;
       }
       validateProfileName(profileName);
-      const { path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      return path9.join(rootConfigPath, "credentials", `${profileName}.json`);
+      const { path: path12 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      return path12.join(rootConfigPath, "credentials", `${profileName}.json`);
     };
     getRootConfigPath = async () => {
       if (!supportsLocalConfigFiles()) {
         return null;
       }
-      const { path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      const { path: path12 } = await Promise.resolve().then(() => (init_node(), node_exports));
       const configDir = readEnv("ANTHROPIC_CONFIG_DIR");
       if (configDir) {
         return configDir;
       }
-      const os2 = getPlatformHeaders()["X-Stainless-OS"];
-      if (os2 === "Windows") {
+      const os3 = getPlatformHeaders()["X-Stainless-OS"];
+      if (os3 === "Windows") {
         const appData = readEnv("APPDATA");
         if (appData) {
-          return path9.join(appData, "Anthropic");
+          return path12.join(appData, "Anthropic");
         }
         const userProfile = readEnv("USERPROFILE");
         if (userProfile) {
-          return path9.join(userProfile, "AppData", "Roaming", "Anthropic");
+          return path12.join(userProfile, "AppData", "Roaming", "Anthropic");
         }
         return null;
       }
       const xdgConfigHome = readEnv("XDG_CONFIG_HOME");
       if (xdgConfigHome) {
-        return path9.join(xdgConfigHome, "anthropic");
+        return path12.join(xdgConfigHome, "anthropic");
       }
       const home = readEnv("HOME");
       if (home) {
-        return path9.join(home, ".config", "anthropic");
+        return path12.join(home, ".config", "anthropic");
       }
       return null;
     };
@@ -28319,10 +28319,10 @@ var init_credentials = __esm({
       if (profileName) {
         return profileName;
       }
-      const { fs: fs8, path: path9 } = await Promise.resolve().then(() => (init_node(), node_exports));
-      const filePath = path9.join(rootConfigPath, "active_config");
+      const { fs: fs9, path: path12 } = await Promise.resolve().then(() => (init_node(), node_exports));
+      const filePath = path12.join(rootConfigPath, "active_config");
       try {
-        return (await fs8.promises.readFile(filePath, "utf-8")).trim() || "default";
+        return (await fs9.promises.readFile(filePath, "utf-8")).trim() || "default";
       } catch (err) {
         if (err?.code !== "ENOENT") {
           throw new Error(`failed to read ${filePath}: ${err}`);
@@ -28334,21 +28334,21 @@ var init_credentials = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/lib/credentials/identity-token.mjs
-function identityTokenFromFile(path9) {
-  if (!path9) {
+function identityTokenFromFile(path12) {
+  if (!path12) {
     throw new AnthropicError("Identity token file path is empty");
   }
   return async () => {
-    const { fs: fs8 } = await Promise.resolve().then(() => (init_node(), node_exports));
+    const { fs: fs9 } = await Promise.resolve().then(() => (init_node(), node_exports));
     let content;
     try {
-      content = await fs8.promises.readFile(path9, "utf-8");
+      content = await fs9.promises.readFile(path12, "utf-8");
     } catch (err) {
-      throw new AnthropicError(`Failed to read identity token file at ${path9}: ${err}`);
+      throw new AnthropicError(`Failed to read identity token file at ${path12}: ${err}`);
     }
     const token = content.trim();
     if (!token) {
-      throw new AnthropicError(`Identity token file at ${path9} is empty`);
+      throw new AnthropicError(`Identity token file at ${path12} is empty`);
     }
     return token;
   };
@@ -28433,11 +28433,11 @@ var init_oidc_federation = __esm({
 // node_modules/@anthropic-ai/sdk/lib/credentials/user-oauth.mjs
 function userOAuthProvider(config) {
   return async (opts) => {
-    const { fs: fs8 } = await Promise.resolve().then(() => (init_node(), node_exports));
+    const { fs: fs9 } = await Promise.resolve().then(() => (init_node(), node_exports));
     await checkCredentialsFileSafety(config.credentialsPath, config.onSafetyWarning);
     let raw;
     try {
-      raw = await fs8.promises.readFile(config.credentialsPath, "utf-8");
+      raw = await fs9.promises.readFile(config.credentialsPath, "utf-8");
     } catch (err) {
       throw new WorkloadIdentityError(`Credentials file not found at ${config.credentialsPath}: ${err}`);
     }
@@ -28609,11 +28609,11 @@ function resolveIdentityTokenProvider(auth2) {
 }
 function cachedExchangeProvider(exchange, credentialsPath, onCacheWriteError, onSafetyWarning) {
   return async (opts) => {
-    const { fs: fs8 } = await Promise.resolve().then(() => (init_node(), node_exports));
+    const { fs: fs9 } = await Promise.resolve().then(() => (init_node(), node_exports));
     await checkCredentialsFileSafety(credentialsPath, onSafetyWarning);
     let existing;
     try {
-      const raw = await fs8.promises.readFile(credentialsPath, "utf-8");
+      const raw = await fs9.promises.readFile(credentialsPath, "utf-8");
       existing = JSON.parse(raw);
       const token = existing?.["access_token"];
       if (token && !opts?.forceRefresh) {
@@ -29675,12 +29675,12 @@ var init_path = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/path.mjs"() {
     init_error();
     EMPTY = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.create(null));
-    createPathTagFunction = (pathEncoder = encodeURIPath) => function path9(statics, ...params) {
+    createPathTagFunction = (pathEncoder = encodeURIPath) => function path12(statics, ...params) {
       if (statics.length === 1)
         return statics[0];
       let postPath = false;
       const invalidSegments = [];
-      const path10 = statics.reduce((previousValue, currentValue, index) => {
+      const path13 = statics.reduce((previousValue, currentValue, index) => {
         if (/[?#]/.test(currentValue)) {
           postPath = true;
         }
@@ -29697,7 +29697,7 @@ var init_path = __esm({
         }
         return previousValue + currentValue + (index === params.length ? "" : encoded);
       }, "");
-      const pathOnly = path10.split(/[?#]/, 1)[0];
+      const pathOnly = path13.split(/[?#]/, 1)[0];
       const invalidSegmentPattern = /(?<=^|\/)(?:\.|%2e){1,2}(?=\/|$)/gi;
       let match;
       while ((match = invalidSegmentPattern.exec(pathOnly)) !== null) {
@@ -29718,10 +29718,10 @@ var init_path = __esm({
         }, "");
         throw new AnthropicError(`Path parameters result in path with invalid segments:
 ${invalidSegments.map((e) => e.error).join("\n")}
-${path10}
+${path13}
 ${underline}`);
       }
-      return path10;
+      return path13;
     };
     path2 = /* @__PURE__ */ createPathTagFunction(encodeURIPath);
   }
@@ -33851,10 +33851,10 @@ ${store.memoryStoreId}`);
       async function _SessionMemoryStores_pullAll2(store, pulls) {
         if (pulls.length === 0)
           return;
-        const pullOne = async (rel, listed) => {
+        const pullOne = async (rel, listed2) => {
           let item;
           try {
-            item = await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.retrieve(listed.id, {
+            item = await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.retrieve(listed2.id, {
               memory_store_id: store.memoryStoreId,
               view: "full"
             });
@@ -33874,8 +33874,8 @@ ${store.memoryStoreId}`);
         };
         const queue = pulls[Symbol.iterator]();
         const worker = async () => {
-          for (const [rel, listed] of queue)
-            await pullOne(rel, listed);
+          for (const [rel, listed2] of queue)
+            await pullOne(rel, listed2);
         };
         await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, pulls.length) }, worker));
       }, _SessionMemoryStores_uploadAll = /**
@@ -46875,9 +46875,9 @@ var init_client = __esm({
         makeStatusError(status, error4, message, headers) {
           return APIError.generate(status, error4, message, headers);
         }
-        buildURL(path9, query, defaultBaseURL) {
+        buildURL(path12, query, defaultBaseURL) {
           const baseURL = !__classPrivateFieldGet(this, _BaseAnthropic_instances, "m", _BaseAnthropic_baseURLOverridden).call(this) && defaultBaseURL || this.baseURL;
-          const url = isAbsoluteURL(path9) ? new URL(path9) : new URL(baseURL + (baseURL.endsWith("/") && path9.startsWith("/") ? path9.slice(1) : path9));
+          const url = isAbsoluteURL(path12) ? new URL(path12) : new URL(baseURL + (baseURL.endsWith("/") && path12.startsWith("/") ? path12.slice(1) : path12));
           const defaultQuery = this.defaultQuery();
           const pathQuery = Object.fromEntries(url.searchParams);
           if (!isEmptyObj(defaultQuery) || !isEmptyObj(pathQuery)) {
@@ -46949,24 +46949,24 @@ var init_client = __esm({
         backendMiddleware() {
           return [];
         }
-        get(path9, opts) {
-          return this.methodRequest("get", path9, opts);
+        get(path12, opts) {
+          return this.methodRequest("get", path12, opts);
         }
-        post(path9, opts) {
-          return this.methodRequest("post", path9, opts);
+        post(path12, opts) {
+          return this.methodRequest("post", path12, opts);
         }
-        patch(path9, opts) {
-          return this.methodRequest("patch", path9, opts);
+        patch(path12, opts) {
+          return this.methodRequest("patch", path12, opts);
         }
-        put(path9, opts) {
-          return this.methodRequest("put", path9, opts);
+        put(path12, opts) {
+          return this.methodRequest("put", path12, opts);
         }
-        delete(path9, opts) {
-          return this.methodRequest("delete", path9, opts);
+        delete(path12, opts) {
+          return this.methodRequest("delete", path12, opts);
         }
-        methodRequest(method, path9, opts) {
+        methodRequest(method, path12, opts) {
           return this.request(Promise.resolve(opts).then((opts2) => {
-            return { method, path: path9, ...opts2 };
+            return { method, path: path12, ...opts2 };
           }));
         }
         request(options, remainingRetries = null) {
@@ -47087,8 +47087,8 @@ var init_client = __esm({
           armAbandonmentBackstop(response.body ?? response, controller);
           return { response, options, controller, requestLogID, retryOfRequestLogID, startTime };
         }
-        getAPIList(path9, Page2, opts) {
-          return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path9, ...opts2 })) : { method: "get", path: path9, ...opts });
+        getAPIList(path12, Page2, opts) {
+          return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path12, ...opts2 })) : { method: "get", path: path12, ...opts });
         }
         requestAPIList(Page2, options) {
           const request2 = this.makeRequest(options, null, void 0);
@@ -47206,14 +47206,14 @@ var init_client = __esm({
         }
         async buildRequest(inputOptions, { retryCount = 0 } = {}) {
           const options = { ...inputOptions };
-          const { method, path: path9, query, defaultBaseURL } = options;
+          const { method, path: path12, query, defaultBaseURL } = options;
           if (this._authState.resolution) {
             await this._authState.resolution;
           }
           if (!this._baseURLIsExplicit && this._authState.baseURL && this.baseURL !== this._authState.baseURL) {
             this.baseURL = this._authState.baseURL;
           }
-          const url = this.buildURL(path9, query, defaultBaseURL);
+          const url = this.buildURL(path12, query, defaultBaseURL);
           if ("timeout" in options)
             validatePositiveInteger("timeout", options.timeout);
           options.timeout = options.timeout ?? this.timeout;
@@ -47922,19 +47922,58 @@ function parseBib(content) {
   }
   return { entries, byKey, unterminated };
 }
+var BACKFILL_HEADER = "% --- Entries below added automatically by action-translation (#117) ---";
 function appendBibEntries(targetBib, entries) {
   if (entries.length === 0)
     return targetBib;
   const base = targetBib.replace(/\s*$/, "");
   const block = entries.map((e) => e.raw.trim()).join("\n\n");
-  const header = "% --- Entries below added automatically by action-translation (#117) ---";
-  const needsHeader = !targetBib.includes(header);
+  const needsHeader = !targetBib.includes(BACKFILL_HEADER);
   return `${base}
 
-${needsHeader ? `${header}
+${needsHeader ? `${BACKFILL_HEADER}
 
 ` : ""}${block}
 `;
+}
+function mergeBibliographies(fork, main, branch) {
+  const sides = { main, "this PR": branch, "the commit where the two parted": fork };
+  const unclosed = Object.entries(sides).flatMap(([side, content]) => parseBib(content).unterminated.map((key) => `${key} has no closing brace in ${side}`));
+  if (unclosed.length > 0)
+    return { merged: main, conflicts: unclosed };
+  const outside = (content) => parseBib(content).entries.reduce((text, entry) => text.replace(entry.raw, ""), content.replace(BACKFILL_HEADER, "")).replace(/\s+/g, " ").trim();
+  const onMain = outside(branch) === outside(fork) || outside(branch) === outside(main);
+  const [start, other] = onMain ? [main, branch] : [branch, main];
+  const conflicts = [];
+  if (!onMain && outside(main) !== outside(fork))
+    conflicts.push("the text outside its entries");
+  const [forkBib, startBib, otherBib] = [fork, start, other].map(parseBib);
+  const textOf = (bib, key) => bib.byKey.get(key)?.map((entry) => entry.raw).join("\n");
+  const startKeys = new Set([...startBib.byKey.keys()].map((key) => key.toLowerCase()));
+  let merged = start;
+  const added = [];
+  const expected = new Map([...startBib.byKey.keys()].map((key) => [key, textOf(startBib, key)]));
+  for (const key of /* @__PURE__ */ new Set([...forkBib.byKey.keys(), ...otherBib.byKey.keys()])) {
+    const [before, mine, theirs] = [forkBib, startBib, otherBib].map((bib) => textOf(bib, key));
+    if (theirs === before || theirs === mine)
+      continue;
+    if (mine !== before || mine === void 0 && startKeys.has(key.toLowerCase())) {
+      conflicts.push(key);
+      continue;
+    }
+    expected.set(key, theirs);
+    if (mine === void 0)
+      added.push(...otherBib.byKey.get(key) ?? []);
+    else
+      merged = merged.replace(mine, () => theirs ?? "");
+  }
+  merged = appendBibEntries(merged, added);
+  const result = parseBib(merged);
+  for (const key of /* @__PURE__ */ new Set([...expected.keys(), ...result.byKey.keys()])) {
+    if (textOf(result, key) !== expected.get(key))
+      conflicts.push(key);
+  }
+  return { merged, conflicts };
 }
 function parseBibtexBibfiles(configYaml) {
   const lines = configYaml.split("\n");
@@ -48004,6 +48043,12 @@ function planCitationBackfill(input) {
         sourceByKey.set(key, [...list]);
     }
   }
+  const branchByKey = /* @__PURE__ */ new Map();
+  for (const file of bib.branch ?? []) {
+    for (const [key, list] of parseBib(file.content).byKey) {
+      branchByKey.set(key, [...branchByKey.get(key) ?? [], ...list]);
+    }
+  }
   const toAppend = [];
   const appended = /* @__PURE__ */ new Set();
   for (const doc of docs) {
@@ -48028,7 +48073,9 @@ function planCitationBackfill(input) {
       if (ledger?.has(key)) {
         continue;
       }
-      const sourceEntries = sourceByKey.get(key);
+      const own = branchByKey.get(key);
+      const fromBranch = own?.length === 1;
+      const sourceEntries = fromBranch ? own : sourceByKey.get(key);
       if (!sourceEntries || sourceEntries.length === 0) {
         push(plan.unresolved, doc.file, key);
         const near = nearestKey(key, targetKeysLower, sourceByKey);
@@ -48046,7 +48093,7 @@ function planCitationBackfill(input) {
         plan.errors.push(`${doc.file}:${line}: citation '${key}' differs only in case from '${collision}' already in the target bibliography \u2014 appending would create an ambiguous reference`);
         continue;
       }
-      if (mode === "backfill") {
+      if (mode === "backfill" || fromBranch) {
         toAppend.push(sourceEntries[0]);
         appended.add(key);
         ledger?.add(key);
@@ -51554,15 +51601,15 @@ function statusOf(error4) {
 function messageOf(error4) {
   return error4 instanceof Error ? error4.message : String(error4);
 }
-async function targetHasFile(client, target, path9) {
+async function targetHasFile(client, target, path12) {
   try {
-    await client.rest.repos.getContent({ owner: target.owner, repo: target.repo, path: path9 });
+    await client.rest.repos.getContent({ owner: target.owner, repo: target.repo, path: path12 });
     return true;
   } catch (error4) {
     const status = statusOf(error4);
     if (status === 404)
       return false;
-    throw new Error(`could not read ${path9} from ${target.owner}/${target.repo} (status ${status ?? "unknown"}): ${messageOf(error4)}`);
+    throw new Error(`could not read ${path12} from ${target.owner}/${target.repo} (status ${status ?? "unknown"}): ${messageOf(error4)}`);
   }
 }
 async function scopeChangedLectures(client, classified, target, docsFolder, logger) {
@@ -51590,28 +51637,28 @@ async function scopeChangedLectures(client, classified, target, docsFolder, logg
       };
     }
   }
-  const keep = async (path9, previousPath) => {
-    const decidingPath = previousPath ?? path9;
+  const keep = async (path12, previousPath) => {
+    const decidingPath = previousPath ?? path12;
     const statePath = stateFileFor(decidingPath, docsFolder);
-    const skip = (reason) => previousPath ? { path: path9, previousPath, statePath, reason } : { path: path9, statePath, reason };
+    const skip = (reason) => previousPath ? { path: path12, previousPath, statePath, reason } : { path: path12, statePath, reason };
     try {
       if (!await targetHasFile(client, target, statePath)) {
         skipped.push(skip("not-in-edition"));
-        logger.info(`${path9}: not synced \u2014 ${edition} has no ${statePath}`);
+        logger.info(`${path12}: not synced \u2014 ${edition} has no ${statePath}`);
         return false;
       }
       if (!await targetHasFile(client, target, decidingPath)) {
         skipped.push(skip("lecture-missing"));
-        logger.warning(`${path9}: not synced \u2014 ${edition} has ${statePath} but not ${decidingPath}, so the lecture is not translated from scratch. Restore the lecture or remove its state file.`);
+        logger.warning(`${path12}: not synced \u2014 ${edition} has ${statePath} but not ${decidingPath}, so the lecture is not translated from scratch. Restore the lecture or remove its state file.`);
         return false;
       }
     } catch (error4) {
-      const message = `Fetch failed (scope): ${path9}: ${messageOf(error4)}`;
+      const message = `Fetch failed (scope): ${path12}: ${messageOf(error4)}`;
       errors.push(message);
       logger.error(message);
       return false;
     }
-    inScope.push(path9);
+    inScope.push(path12);
     return true;
   };
   const changedMarkdownFiles = [];
@@ -51765,17 +51812,20 @@ function isRetryableGitHubError(error4) {
     return true;
   return status === 403 && /secondary rate limit/i.test(messageOf2(error4));
 }
+function isTreeNotVisibleYet(error4) {
+  return /\btree sha does not exist\b/i.test(messageOf2(error4));
+}
 function retryAfterMs(error4) {
   const headers = error4?.response?.headers;
   const seconds = Number(headers?.["retry-after"]);
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, RETRY_AFTER_CAP_S) * 1e3 : void 0;
 }
-async function withRetry(what, call, logger, policy) {
+async function withRetry(what, call, logger, policy, isRetryable = isRetryableGitHubError) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await call();
     } catch (error4) {
-      if (attempt >= policy.attempts || !isRetryableGitHubError(error4))
+      if (attempt >= policy.attempts || !isRetryable(error4))
         throw error4;
       const wait = retryAfterMs(error4) ?? policy.delayMs(attempt);
       logger.warning(`${what} failed (${statusOf2(error4)}: ${messageOf2(error4)}); attempt ${attempt + 1} of ${policy.attempts} in ${Math.round(wait / 1e3)} s`);
@@ -51798,13 +51848,13 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
   const { owner, repo, baseSha } = params;
   const written = new Set(params.files.map((file) => file.path));
   const deletions = [];
-  for (const path9 of new Set(params.deletions)) {
-    if (written.has(path9))
+  for (const path12 of new Set(params.deletions)) {
+    if (written.has(path12))
       continue;
-    if (await existsAt(octokit, { owner, repo, path: path9, ref: baseSha }, logger, policy)) {
-      deletions.push(path9);
+    if (await existsAt(octokit, { owner, repo, path: path12, ref: baseSha }, logger, policy)) {
+      deletions.push(path12);
     } else {
-      logger.info(`${path9}: not in ${short(baseSha)}, so there is nothing to delete`);
+      logger.info(`${path12}: not in ${short(baseSha)}, so there is nothing to delete`);
     }
   }
   const tree = [
@@ -51814,7 +51864,8 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
       type: "blob",
       content: file.content
     })),
-    ...deletions.map((path9) => ({ path: path9, mode: "100644", type: "blob", sha: null }))
+    ...params.entries ?? [],
+    ...deletions.map((path12) => ({ path: path12, mode: "100644", type: "blob", sha: null }))
   ];
   if (tree.length === 0)
     return { unchanged: true };
@@ -51827,8 +51878,8 @@ async function buildCommit(octokit, params, logger, policy = DEFAULT_RETRY) {
     repo,
     message: params.message,
     tree: created.data.sha,
-    parents: [baseSha]
-  }), logger, policy);
+    parents: [...params.parents ?? [baseSha]]
+  }), logger, policy, (error4) => isRetryableGitHubError(error4) || isTreeNotVisibleYet(error4));
   return { unchanged: false, sha: commit.data.sha, treeSha: created.data.sha };
 }
 function rebaseCommitMessage(params) {
@@ -51836,12 +51887,12 @@ function rebaseCommitMessage(params) {
     `Rebase translations onto ${params.baseBranch} (${short(params.baseSha)}) after #${params.mergedPrNumber}`,
     "",
     ...params.files.map((file) => file.path),
-    ...params.deletions.map((path9) => `deleted: ${path9}`)
+    ...params.deletions.map((path12) => `deleted: ${path12}`)
   ];
   return lines.join("\n");
 }
 function nothingLeftComment(params) {
-  const declared = params.declaredFiles.map((path9) => `- \`${path9}\``).join("\n");
+  const declared = params.declaredFiles.map((path12) => `- \`${path12}\``).join("\n");
   return `\u{1F5C2}\uFE0F **Closed: nothing left to carry.** After #${params.mergedPrNumber} was merged, this PR's translation was rebuilt on \`${params.baseBranch}\` (\`${short(params.baseSha)}\`), and the rebuilt files are identical to what \`${params.baseBranch}\` already holds.
 
 The files this PR declares:
@@ -52272,7 +52323,7 @@ async function githubLectureSetSource(client, source, docsFolder, ref, read, log
   if (data.truncated) {
     throw new Error(`GitHub truncated the file list of ${source.owner}/${source.repo} at ${shortRef(ref)}, so the lecture set cannot be read whole`);
   }
-  const files = data.tree.filter((entry) => entry.type === "blob" && typeof entry.path === "string").map((entry) => entry.path).filter((path9) => path9.startsWith(prefix)).map((path9) => path9.slice(prefix.length));
+  const files = data.tree.filter((entry) => entry.type === "blob" && typeof entry.path === "string").map((entry) => entry.path).filter((path12) => path12.startsWith(prefix)).map((path12) => path12.slice(prefix.length));
   return {
     files,
     read: (file) => file === TOC_FILE ? withRetry(`Reading ${prefix}${file} from ${where}`, () => read(`${prefix}${file}`, ref), logger, retry) : read(`${prefix}${file}`, ref)
@@ -52340,12 +52391,12 @@ async function placeOnLectureSet(client, source, read, classified, docsFolder, s
     logger.error(message);
   };
   const places = /* @__PURE__ */ new Map();
-  const place = async (path9) => {
+  const place = async (path12) => {
     try {
-      const membership = await after.reader.membership(docsRelativePath(path9, docsFolder));
+      const membership = await after.reader.membership(docsRelativePath(path12, docsFolder));
       return membership === "outside" ? "outside" : "in";
     } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${failure(error4, sha)}, so whether it is in the lecture set is unknown. It was not synced.`);
+      recordError(`Fetch failed (lecture set): ${path12}: ${failure(error4, sha)}, so whether it is in the lecture set is unknown. It was not synced.`);
       return "error";
     }
   };
@@ -52385,18 +52436,18 @@ async function placeOnLectureSet(client, source, read, classified, docsFolder, s
       for (const doc of before.toc.documents) {
         if (after.toc.documents.includes(doc) || !after.files.has(doc))
           continue;
-        const path9 = `${prefix}${doc}`;
-        const known = places.get(path9);
+        const path12 = `${prefix}${doc}`;
+        const known = places.get(path12);
         if (known === "outside" || known === void 0 && await stillOutside(after, sha, doc)) {
-          tocRemoved.push(path9);
+          tocRemoved.push(path12);
         }
       }
       for (const doc of after.toc.documents) {
-        const path9 = `${prefix}${doc}`;
-        if (before.toc.documents.includes(doc) || changed.has(path9))
+        const path12 = `${prefix}${doc}`;
+        if (before.toc.documents.includes(doc) || changed.has(path12))
           continue;
         if (await stillOutside(before, parent, doc))
-          tocAdded.push(path9);
+          tocAdded.push(path12);
       }
     }
   }
@@ -52418,8 +52469,8 @@ async function placeOnLectureSet(client, source, read, classified, docsFolder, s
     }
     return where === "in";
   });
-  for (const path9 of tocRemoved) {
-    logger.info(`${path9}: taken out of ${tocPath} and kept in the docs folder \u2014 ${edition} keeps its translation, which sync no longer updates`);
+  for (const path12 of tocRemoved) {
+    logger.info(`${path12}: taken out of ${tocPath} and kept in the docs folder \u2014 ${edition} keeps its translation, which sync no longer updates`);
   }
   return {
     classified: { ...classified, changedMarkdownFiles, renamedMarkdownFiles },
@@ -52440,34 +52491,34 @@ async function findLectureSetGaps(client, target, docsFolder, input, logger) {
     errors.push(message);
     logger.error(message);
   };
-  for (const path9 of input.tocAdded) {
+  for (const path12 of input.tocAdded) {
     try {
       tocAdded.push({
-        path: path9,
-        inEdition: await targetHasFile(client, target, stateFileFor(path9, docsFolder))
+        path: path12,
+        inEdition: await targetHasFile(client, target, stateFileFor(path12, docsFolder))
       });
     } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${messageOf3(error4)}, so the catch-up for this lecture, which this PR adds to the ToC without delivering it, is unknown.`);
+      recordError(`Fetch failed (lecture set): ${path12}: ${messageOf3(error4)}, so the catch-up for this lecture, which this PR adds to the ToC without delivering it, is unknown.`);
     }
   }
   const delivered = new Set(input.delivered.map((lecture) => lecture.path));
   const includedBy = /* @__PURE__ */ new Map();
   for (const lecture of input.delivered) {
     for (const file of includesOf(lecture.content, docsRelativePath(lecture.path, docsFolder))) {
-      const path9 = `${prefix}${file}`;
-      if (delivered.has(path9) || input.sourceFiles && !input.sourceFiles.has(file))
+      const path12 = `${prefix}${file}`;
+      if (delivered.has(path12) || input.sourceFiles && !input.sourceFiles.has(file))
         continue;
-      includedBy.set(path9, [...includedBy.get(path9) ?? [], lecture.path]);
+      includedBy.set(path12, [...includedBy.get(path12) ?? [], lecture.path]);
     }
   }
-  for (const [path9, by] of includedBy) {
+  for (const [path12, by] of includedBy) {
     try {
-      if (!await targetHasFile(client, target, path9)) {
-        missingIncludes.push({ path: path9, includedBy: by });
-        logger.warning(`${path9}: ${by.join(", ")} ${by.length === 1 ? "includes" : "include"} it, and ${target.owner}/${target.repo} does not have it`);
+      if (!await targetHasFile(client, target, path12)) {
+        missingIncludes.push({ path: path12, includedBy: by });
+        logger.warning(`${path12}: ${by.join(", ")} ${by.length === 1 ? "includes" : "include"} it, and ${target.owner}/${target.repo} does not have it`);
       }
     } catch (error4) {
-      recordError(`Fetch failed (lecture set): ${path9}: ${messageOf3(error4)}, so whether the edition has this file, which ${by.join(", ")} ${by.length === 1 ? "includes" : "include"}, is unknown.`);
+      recordError(`Fetch failed (lecture set): ${path12}: ${messageOf3(error4)}, so whether the edition has this file, which ${by.join(", ")} ${by.length === 1 ? "includes" : "include"}, is unknown.`);
     }
   }
   return { tocAdded, missingIncludes, errors };
@@ -52550,6 +52601,65 @@ function formatLectureSetSummary(report, errors) {
 // dist/pr-creator.js
 var SYNC_METADATA_SCHEMA_VERSION = 1;
 var PENDING_SECTIONS_RECOVERY = "If that PR is abandoned, recover the lecture with `translate forward -f <file>`, run from a checkout of the source's default branch, where `<file>` is the lecture's path inside the docs folder. That regenerates the whole lecture, so on a lecture that has been natively reviewed, add the missing sections by hand instead.";
+var MAX_PR_BODY_LENGTH = 65536;
+var FILES_FAILED_HEADING = "### \u26A0\uFE0F Files Failed";
+var NO_CHANGE_HEADING = "### Files With No Change Required";
+function fileLabel(file) {
+  return file.previousPath ? `\`${file.path}\` (renamed from \`${file.previousPath}\`)` : `\`${file.path}\``;
+}
+function formatFailedFilesNotice(notice2) {
+  const failed = notice2?.failed ?? [];
+  if (!notice2 || failed.length === 0)
+    return "";
+  const lines = failed.map((f) => {
+    const detail = f.detail ? `: \`${f.detail.replace(/`/g, "'")}\`` : "";
+    return `- \u274C ${fileLabel(f)}${f.isNew ? " (new to the edition)" : ""}: ${f.reason}${detail}`;
+  });
+  const newOnes = failed.filter((f) => f.isNew).length;
+  const single = newOnes === 1;
+  let tocSentence = "";
+  if (newOnes > 0) {
+    const tocs = notice2.filteredTocPaths.map((p) => `\`${p}\``).join(", ");
+    tocSentence = notice2.filteredTocPaths.length > 0 ? `${single ? "The new file's entry has" : "The new files' entries have"} been removed from ${tocs} so the target build stays green. A later sync puts ${single ? "it" : "them"} back only if it changes that ToC again, so once ${single ? "the file is" : "a file is"} in the edition, add its entry back by hand, where the source's ToC lists it. ` : `No \`_toc.yml\` was part of this sync, so nothing was removed from it \u2014 if the target's TOC already lists ${single ? "the new file" : "the new files"}, its build will fail until ${single ? "it is" : "they are"} delivered. `;
+  }
+  const issue = notice2.failureIssue ? `The error details and recovery steps are in the failure issue this run opens on the source PR, \`${notice2.failureIssue}\`: read it before merging.` : "This run is in test mode, so it opens no failure issue: its log has the error details.";
+  const one = failed.length === 1;
+  const renamed = formatRenamedTocWarning(notice2.renamedTocEntries ?? []);
+  return `
+
+${FILES_FAILED_HEADING}
+
+This PR is partial: ${one ? "the file below was" : "the files below were"} **not delivered**. It leaves ${one ? "that file" : "each"} as the edition has it, and does not advance ${one ? "its state file" : "their state files"}. ${tocSentence}${issue}
+
+${lines.join("\n")}${renamed}`;
+}
+function andList(items) {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+function formatRenamedTocWarning(entries) {
+  const tocs = [...new Set(entries.map((e) => e.toc))];
+  return tocs.map((toc) => {
+    const at = entries.filter((e) => e.toc === toc);
+    const one = at.length === 1;
+    const listed2 = andList(at.map((e) => `\`${e.listed}\``));
+    const edition = andList(at.map((e) => `\`${e.edition}\``));
+    const back = at.map((e) => `\`${e.listed}\` to \`${e.edition}\``).join(", ");
+    return `
+
+\u26A0\uFE0F **Change this PR's ToC before merging.** \`${toc}\` comes from the source, so it lists ${listed2}, the new ${one ? "name of a rename" : "names of renames"} this PR did not deliver, and not ${edition}, the ${one ? "name" : "names"} the edition has ${one ? "the lecture" : "the lectures"} under. The target build fails until ${one ? "the entry is" : "the entries are"} changed back: ${back}. Do it just before merging: a rebase of this PR takes the source's ToC again and undoes the change. Once ${one ? "the rename is" : "a rename is"} delivered, change ${one ? "it" : "its entry"} to the new name again.`;
+  }).join("");
+}
+function formatNoChangeNotice(notice2) {
+  const explained = notice2?.explained ?? [];
+  if (explained.length === 0)
+    return "";
+  const lines = explained.map((f) => `- ${fileLabel(f)}: ${f.reason}`);
+  return `
+
+${NO_CHANGE_HEADING}
+
+${lines.join("\n")}`;
+}
 function formatStillOpenNotice(lectures) {
   if (lectures.length === 0)
     return "";
@@ -52574,7 +52684,7 @@ Each state file below could not be read as a YAML mapping, so this PR writes it 
 
 ${lines.join("\n")}`;
 }
-async function createTranslationPR(octokit, translatedFiles, filesToDelete, config, logger, sourcePrInfo, skippedSections, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
+async function createTranslationPR(octokit, translatedFiles, filesToDelete, config, logger, sourcePrInfo, skippedSections, fileMetadata, droppedTargetSections, delivery, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
   const { targetOwner, targetRepo } = config;
   const { data: targetRepoData } = await octokit.rest.repos.get({
     owner: targetOwner,
@@ -52620,7 +52730,7 @@ async function createTranslationPR(octokit, translatedFiles, filesToDelete, conf
     });
     logger.info(`Deleted: ${file.path}`);
   }
-  const prBody = buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, baseSha, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates);
+  const prBody = buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, baseSha, fileMetadata, droppedTargetSections, delivery, scopeSkipped, stillOpen, lectureSet, overwrittenStates);
   const prTitle = buildPrTitle(translatedFiles, filesToDelete, config, sourcePrInfo);
   let pr;
   try {
@@ -52699,7 +52809,7 @@ async function findPullForBranch(octokit, targetOwner, targetRepo, branchName, l
   }
   return void 0;
 }
-function buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, targetBaseSha, fileMetadata, droppedTargetSections, failedNewFiles, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
+function buildPrBody(translatedFiles, filesToDelete, config, sourcePrInfo, skippedSections, targetBaseSha, fileMetadata, droppedTargetSections, delivery, scopeSkipped, stillOpen, lectureSet, overwrittenStates) {
   const newFiles = translatedFiles.filter((f) => !f.sha);
   const updatedFiles = translatedFiles.filter((f) => f.sha);
   let filesChangedSection = "";
@@ -52746,18 +52856,12 @@ The following sections exist in the current translation but have **no counterpar
 
 ${lines.join("\n")}`;
   }
-  let failedFilesNotice = "";
-  if (failedNewFiles && failedNewFiles.files.length > 0) {
-    const lines = failedNewFiles.files.map((f) => `- \u274C \`${f}\``);
-    const tocSentence = failedNewFiles.filteredTocPaths.length > 0 ? `Their entries have been removed from ${failedNewFiles.filteredTocPaths.map((p) => `\`${p}\``).join(", ")} so the target build stays green; the entries return with the files once they are delivered.` : `No \`_toc.yml\` was part of this sync, so nothing was removed from it \u2014 if the target's TOC already lists these files, its build will fail until they are delivered.`;
-    failedFilesNotice = `
-
-### \u26A0\uFE0F Files Failed to Translate
-
-The following new file(s) could not be translated and are **absent from this PR**. ${tocSentence} The error details and recovery steps are in the failure issue this run opens on the source repository.
-
-${lines.join("\n")}`;
-  }
+  const failedFilesNotice = formatFailedFilesNotice(delivery);
+  const briefFailedFilesNotice = formatFailedFilesNotice(delivery && {
+    ...delivery,
+    failed: delivery.failed.map((file) => ({ ...file, detail: void 0 }))
+  });
+  const noChangeNotice = formatNoChangeNotice(delivery);
   const scopeNotice = formatScopeNotice(scopeSkipped ?? []);
   const stillOpenNotice = formatStillOpenNotice(stillOpen ?? []);
   const lectureSetNotice = lectureSet ? formatLectureSetNotice(lectureSet) : "";
@@ -52786,17 +52890,27 @@ ${lines.join("\n")}`;
     claudeModel: config.claudeModel,
     files: metadataFiles
   };
+  if (delivery && delivery.failed.length > 0) {
+    metadata.failed = delivery.failed.map((f) => ({
+      path: f.path,
+      type: f.type,
+      ...f.previousPath ? { previousPath: f.previousPath } : {},
+      ...f.isNew ? { isNew: true } : {},
+      reason: f.reason
+    }));
+  }
+  const metadataJson = JSON.stringify(metadata, null, 2).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
   const metadataBlock = `<!-- translation-sync-metadata
-${JSON.stringify(metadata, null, 2)}
+${metadataJson}
 -->`;
-  return `## Automated Translation Sync
+  const withFailedFiles = (notice2) => `## Automated Translation Sync
 
 This PR contains automated translations from [${sourceRepoOwner}/${sourceRepoName}](https://github.com/${sourceRepoOwner}/${sourceRepoName}).
 
 ### Source PR
 **[#${prNumber}${sourcePrTitle ? ` - ${sourcePrTitle}` : ""}](https://github.com/${sourceRepoOwner}/${sourceRepoName}/pull/${prNumber})**
 
-${filesChangedSection}${failedFilesNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
+${filesChangedSection}${notice2}${noChangeNotice}${stillOpenNotice}${skippedNotice}${droppedNotice}${scopeNotice}${lectureSetNotice}${overwrittenNotice}
 
 ### Details
 - **Source Language**: ${config.sourceLanguage}
@@ -52807,6 +52921,8 @@ ${filesChangedSection}${failedFilesNotice}${stillOpenNotice}${skippedNotice}${dr
 *This PR was created automatically by the [translation action](https://github.com/quantecon/action-translation).*
 
 ${metadataBlock}`;
+  const body = withFailedFiles(failedFilesNotice);
+  return body.length <= MAX_PR_BODY_LENGTH ? body : withFailedFiles(briefFailedFilesNotice);
 }
 function buildPrTitle(translatedFiles, filesToDelete, config, sourcePrInfo) {
   if (sourcePrInfo?.title) {
@@ -52901,23 +53017,23 @@ function namesAnotherSource(blockSourceRepo, sourceRepo) {
 var LANGUAGE_CODE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
 var CLAUDE_MODEL_ID = /^claude-[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 var UNKNOWN_SOURCE_SHA = "unknown";
-function metadataPathProblems(field, path9, docsFolder) {
-  if (typeof path9 !== "string" || path9 === "")
+function metadataPathProblems(field, path12, docsFolder) {
+  if (typeof path12 !== "string" || path12 === "")
     return [`${field} is not a non-empty string`];
-  if (/[\u0000-\u001f\u007f\\]/.test(path9)) {
-    return [`${field} ${JSON.stringify(path9)} contains a control character or a backslash`];
+  if (/[\u0000-\u001f\u007f\\]/.test(path12)) {
+    return [`${field} ${JSON.stringify(path12)} contains a control character or a backslash`];
   }
-  if (path9.startsWith("/"))
-    return [`${field} ${JSON.stringify(path9)} is absolute`];
-  if (path9.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
-    return [`${field} ${JSON.stringify(path9)} is not in canonical form`];
+  if (path12.startsWith("/"))
+    return [`${field} ${JSON.stringify(path12)} is absolute`];
+  if (path12.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return [`${field} ${JSON.stringify(path12)} is not in canonical form`];
   }
-  if (path9.toLowerCase().startsWith(".github/")) {
-    return [`${field} ${JSON.stringify(path9)} is under .github/`];
+  if (path12.toLowerCase().startsWith(".github/")) {
+    return [`${field} ${JSON.stringify(path12)} is under .github/`];
   }
-  if (docsFolder !== "" && !path9.startsWith(docsFolder) && !path9.startsWith(STATE_FOLDER)) {
+  if (docsFolder !== "" && !path12.startsWith(docsFolder) && !path12.startsWith(STATE_FOLDER)) {
     return [
-      `${field} ${JSON.stringify(path9)} is outside the docs folder (${docsFolder}) and ${STATE_FOLDER}`
+      `${field} ${JSON.stringify(path12)} is outside the docs folder (${docsFolder}) and ${STATE_FOLDER}`
     ];
   }
   return [];
@@ -52971,6 +53087,23 @@ function validateSyncMetadata(metadata, docsFolder, sourceRepo = "") {
       problems.push(...metadataPathProblems(`${at}.previousPath`, entry.previousPath, docsFolder));
     }
   });
+  if (metadata.failed !== void 0) {
+    if (!Array.isArray(metadata.failed)) {
+      problems.push("failed is not an array");
+    } else {
+      metadata.failed.forEach((entry, index) => {
+        const at = `failed[${index}]`;
+        if (entry === null || typeof entry !== "object") {
+          problems.push(`${at} is not an object`);
+          return;
+        }
+        problems.push(...metadataPathProblems(`${at}.path`, entry.path, docsFolder));
+        if (entry.isNew !== void 0 && typeof entry.isNew !== "boolean") {
+          problems.push(`${at}.isNew ${JSON.stringify(entry.isNew)} is not true or false`);
+        }
+      });
+    }
+  }
   return problems;
 }
 
@@ -54831,16 +54964,16 @@ function updateHeadingMap(existingMap, sourceSections, targetSections, titleHead
   const processSections = (sourceSecs, targetSecs, parentPath = "", level = 0) => {
     sourceSecs.forEach((sourceSection, i) => {
       const sourceHeading = cleanHeading(sourceSection.heading);
-      const path9 = parentPath ? `${parentPath}${PATH_SEPARATOR}${sourceHeading}` : sourceHeading;
-      currentSourcePaths.add(path9);
+      const path12 = parentPath ? `${parentPath}${PATH_SEPARATOR}${sourceHeading}` : sourceHeading;
+      currentSourcePaths.add(path12);
       const targetSection = targetSecs[i];
       if (targetSection) {
         const targetHeading = cleanHeading(targetSection.heading);
-        updated.set(path9, targetHeading);
+        updated.set(path12, targetHeading);
         if (sourceSection.subsections.length > 0 && targetSection.subsections.length > 0) {
-          processSections(sourceSection.subsections, targetSection.subsections, path9, level + 1);
+          processSections(sourceSection.subsections, targetSection.subsections, path12, level + 1);
         } else if (sourceSection.subsections.length > 0) {
-          addSourceSubsections(sourceSection.subsections, path9);
+          addSourceSubsections(sourceSection.subsections, path12);
         }
       }
     });
@@ -54848,10 +54981,10 @@ function updateHeadingMap(existingMap, sourceSections, targetSections, titleHead
   const addSourceSubsections = (subsections, parentPath) => {
     for (const sub of subsections) {
       const subHeading = cleanHeading(sub.heading);
-      const path9 = `${parentPath}${PATH_SEPARATOR}${subHeading}`;
-      currentSourcePaths.add(path9);
+      const path12 = `${parentPath}${PATH_SEPARATOR}${subHeading}`;
+      currentSourcePaths.add(path12);
       if (sub.subsections.length > 0) {
-        addSourceSubsections(sub.subsections, path9);
+        addSourceSubsections(sub.subsections, path12);
       }
     }
   };
@@ -54887,8 +55020,8 @@ function serializeHeadingMap(map2, title) {
 }
 function lookupTargetHeading(sourceHeading, headingMap, parentPath) {
   const clean = MystParser.stripMystRoles(sourceHeading.replace(/^#+\s+/, "").trim());
-  const path9 = parentPath ? `${parentPath}${PATH_SEPARATOR}${clean}` : clean;
-  const translation = headingMap.get(path9);
+  const path12 = parentPath ? `${parentPath}${PATH_SEPARATOR}${clean}` : clean;
+  const translation = headingMap.get(path12);
   if (translation) {
     return translation;
   }
@@ -54896,7 +55029,7 @@ function lookupTargetHeading(sourceHeading, headingMap, parentPath) {
   if (simple) {
     return simple;
   }
-  const pathLower = path9.toLowerCase();
+  const pathLower = path12.toLowerCase();
   const cleanLower = clean.toLowerCase();
   for (const [key, value] of headingMap) {
     const keyLower = key.toLowerCase();
@@ -55851,6 +55984,9 @@ function mergeTargetCaptions(sourceYaml, targetYaml, logger) {
 }
 
 // dist/sync-orchestrator.js
+function isNewToEdition(file) {
+  return (file.type === "markdown" || file.type === "renamed") && file.isNewFile && file.newPathInEdition === void 0;
+}
 async function loadGlossary(targetLanguage, builtInGlossaryDir, customGlossaryPath, logger) {
   if (customGlossaryPath) {
     let glossary;
@@ -55892,8 +56028,8 @@ async function readGlossaryFile(file) {
 function formatGlossaryTerms(glossary, targetLanguage) {
   return glossary.terms.filter((t) => typeof t[targetLanguage] === "string" && t[targetLanguage] !== "").map((t) => `- "${t.en}" \u2192 "${t[targetLanguage]}"${t.context ? ` (${t.context})` : ""}`).join("\n");
 }
-function isDocsMarkdownPath(path9, docsFolder) {
-  return typeof path9 === "string" && path9.startsWith(docsFolder) && path9.endsWith(".md");
+function isDocsMarkdownPath(path12, docsFolder) {
+  return typeof path12 === "string" && path12.startsWith(docsFolder) && path12.endsWith(".md");
 }
 function isMovedOutOfDocs(file, docsFolder) {
   return file.status === "renamed" && isDocsMarkdownPath(file.previous_filename, docsFolder) && typeof file.filename === "string" && !file.filename.startsWith(docsFolder);
@@ -55901,7 +56037,7 @@ function isMovedOutOfDocs(file, docsFolder) {
 function findRenamesOut(files, docsFolder) {
   const renamesOut = { notMarkdown: [] };
   const toc = `${docsFolder}_toc.yml`;
-  const outside = (path9) => typeof path9 === "string" && !path9.startsWith(docsFolder);
+  const outside = (path12) => typeof path12 === "string" && !path12.startsWith(docsFolder);
   for (const file of files) {
     if (file.status !== "renamed" || typeof file.previous_filename !== "string")
       continue;
@@ -56100,6 +56236,7 @@ var SyncOrchestrator = class {
       filesToDelete: [],
       processedFiles: [],
       errors: [],
+      fileErrors: /* @__PURE__ */ new Map(),
       skippedSections: /* @__PURE__ */ new Map(),
       droppedTargetSections: /* @__PURE__ */ new Map()
     };
@@ -56123,6 +56260,7 @@ var SyncOrchestrator = class {
         const errorMessage2 = `Error processing ${file.filename}: ${error4}`;
         this.logger.error(errorMessage2);
         result.errors.push(errorMessage2);
+        result.fileErrors?.set(file.filename, error4 instanceof Error ? error4.message : String(error4));
       }
     }
     this.backfillCitations(files, result, bibliography);
@@ -56152,6 +56290,7 @@ var SyncOrchestrator = class {
       before: beforeByPath.get(f.path) ?? "",
       after: f.content
     }));
+    docs.push(...bibliography.carried ?? []);
     if (docs.length === 0)
       return;
     const plan = planCitationBackfill({ docs, bib: bibliography, mode });
@@ -56374,7 +56513,7 @@ var SyncOrchestrator = class {
     if (result.errors.length === 0 && fetchFailedNewFiles.length === 0)
       return;
     const processedSet = new Set(result.processedFiles);
-    const failedNewFiles = files.filter((f) => (f.type === "markdown" || f.type === "renamed") && f.isNewFile && !processedSet.has(f.filename)).map((f) => f.filename);
+    const failedNewFiles = files.filter((f) => isNewToEdition(f) && !processedSet.has(f.filename)).map((f) => f.filename);
     for (const filename of fetchFailedNewFiles) {
       if (!failedNewFiles.includes(filename))
         failedNewFiles.push(filename);
@@ -56383,6 +56522,7 @@ var SyncOrchestrator = class {
       return;
     result.failedNewFiles = failedNewFiles;
     result.filteredTocPaths = [];
+    result.droppedTocEntries = [];
     for (const translated of result.translatedFiles) {
       if (path6.basename(translated.path) !== "_toc.yml")
         continue;
@@ -56396,6 +56536,13 @@ var SyncOrchestrator = class {
       if (filtered !== before) {
         translated.content = filtered;
         result.filteredTocPaths.push(translated.path);
+        const listed2 = new Set(collectTocFiles(load(before)));
+        for (const filename of failedNewFiles) {
+          const rel = tocDir === "." ? filename : path6.relative(tocDir, filename);
+          if (listed2.has(rel.replace(/\.md$/, ""))) {
+            result.droppedTocEntries.push({ toc: translated.path, file: filename });
+          }
+        }
         const names = failedNewFiles.map((f) => path6.basename(f, ".md")).join(", ");
         this.logger.warning(`${translated.path}: removed ${names} from TOC \u2014 file(s) were not delivered and are absent from the target`);
       }
@@ -56517,59 +56664,8 @@ async function refreshStaleBranch(octokit, owner, repo, prNumber) {
   }
 }
 
-// dist/rebase-plan.js
-function planRebaseRead(reads) {
-  if (reads.onMain === "found") {
-    if (reads.atBaseline === void 0 || reads.atBaseline === "found")
-      return { action: "update" };
-    if (reads.sourceParent === "found")
-      return { action: "update" };
-    if (reads.atBaseline === "error")
-      return { action: "error", reason: "baseline-read" };
-    if (reads.sourceParent === void 0 || reads.sourceParent === "error") {
-      return { action: "error", reason: "source-parent-read" };
-    }
-    if (reads.onBranch === void 0 || reads.onBranch === "error") {
-      return { action: "error", reason: "branch-read" };
-    }
-    return reads.onBranch === "found" ? { action: "added-on-main-since-opened" } : { action: "update" };
-  }
-  if (reads.onMain === "error")
-    return { action: "error", reason: "main-read" };
-  if (reads.newPathOnMain === "found")
-    return { action: "update-at-new-path" };
-  if (reads.newPathOnMain === "error")
-    return { action: "error", reason: "main-read" };
-  if (reads.atBaseline === void 0)
-    return { action: "error", reason: "no-baseline" };
-  if (reads.atBaseline === "error")
-    return { action: "error", reason: "baseline-read" };
-  if (reads.onBranch === void 0 || reads.onBranch === "error") {
-    return { action: "error", reason: "branch-read" };
-  }
-  if (reads.atBaseline === "found") {
-    return reads.onBranch === "found" ? { action: "deleted-since-opened" } : { action: "drop" };
-  }
-  return reads.onBranch === "found" ? { action: "carry" } : { action: "translate-new" };
-}
-var RebaseReadError = class extends Error {
-  deletedSinceOpened;
-  addedOnMainSinceOpened;
-  unreadStates;
-  otherErrors;
-  failedReads;
-  heldBack;
-  constructor(message, deletedSinceOpened, addedOnMainSinceOpened = [], unreadStates = [], otherErrors = false, failedReads = [], heldBack = []) {
-    super(message);
-    this.deletedSinceOpened = deletedSinceOpened;
-    this.addedOnMainSinceOpened = addedOnMainSinceOpened;
-    this.unreadStates = unreadStates;
-    this.otherErrors = otherErrors;
-    this.failedReads = failedReads;
-    this.heldBack = heldBack;
-    this.name = "RebaseReadError";
-  }
-};
+// dist/recovery-advice.js
+var path8 = __toESM(require("path"), 1);
 
 // dist/sync-premise.js
 function recordedSourceSha(stateYaml) {
@@ -56736,9 +56832,9 @@ function messageOf4(error4) {
 }
 function githubPremiseReader(octokit, source, edition) {
   return {
-    async readSource(path9, ref) {
+    async readSource(path12, ref) {
       try {
-        const { data } = await octokit.rest.repos.getContent({ ...source, path: path9, ref });
+        const { data } = await octokit.rest.repos.getContent({ ...source, path: path12, ref });
         if (!data || !("content" in data))
           return void 0;
         return Buffer.from(data.content, "base64").toString("utf-8");
@@ -56945,12 +57041,203 @@ async function checkSyncPremise(input, reader, logger) {
   return result;
 }
 
+// dist/sync-delivery.js
+var path7 = __toESM(require("path"), 1);
+var NOT_DELIVERED_REASONS = {
+  lectureSetUnread: "its place in the lecture set could not be read",
+  scopeUnread: "whether this edition takes it (`sync-scope: existing`) could not be read",
+  contentUnread: "its content could not be read",
+  editionCopyUnread: "the edition has it (`sync-scope: existing`), but its content could not be read, so it was not translated from scratch",
+  deletedStateUnread: "its state file in the edition could not be read, so whether there is one to delete is unknown",
+  writtenStateUnread: "its state file in the edition could not be read, so the keys it holds besides the ones sync writes could not be kept",
+  premiseStateUnread: "its state file in the edition could not be read, so whether its translation starts from this PR's English is unknown",
+  premiseUnread: "a read the premise check needed failed, so whether its translation starts from this PR's English is unknown",
+  premiseBehind: "held back: its translation is behind this change, and no open translation PR carries the change in between",
+  premiseAhead: "held back: its translation is at a later source commit than this PR's, so this change would undo the source changes made since",
+  bibliographyUnread: "the bibliography could not be read, so nothing was synced"
+};
+var NOTHING_TO_CHANGE_REASONS = {
+  absent: "the edition does not have it, so there is nothing to delete",
+  absentWithState: "the edition has neither it nor its state file, so there is nothing to delete"
+};
+var DETAIL_LIMIT = 200;
+function firstLine(message) {
+  const line = message.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
+  return line.length > DETAIL_LIMIT ? `${line.slice(0, DETAIL_LIMIT - 1)}\u2026` : line;
+}
+function runFileOf(file) {
+  return file.type === "renamed" && file.previousFilename ? { path: file.filename, type: file.type, previousPath: file.previousFilename } : { path: file.filename, type: file.type };
+}
+function runFilesOf(classified) {
+  const path12 = (file) => file.filename;
+  return [
+    ...classified.changedMarkdownFiles.map((f) => ({ path: path12(f), type: "markdown" })),
+    ...classified.renamedMarkdownFiles.map((f) => f.previous_filename ? { path: path12(f), type: "renamed", previousPath: f.previous_filename } : { path: path12(f), type: "renamed" }),
+    ...classified.changedTocFiles.map((f) => ({ path: path12(f), type: "toc" })),
+    ...classified.removedMarkdownFiles.map((f) => ({ path: path12(f), type: "removed" })),
+    ...classified.removedTocFiles.map((f) => ({ path: path12(f), type: "removed" }))
+  ];
+}
+function filesDropped(before, after, excluded = /* @__PURE__ */ new Set()) {
+  const kept = new Set(after.map((f) => f.path));
+  return before.filter((f) => !kept.has(f.path) && !excluded.has(f.path));
+}
+function heldBackBy(before, after, reason) {
+  const kept = new Set(after.map((f) => f.filename));
+  return before.filter((f) => !kept.has(f.filename)).map((f) => ({ file: runFileOf(f), reason: typeof reason === "string" ? reason : reason(f) }));
+}
+function unexplainedError(file, why) {
+  return `Not accounted for: ${file.path}: ${why}. Every file a sync run sets out to sync must end delivered, failed with a reason, or with no change required; this one is recorded as not delivered (QuantEcon/action-translation#259).`;
+}
+function unaccountedError(path12, deleted) {
+  return `Not accounted for: ${path12}: the run ${deleted ? "deleted" : "wrote"} it, but no file this PR delivers accounts for it, so it was left out of the PR (QuantEcon/action-translation#259).`;
+}
+function computeDelivery(input) {
+  const { result, docsFolder } = input;
+  const written = new Set(result.translatedFiles.map((f) => f.path));
+  const deleted = new Set(result.filesToDelete.map((f) => f.path));
+  const processed = new Set(result.processedFiles);
+  const fileErrors = result.fileErrors ?? /* @__PURE__ */ new Map();
+  const heldBack = new Map(input.heldBack.map((n) => [n.file.path, n.reason]));
+  const nothingToChange = new Map(input.nothingToChange.map((n) => [n.file.path, n.reason]));
+  const sent = new Map(input.sent.map((f) => [f.filename, f]));
+  const backfill = result.citationBackfill;
+  const bibPath = backfill?.mergedBib !== void 0 && backfill.bibPath && written.has(backfill.bibPath) ? backfill.bibPath : void 0;
+  const citing = new Set(backfill?.backfilled.keys() ?? []);
+  const errors = [];
+  const unexplained = (file, why) => {
+    errors.push(unexplainedError(file, why));
+    return {
+      file,
+      state: "failed",
+      reason: "the run produced nothing for it and recorded no reason, an engine defect"
+    };
+  };
+  const pathsFor = (file) => {
+    const writes = [];
+    const deletes = [];
+    const write = (p) => written.has(p) && !writes.includes(p) && writes.push(p);
+    const remove = (p) => deleted.has(p) && !deletes.includes(p) && deletes.push(p);
+    if (file.type === "removed") {
+      remove(file.path);
+      remove(stateFileFor(file.path, docsFolder));
+      return { writes, deletes };
+    }
+    write(file.path);
+    if (file.type === "toc")
+      return { writes, deletes };
+    write(stateFileFor(file.path, docsFolder));
+    if (bibPath && citing.has(file.path))
+      write(bibPath);
+    if (file.type === "renamed" && file.previousPath) {
+      remove(file.previousPath);
+      remove(stateFileFor(file.previousPath, docsFolder));
+    }
+    return { writes, deletes };
+  };
+  const files = input.files.map((file) => {
+    const held = heldBack.get(file.path);
+    if (held !== void 0)
+      return { file, state: "failed", reason: held };
+    const none = nothingToChange.get(file.path);
+    if (none !== void 0)
+      return { file, state: "explained", reason: none };
+    const toSync = sent.get(file.path);
+    if (!toSync) {
+      return unexplained(file, "it was neither sent for translation nor held back with a reason");
+    }
+    const error4 = fileErrors.get(file.path);
+    if (error4 !== void 0) {
+      return { file, state: "failed", reason: "its translation failed", detail: firstLine(error4) };
+    }
+    if (processed.has(file.path)) {
+      const paths = pathsFor(file);
+      const own = file.type === "removed" ? paths.deletes.length > 0 : paths.writes[0] === file.path;
+      if (!own) {
+        return unexplained(file, "the run counted it as processed, but wrote nothing for it");
+      }
+      return { file, state: "delivered", ...paths };
+    }
+    if (file.type === "removed" && !toSync.existingFileSha) {
+      return { file, state: "explained", reason: NOTHING_TO_CHANGE_REASONS.absentWithState };
+    }
+    return unexplained(file, "the run produced nothing for it and recorded no error");
+  });
+  const accounted = /* @__PURE__ */ new Set();
+  for (const entry of files) {
+    if (entry.state !== "delivered")
+      continue;
+    for (const p of [...entry.writes, ...entry.deletes])
+      accounted.add(p);
+  }
+  const unaccounted = [];
+  for (const [paths, isDeletion] of [
+    [result.translatedFiles.map((f) => f.path), false],
+    [result.filesToDelete.map((f) => f.path), true]
+  ]) {
+    for (const p of paths) {
+      if (accounted.has(p) || unaccounted.includes(p))
+        continue;
+      unaccounted.push(p);
+      errors.push(unaccountedError(p, isDeletion));
+    }
+  }
+  return { files, accounted, unaccounted, errors };
+}
+function declaredFiles(record) {
+  return record.files.filter((entry) => entry.state === "delivered").map(({ file }) => file.type === "renamed" && file.previousPath ? { path: file.path, type: file.type, previousPath: file.previousPath } : { path: file.path, type: file.type });
+}
+function failedFiles(record, newFiles = []) {
+  const isNew = new Set(newFiles);
+  return record.files.flatMap((entry) => entry.state === "failed" ? [
+    {
+      path: entry.file.path,
+      type: entry.file.type,
+      ...entry.file.previousPath ? { previousPath: entry.file.previousPath } : {},
+      isNew: isNew.has(entry.file.path),
+      reason: entry.reason,
+      ...entry.detail !== void 0 ? { detail: entry.detail } : {}
+    }
+  ] : []);
+}
+function tocStem(file, tocDir) {
+  const relative2 = tocDir === "." || tocDir === "" ? file : path7.posix.relative(tocDir, file);
+  return relative2.replace(/\.md$/, "");
+}
+function renamedTocEntries(failed, tocs) {
+  const renames = failed.flatMap((f) => f.type === "renamed" && f.previousPath && !f.isNew ? [{ path: f.path, previousPath: f.previousPath }] : []);
+  const entries = [];
+  for (const toc of tocs) {
+    if (path7.posix.basename(toc.path) !== "_toc.yml")
+      continue;
+    const dir = path7.posix.dirname(toc.path);
+    let listed2;
+    try {
+      const doc = load(toc.content);
+      const root = typeof doc?.root === "string" ? [doc.root] : [];
+      listed2 = new Set([...root, ...collectTocFiles(doc)].map((f) => f.replace(/\.md$/, "")));
+    } catch {
+      listed2 = void 0;
+    }
+    for (const rename of renames) {
+      const stem = tocStem(rename.path, dir);
+      if (listed2 && !listed2.has(stem))
+        continue;
+      entries.push({ toc: toc.path, listed: stem, edition: tocStem(rename.previousPath, dir) });
+    }
+  }
+  return entries;
+}
+function explainedFiles(record) {
+  return record.files.flatMap((entry) => entry.state === "explained" ? [{ path: entry.file.path, reason: entry.reason }] : []);
+}
+
 // dist/recovery-advice.js
 function failureIssueTitle(prNumber, targetLanguage) {
   return `Translation sync failed for PR #${prNumber} (${targetLanguage})`;
 }
-function fileArgument(path9, docsFolder) {
-  return docsRelativePath(path9, docsFolder);
+function fileArgument(path12, docsFolder) {
+  return docsRelativePath(path12, docsFolder);
 }
 function failedLectureLine(lecture, docsFolder, stillOpen) {
   const arg = fileArgument(lecture.file, docsFolder);
@@ -57072,19 +57359,34 @@ function buildFailureIssueBody(input) {
     "",
     `### Recovery`,
     "",
-    ...failureRecoveryLines(input)
+    ...failureRecoveryLines(input),
+    ...tocLines(input.tocEntries)
   ].join("\n");
+}
+function tocLines(entries) {
+  const removed = entries?.removed ?? [];
+  const renamed = entries?.renamed ?? [];
+  if (removed.length === 0 && renamed.length === 0)
+    return [];
+  const stem = (file, toc) => tocStem(file, path8.posix.dirname(toc));
+  return [
+    "",
+    "**The ToC.** The translation PR's `_toc.yml` needs a change by hand for the lectures this run did not deliver: `translate init -f` and `translate forward -f` do not change a `_toc.yml` the edition has, and a later sync mirrors the source's ToC only when the source PR it syncs changes the ToC.",
+    "",
+    ...removed.map(({ file, toc }) => `- \`${stem(file, toc)}\` in \`${toc}\`: this sync left it out, as the edition does not have \`${file}\`. Add it back where the source's ToC lists it once the lecture is in the edition.`),
+    ...renamed.map((entry) => `- \`${entry.listed}\` in \`${entry.toc}\`: the translation PR lists the new name, which the edition does not have. Change it back to \`${entry.edition}\` just before merging that PR, as a rebase of it undoes the change, and to \`${entry.listed}\` again once the rename is delivered.`)
+  ];
 }
 function isResyncPull(metadata, headRef) {
   return metadata.mode === "resync" || metadata.mode === void 0 && isResyncBranch(headRef);
 }
 function resyncNotRebuiltComment(input) {
-  const lectures = input.overlapping.filter((path9) => path9.endsWith(".md")).map((path9) => `\`${fileArgument(path9, input.docsFolder)}\``);
+  const lectures = input.overlapping.filter((path12) => path12.endsWith(".md")).map((path12) => `\`${fileArgument(path12, input.docsFolder)}\``);
   const files = lectures.length > 0 ? ` (here: ${lectures.join(", ")})` : "";
   return [
     `\u26A0\uFE0F **Not rebased** after #${input.mergedPrNumber} was merged.`,
     "",
-    `#${input.mergedPrNumber} changed ${listOf(input.overlapping.map((path9) => `\`${path9}\``))}, which this PR changes too. This PR was made by \`translate forward\`, which regenerates a whole lecture, so there is no source change for the rebase to run again: its branch was left as it was, and nothing was translated.`,
+    `#${input.mergedPrNumber} changed ${listOf(input.overlapping.map((path12) => `\`${path12}\``))}, which this PR changes too. This PR was made by \`translate forward\`, which regenerates a whole lecture, so there is no source change for the rebase to run again: its branch was left as it was, and nothing was translated.`,
     "",
     `Resolve the conflicts by hand, or close this PR and regenerate the lecture with \`translate forward -f <file>\`${files}, run from a checkout of the source's default branch against the edition's current \`main\`, where \`<file>\` is the lecture's path inside the docs folder. \`translate forward\` regenerates the whole lecture, so on a lecture that has been natively reviewed, carry the changes in by hand instead.`
   ].join("\n");
@@ -57096,7 +57398,7 @@ function rebaseFailureComment(input) {
   const deleted = input.deletedSinceOpened ?? [];
   const added = input.addedOnMainSinceOpened ?? [];
   const held = [...deleted, ...added];
-  const lectures = input.overlapping.filter((path9) => path9.endsWith(".md") && !held.some((d) => d.path === path9 || d.editionPath === path9)).map((path9) => `\`${fileArgument(path9, input.docsFolder)}\``);
+  const lectures = input.overlapping.filter((path12) => path12.endsWith(".md") && !held.some((d) => d.path === path12 || d.editionPath === path12)).map((path12) => `\`${fileArgument(path12, input.docsFolder)}\``);
   const files = lectures.length > 0 ? ` (here: ${lectures.join(", ")})` : "";
   const lines = [
     `\u26A0\uFE0F **Automatic rebase failed** after #${input.mergedPrNumber} was merged.`,
@@ -57114,16 +57416,24 @@ function rebaseFailureComment(input) {
   }
   const unread = input.unreadStates ?? [];
   const failedReads = input.failedReads ?? [];
+  const tocConflicts = input.tocConflicts ?? [];
+  if (tocConflicts.length > 0) {
+    const files2 = listOf(tocConflicts.map((path12) => `\`${path12}\``));
+    lines.push(`Merge \`main\` into this PR's branch by hand, and in ${files2} keep each lecture that either side lists and the other did not take out. The rebase translated nothing, and no lecture needs to be regenerated for this. A later rebase of this PR takes the file from the source again, not from this branch: it stops here again or, if it can merge the two by then, replaces your merge. So merge this PR soon after, and read the file again if a rebase has run in between. A \`${RESYNC_COMMAND}\` does not help here: it writes the source's file, without what \`main\` has gained.`, "");
+  }
   if (added.length > 0 && deleted.length === 0 && lectures.length === 0 && unread.length === 0 && failedReads.length === 0) {
     return lines.slice(0, -1).join("\n");
   }
   const heldBack = input.heldBack ?? [];
+  if (tocConflicts.length > 0 && [deleted, unread, failedReads, heldBack].every((others) => others.length === 0) && !input.otherErrors) {
+    return lines.slice(0, -1).join("\n");
+  }
   if (heldBack.length > 0) {
     lines.push(...formatRebasePremiseRecovery(heldBack, input.docsFolder, input.metadata?.targetLanguage ?? "<language>"), "");
-    const others = input.overlapping.filter((path9) => !heldBack.some((lecture) => lecture.file === path9 || lecture.previousPath === path9));
+    const others = input.overlapping.filter((path12) => !heldBack.some((lecture) => lecture.file === path12 || lecture.previousPath === path12));
     if (others.length > 0) {
       const one = others.length === 1;
-      lines.push(`The rest of this PR was left as it was too. Where it overlaps #${input.mergedPrNumber}, in ${listOf(others.map((path9) => `\`${path9}\``))}, its branch may now conflict with \`main\`: resolve ${one ? "that" : "those"} by hand on this branch, since the rebase does not rebuild this PR while ${heldBack.length === 1 ? "the lecture above stops" : "the lectures above stop"} it.`, "");
+      lines.push(`The rest of this PR was left as it was too. Where it overlaps #${input.mergedPrNumber}, in ${listOf(others.map((path12) => `\`${path12}\``))}, its branch may now conflict with \`main\`: resolve ${one ? "that" : "those"} by hand on this branch, since the rebase does not rebuild this PR while ${heldBack.length === 1 ? "the lecture above stops" : "the lectures above stop"} it.`, "");
     }
     if (unread.length === 0 && failedReads.length === 0 && !input.otherErrors) {
       return lines.slice(0, -1).join("\n");
@@ -57138,7 +57448,7 @@ function rebaseFailureComment(input) {
   }
   if (failedReads.length > 0) {
     const one = failedReads.length === 1;
-    const rerun = heldBack.length > 0 ? `once it reads again, and ${heldBack.length === 1 ? "the lecture above is" : "the lectures above are"} settled, re-run the failed rebase workflow run.` : "once it reads again, re-run the failed rebase workflow run, which rebuilds this PR on the current `main`.";
+    const rerun = tocConflicts.length > 0 ? "but a re-run stops again at the merge above, so settle this in that merge too." : heldBack.length > 0 ? `once it reads again, and ${heldBack.length === 1 ? "the lecture above is" : "the lectures above are"} settled, re-run the failed rebase workflow run.` : "once it reads again, re-run the failed rebase workflow run, which rebuilds this PR on the current `main`.";
     lines.push(`The rebase stopped before the branch moved, and translated nothing: ${one ? "the read below" : "each read below"} answered something other than "not found", and what the rebase does with the lecture depends on it. A failed read is transient more often than not: ${rerun}`, "", ...failedReads.map((read) => `- \`${read.file}\`: ${read.read} (${read.status})`));
     if (!input.otherErrors)
       return lines.join("\n");
@@ -57146,11 +57456,39 @@ function rebaseFailureComment(input) {
   }
   lines.push(`Resolve the conflicts by hand, or regenerate the overlapping lectures with \`translate forward -f <file>\`${files}, run from a checkout of the source's default branch, where \`<file>\` is the lecture's path inside the docs folder. \`translate forward\` regenerates the whole lecture, so on a lecture that has been natively reviewed, carry the changes in by hand instead.`);
   const metadata = input.metadata;
-  if (metadata && metadata.sourcePR > 0) {
+  if (metadata && metadata.sourcePR > 0 && tocConflicts.length === 0) {
     const sourcePr = `${metadata.sourceRepo}#${metadata.sourcePR}`;
     lines.push("", `This PR syncs ${sourcePr}. A \`${RESYNC_COMMAND}\` on that PR rebuilds every file it changed from its merge-time snapshot, so use it only when none of those files has changed on the source's default branch since the PR merged (${STALE_SNAPSHOT_ISSUE}).`);
   }
   return lines.join("\n");
+}
+function mergeFailureComment(input) {
+  return [
+    `\u26A0\uFE0F **Not brought up to date** after #${input.mergedPrNumber} was merged.`,
+    "",
+    `Error: ${input.error}`,
+    "",
+    `This PR's branch was left as it was, and nothing was translated. If the error is a failed request, re-run the failed rebase workflow run. Otherwise merge \`${input.baseBranch}\` into this branch by hand, and in the bibliography keep both sides' entries. No lecture needs to be regenerated for this.`
+  ].join("\n");
+}
+function undeliveredLines(lectures, source, baseBranch) {
+  const named2 = lectures.map(({ path: path12, type: type2, previousPath, onMain }) => {
+    const notes = [
+      ...previousPath ? [`renamed from \`${previousPath}\``] : [],
+      ...type2 === "removed" ? [`to be deleted; \`${baseBranch}\` still has it`] : [],
+      ...onMain === false ? [`\`${baseBranch}\` does not have it either`] : []
+    ];
+    return `- \`${path12}\`${notes.length > 0 ? ` (${notes.join("; ")})` : ""}`;
+  });
+  const mayBeDone = lectures.some(({ type: type2, onMain }) => type2 !== "removed" && onMain !== false);
+  const { sourceRepo, sourcePR, targetLanguage } = source;
+  return [
+    "\u26A0\uFE0F **Not delivered by this PR.** It declares these lectures and its diff does not change them, so merging it does not deliver them:",
+    "",
+    ...named2,
+    "",
+    "A sync may have refused them" + (mayBeDone ? `, or \`${baseBranch}\` may already have the change. ` : ". ") + (sourcePR > 0 ? `If a sync refused one, how to recover it is in the failure issue for the source PR, ${sourceRepo}#${sourcePR}, if one was opened: look in ${sourceRepo} for \`${failureIssueTitle(sourcePR, targetLanguage)}\`.` : "")
+  ];
 }
 var MAX_LISTED_PROBLEMS = 20;
 var MAX_PROBLEM_LENGTH = 300;
@@ -57170,6 +57508,420 @@ function invalidMetadataComment(mergedPrNumber, problems, workflowSource) {
     ]
   ].join("\n");
 }
+
+// dist/toc-merge.js
+var import_child_process = require("child_process");
+var fs7 = __toESM(require("fs"), 1);
+var os2 = __toESM(require("os"), 1);
+var path9 = __toESM(require("path"), 1);
+function countEntries(node) {
+  if (typeof node !== "object" || node === null)
+    return 0;
+  return Object.entries(node).reduce((count, [key, value]) => count + (["file", "glob", "url"].includes(key) && typeof value === "string" ? 1 : countEntries(value)), 0);
+}
+function hasEmptyList(node) {
+  if (typeof node !== "object" || node === null)
+    return false;
+  return Object.entries(node).some(([key, value]) => ["parts", "chapters", "sections"].includes(key) && !value?.length || hasEmptyList(value));
+}
+var without = (toc, entries) => removeTocFileEntries(toc, new Set(entries.flatMap((entry) => [entry, `${entry}.md`])));
+function listed(toc, whose) {
+  try {
+    const entries = TOC_YML.entries(toc);
+    const unread = countEntries(load(toc)) - (entries.length - 1);
+    if (unread !== 0)
+      throw new Error(`${unread} of its entries are where the reader does not look`);
+    return entries.map(({ value }) => value.replace(/\.md$/, ""));
+  } catch (error4) {
+    const why = error4 instanceof Error ? error4.message.split("\n")[0] : String(error4);
+    throw new Error(`${whose} cannot be checked (${why})`);
+  }
+}
+function mergeLines(fork, main, branch) {
+  const dir = fs7.mkdtempSync(path9.join(os2.tmpdir(), "toc-merge-"));
+  try {
+    const files = Object.entries({ branch, fork, main }).map(([name, text]) => {
+      fs7.writeFileSync(path9.join(dir, name), text);
+      return name;
+    });
+    const git = (0, import_child_process.spawnSync)("git", ["merge-file", "-p", ...files], { cwd: dir, encoding: "utf8" });
+    if (git.status === 0)
+      return git.stdout;
+    if (git.status !== null && git.status <= 127)
+      throw new Error("they changed the same lines");
+    throw new Error(`git could not merge it (${git.error?.message ?? git.stderr.trim()})`);
+  } finally {
+    fs7.rmSync(dir, { recursive: true, force: true });
+  }
+}
+function wantedEntries(before, theirs, ours, deleted) {
+  const [had, main, branch] = [new Set(before), new Set(theirs), new Set(ours)];
+  return new Set([...main, ...branch].filter((entry) => main.has(entry) && branch.has(entry) || !had.has(entry) && (branch.has(entry) || !deleted.includes(entry))));
+}
+function faults(got, wanted) {
+  return [
+    ...got.filter((entry, i) => got.indexOf(entry) < i).map((entry) => `lists ${entry} twice`),
+    ...got.filter((entry) => !wanted.has(entry)).map((entry) => `lists ${entry}, which one side removed or neither lists`),
+    ...[...wanted].filter((entry) => !got.includes(entry)).map((entry) => `does not list ${entry}`)
+  ];
+}
+function mergeFaults(merged, wanted) {
+  const wrong = faults(listed(merged, "the merged file"), wanted);
+  return hasEmptyList(load(merged)) ? [...wrong, "has a list with nothing in it"] : wrong;
+}
+var FORK = "the file where the two parted";
+var MAIN = "the default branch's file";
+function mergeTocs(fork, main, branch) {
+  const merged = mergeLines(fork, main, branch);
+  const wanted = wantedEntries(listed(fork, FORK), listed(main, MAIN), listed(branch, "this PR's file"), []);
+  return checked(merged, wanted);
+}
+function checked(merged, wanted) {
+  const wrong = mergeFaults(merged, wanted);
+  if (wrong.length > 0)
+    throw new Error(`merged line by line, it ${wrong.join("; it ")}`);
+  return merged;
+}
+var indentOf = (line) => line.length - line.trimStart().length;
+var isFiller = (line) => /^\s*(#|$)/.test(line);
+function entryOn(line) {
+  const match = TOC_FILE_LINE_RE.exec(line);
+  return (match?.[2] ?? match?.[3] ?? match?.[4])?.replace(/\.md$/, "");
+}
+function linesOf(lines, entry) {
+  const start = lines.findIndex((line) => entryOn(line) === entry);
+  if (start < 0)
+    return void 0;
+  const indent = indentOf(lines[start]);
+  let end = start + 1;
+  for (let i = end; i < lines.length; i++) {
+    if (isFiller(lines[i]))
+      continue;
+    if (indentOf(lines[i]) <= indent)
+      break;
+    end = i + 1;
+  }
+  return { start, end, indent };
+}
+function neighbours(lines, at, step) {
+  const found = [];
+  for (let i = step < 0 ? at.start - 1 : at.end; i >= 0 && i < lines.length; i += step) {
+    if (isFiller(lines[i]) || indentOf(lines[i]) > at.indent)
+      continue;
+    if (indentOf(lines[i]) < at.indent || !lines[i].trimStart().startsWith("- "))
+      break;
+    const entry = entryOn(lines[i]);
+    if (entry !== void 0)
+      found.push(entry);
+  }
+  return found;
+}
+function insertEntry(into, from, entry) {
+  const at = linesOf(from, entry);
+  if (!at)
+    return void 0;
+  for (const step of [-1, 1]) {
+    for (const neighbour of neighbours(from, at, step)) {
+      const beside = linesOf(into, neighbour);
+      if (!beside)
+        continue;
+      const block = from.slice(at.start, at.end).map((line) => line.trim() === "" || indentOf(line) < at.indent ? line : " ".repeat(beside.indent) + line.slice(at.indent));
+      const where = step < 0 ? beside.end : beside.start;
+      return [...into.slice(0, where), ...block, ...into.slice(where)];
+    }
+  }
+  return void 0;
+}
+function entriesTakenAway(files, tocPath) {
+  return files.flatMap(({ path: file, type: type2, previousPath }) => {
+    const gone = type2 === "removed" ? file : type2 === "renamed" ? previousPath : void 0;
+    if (!gone?.endsWith(".md"))
+      return [];
+    return [path9.posix.relative(path9.posix.dirname(tocPath), gone).replace(/\.md$/, "")];
+  });
+}
+function rebuildToc(fork, main, source, deleted = []) {
+  const whole = (content) => ({ content, entriesOnly: false });
+  if (main === fork)
+    return whole(source);
+  const [theirs, before] = [listed(main, MAIN), listed(fork, FORK)];
+  const ours = listed(source, "the source's file");
+  const wanted = wantedEntries(before, theirs, ours, deleted);
+  const removed = theirs.filter((entry) => !wanted.has(entry));
+  let why;
+  try {
+    const gained = removed.filter((entry) => !before.includes(entry));
+    return whole(checked(mergeLines(fork, without(main, gained), source), wanted));
+  } catch (error4) {
+    why = error4 instanceof Error ? error4.message : String(error4);
+  }
+  if (faults(ours, wanted).length === 0)
+    return whole(source);
+  let lines = without(main, removed).split("\n");
+  for (const entry of ours) {
+    if (!wanted.has(entry) || theirs.includes(entry) || linesOf(lines, entry))
+      continue;
+    const from = source.split("\n");
+    if (!linesOf(from, entry))
+      throw new Error(`${why}, and ${entry} is not a \`- file:\` entry`);
+    lines = insertEntry(lines, from, entry);
+    if (!lines)
+      throw new Error(`${why}, and ${entry} has no neighbour in ${MAIN} to go beside`);
+  }
+  const edited = lines.join("\n");
+  const wrong = mergeFaults(edited, wanted);
+  if (wrong.length > 0)
+    throw new Error(`${why}, and merged entry by entry, it ${wrong.join("; it ")}`);
+  return { content: edited, entriesOnly: true };
+}
+
+// dist/rebase-merge.js
+var NoLongerOpen = class extends Error {
+};
+var isBibliography = (path12) => path12.endsWith(".bib");
+var isToc = (path12) => path12.split("/").pop() === "_toc.yml";
+var PLAIN = "100644";
+var short2 = (sha) => sha.slice(0, 7);
+var named = (paths) => paths.map((path12) => `\`${path12}\``).join(", ");
+function planBranchMerge(fork, main, branch) {
+  const same = (a, b) => a?.sha === b?.sha && a?.mode === b?.mode;
+  const entries = [];
+  const mergeable = [];
+  const conflicts = [];
+  for (const path12 of /* @__PURE__ */ new Set([...fork.keys(), ...branch.keys()])) {
+    const [before, theirs, ours] = [fork.get(path12), main.get(path12), branch.get(path12)];
+    if (same(ours, before) || same(ours, theirs))
+      continue;
+    if (same(theirs, before)) {
+      entries.push(ours ? { path: path12, mode: ours.mode, type: ours.type, sha: ours.sha } : { path: path12, mode: "100644", type: "blob", sha: null });
+    } else if ((isBibliography(path12) || isToc(path12)) && theirs?.mode === PLAIN && ours?.mode === PLAIN) {
+      mergeable.push(path12);
+    } else {
+      conflicts.push(path12);
+    }
+  }
+  return { entries, mergeable, conflicts };
+}
+function undeliveredLectures(declared, changed, docsFolder, trees) {
+  const touched = new Set(changed.map((file) => file.filename));
+  for (const { status, previous_filename: old } of changed) {
+    if (status === "renamed" && old)
+      touched.add(old);
+  }
+  return declared.flatMap(({ path: path12, type: type2, previousPath }) => {
+    if (type2 === void 0 || !path12.endsWith(".md"))
+      return [];
+    if (touched.has(path12) || touched.has(stateFileFor(path12, docsFolder)))
+      return [];
+    const onMain = trees?.main.has(path12);
+    if (type2 === "removed")
+      return onMain ? [{ path: path12, type: type2, onMain }] : [];
+    if (onMain === false && trees?.fork.has(path12))
+      return [];
+    return [{ path: path12, type: type2, previousPath, onMain }];
+  });
+}
+async function mergeMain(octokit, params, checkOpen, seen, logger, policy) {
+  const { owner, repo, branch, baseBranch } = params;
+  const { git, repos } = octokit.rest;
+  const read = (what, call) => withRetry(`reading ${what}`, call, logger, policy).then(({ data }) => data);
+  const headOf = async (name) => (await read(name, () => git.getRef({ owner, repo, ref: `heads/${name}` }))).object.sha;
+  const treeOf = async (sha) => {
+    const { tree, truncated } = await read(`the files at ${short2(sha)}`, () => git.getTree({ owner, repo, tree_sha: sha, recursive: "1" }));
+    if (truncated)
+      throw new Error(`GitHub did not list every file at ${short2(sha)}`);
+    return new Map(tree.filter((file) => file.type !== "tree").map((file) => [file.path, file]));
+  };
+  const textOf = async (file) => {
+    if (!file)
+      return "";
+    const blob = await read(file.path, () => git.getBlob({ owner, repo, file_sha: file.sha }));
+    return Buffer.from(blob.content, "base64").toString("utf8");
+  };
+  const mainSha = await headOf(baseBranch);
+  const headSha = await headOf(branch);
+  const { merge_base_commit: forked } = await read(`where ${branch} left ${baseBranch}`, () => repos.compareCommitsWithBasehead({
+    owner,
+    repo,
+    basehead: `${mainSha}...${headSha}`,
+    per_page: 1
+  }));
+  const fork = await treeOf(forked.sha);
+  const main = await treeOf(mainSha);
+  seen.trees = { fork, main };
+  const head = await treeOf(headSha);
+  const { entries, mergeable, conflicts } = planBranchMerge(fork, main, head);
+  if (![...mergeable, ...conflicts].some(isBibliography))
+    return [];
+  if (conflicts.length > 0) {
+    throw new Error(`${baseBranch} and this PR have both changed ${named(conflicts)}`);
+  }
+  const files = [];
+  for (const path12 of mergeable) {
+    const texts = [
+      await textOf(fork.get(path12)),
+      await textOf(main.get(path12)),
+      await textOf(head.get(path12))
+    ];
+    if (isToc(path12)) {
+      try {
+        files.push({ path: path12, content: mergeTocs(...texts) });
+      } catch (error4) {
+        const why = error4 instanceof Error ? error4.message : String(error4);
+        throw new Error(`${baseBranch} and this PR have both changed \`${path12}\`: ${why}`);
+      }
+      continue;
+    }
+    const merge3 = mergeBibliographies(...texts);
+    if (merge3.conflicts.length > 0) {
+      throw new Error(`\`${path12}\` cannot be merged entry by entry with ${baseBranch}'s; to be settled by hand: ${merge3.conflicts.join(", ")}`);
+    }
+    files.push({ path: path12, content: merge3.merged });
+  }
+  const built = await buildCommit(octokit, {
+    owner,
+    repo,
+    baseSha: mainSha,
+    parents: [headSha, mainSha],
+    files,
+    entries,
+    deletions: [],
+    message: `Merge ${baseBranch} (${short2(mainSha)}) into ${branch} after #${params.mergedPrNumber}
+
+Both sides' changes are kept: ${mergeable.join(", ")}`
+  }, logger, policy);
+  if (built.unchanged)
+    throw new Error(`${baseBranch} already holds everything this PR changes`);
+  await checkOpen();
+  await git.updateRef({ owner, repo, ref: `heads/${branch}`, sha: built.sha, force: false });
+  return mergeable;
+}
+async function mergeSharedBibliography(octokit, params, logger, policy = DEFAULT_RETRY) {
+  const { owner, repo, pullNumber, baseBranch, mergedPrNumber } = params;
+  const comment = async (body) => {
+    try {
+      await octokit.rest.issues.createComment({ owner, repo, issue_number: pullNumber, body });
+    } catch {
+      logger.warning(`Could not post a comment on PR #${pullNumber}`);
+    }
+  };
+  const checkOpen = async () => {
+    const { data } = await withRetry(`reading PR #${pullNumber}`, () => octokit.rest.pulls.get({ owner, repo, pull_number: pullNumber }), logger, policy);
+    if (data.state !== "open")
+      throw new NoLongerOpen();
+    if (data.head.ref !== params.branch) {
+      throw new Error(`its head branch was ${params.branch} when the run began and is now ${data.head.ref}, which a re-run of the workflow will use`);
+    }
+  };
+  const seen = {};
+  const undelivered = () => {
+    if (!seen.changed)
+      return [];
+    const { metadata, docsFolder } = params;
+    const lectures = undeliveredLectures(metadata.files, seen.changed, docsFolder, seen.trees);
+    if (lectures.length === 0)
+      return [];
+    logger.warning(`PR #${pullNumber}: declares ${lectures.length} lecture(s) that its diff does not change, so merging it does not deliver them: ${lectures.map(({ path: path12 }) => path12).join(", ")}`);
+    return ["", ...undeliveredLines(lectures, metadata, baseBranch)];
+  };
+  let merged;
+  try {
+    await checkOpen();
+    const changed = await withRetry(`listing the files of PR #${pullNumber}`, () => octokit.paginate(octokit.rest.pulls.listFiles, {
+      owner,
+      repo,
+      pull_number: pullNumber,
+      per_page: 100
+    }), logger, policy);
+    seen.changed = changed;
+    const shared = changed.map((f) => f.filename).filter((path12) => params.mergedFiles.has(path12));
+    if (!shared.some(isBibliography)) {
+      if (shared.length > 0) {
+        logger.warning(`PR #${pullNumber}: also changes ${shared.join(", ")}, which its metadata does not declare, so the rebase leaves it alone. If GitHub shows a conflict there, merge ${baseBranch} into the branch by hand.`);
+      }
+      return "none";
+    }
+    merged = await mergeMain(octokit, params, checkOpen, seen, logger, policy);
+  } catch (error4) {
+    const closed = error4 instanceof NoLongerOpen || await checkOpen().then(() => false, (now) => now instanceof NoLongerOpen);
+    if (closed) {
+      logger.info(`PR #${pullNumber}: merged or closed since the run began; left alone.`);
+      return "closed";
+    }
+    const message = error4 instanceof Error ? error4.message : String(error4);
+    logger.error(`PR #${pullNumber}: could not merge ${baseBranch} into it \u2014 ${message}`);
+    const failure = mergeFailureComment({ mergedPrNumber, baseBranch, error: message });
+    await comment([failure, ...undelivered()].join("\n"));
+    return "failed";
+  }
+  if (merged.length === 0) {
+    logger.info(`PR #${pullNumber}: its bibliography does not conflict with ${baseBranch}.`);
+    return "none";
+  }
+  logger.info(`PR #${pullNumber}: merged ${baseBranch} into it, keeping both sides' changes to ${merged.join(", ")}. No lecture was rebuilt.`);
+  const tocs = merged.filter(isToc);
+  const done = `\u267B\uFE0F **Merged \`${baseBranch}\` into this branch** after #${mergedPrNumber} was merged.
+
+Both PRs change ${named(merged.filter(isBibliography))}. Both sides' entries are kept. ` + (tocs.length > 0 ? `\`${baseBranch}\` and this PR had both changed ${named(tocs)} too; it now has the changes of both. ` : "") + `The rest of what this PR changes is as it was, with no lecture rebuilt or translated, and \`${baseBranch}\`'s other changes since the branch last had it came in too.`;
+  await comment([done, ...undelivered()].join("\n"));
+  return "merged";
+}
+
+// dist/rebase-plan.js
+function planRebaseRead(reads) {
+  if (reads.onMain === "found") {
+    if (reads.atBaseline === void 0 || reads.atBaseline === "found")
+      return { action: "update" };
+    if (reads.sourceParent === "found")
+      return { action: "update" };
+    if (reads.atBaseline === "error")
+      return { action: "error", reason: "baseline-read" };
+    if (reads.sourceParent === void 0 || reads.sourceParent === "error") {
+      return { action: "error", reason: "source-parent-read" };
+    }
+    if (reads.onBranch === void 0 || reads.onBranch === "error") {
+      return { action: "error", reason: "branch-read" };
+    }
+    return reads.onBranch === "found" ? { action: "added-on-main-since-opened" } : { action: "update" };
+  }
+  if (reads.onMain === "error")
+    return { action: "error", reason: "main-read" };
+  if (reads.newPathOnMain === "found")
+    return { action: "update-at-new-path" };
+  if (reads.newPathOnMain === "error")
+    return { action: "error", reason: "main-read" };
+  if (reads.atBaseline === void 0)
+    return { action: "error", reason: "no-baseline" };
+  if (reads.atBaseline === "error")
+    return { action: "error", reason: "baseline-read" };
+  if (reads.onBranch === void 0 || reads.onBranch === "error") {
+    return { action: "error", reason: "branch-read" };
+  }
+  if (reads.atBaseline === "found") {
+    return reads.onBranch === "found" ? { action: "deleted-since-opened" } : { action: "drop" };
+  }
+  return reads.onBranch === "found" ? { action: "carry" } : { action: "translate-new" };
+}
+var RebaseReadError = class extends Error {
+  deletedSinceOpened;
+  addedOnMainSinceOpened;
+  unreadStates;
+  otherErrors;
+  failedReads;
+  heldBack;
+  tocConflicts;
+  constructor(message, deletedSinceOpened, addedOnMainSinceOpened = [], unreadStates = [], otherErrors = false, failedReads = [], heldBack = [], tocConflicts = []) {
+    super(message);
+    this.deletedSinceOpened = deletedSinceOpened;
+    this.addedOnMainSinceOpened = addedOnMainSinceOpened;
+    this.unreadStates = unreadStates;
+    this.otherErrors = otherErrors;
+    this.failedReads = failedReads;
+    this.heldBack = heldBack;
+    this.tocConflicts = tocConflicts;
+    this.name = "RebaseReadError";
+  }
+};
 
 // dist/action/review.js
 var core8 = __toESM(require_core(), 1);
@@ -57285,8 +58037,8 @@ async function runDeterministicDiffChecks(parser, pairs2, targetLanguage) {
 }
 
 // dist/review-verdict.js
-var fs7 = __toESM(require("fs"), 1);
-var path7 = __toESM(require("path"), 1);
+var fs8 = __toESM(require("fs"), 1);
+var path10 = __toESM(require("path"), 1);
 var REVIEW_VERDICT_MARKER = "translation-review-verdict";
 var REVIEW_VERDICT_SCHEMA_VERSION = 1;
 var DIFF_EVALUATION_UNPARSEABLE = "diff evaluation returned no parseable verdict";
@@ -57330,8 +58082,8 @@ function resolvePackageVersion() {
     return _cachedPackageVersion;
   if (typeof __dirname === "string") {
     try {
-      const pkgPath = path7.resolve(__dirname, "../package.json");
-      const pkg = JSON.parse(fs7.readFileSync(pkgPath, "utf-8"));
+      const pkgPath = path10.resolve(__dirname, "../package.json");
+      const pkg = JSON.parse(fs8.readFileSync(pkgPath, "utf-8"));
       if (pkg.name === "action-translation" && typeof pkg.version === "string") {
         _cachedPackageVersion = pkg.version;
         return _cachedPackageVersion;
@@ -57339,8 +58091,8 @@ function resolvePackageVersion() {
     } catch {
     }
     try {
-      const pkgPath = path7.resolve(__dirname, "../../package.json");
-      const pkg = JSON.parse(fs7.readFileSync(pkgPath, "utf-8"));
+      const pkgPath = path10.resolve(__dirname, "../../package.json");
+      const pkg = JSON.parse(fs8.readFileSync(pkgPath, "utf-8"));
       if (pkg.name === "action-translation" && typeof pkg.version === "string") {
         _cachedPackageVersion = pkg.version;
         return _cachedPackageVersion;
@@ -57500,15 +58252,15 @@ function reattributeFindings(findings, files) {
   const namedHolds = (filename, span) => holds(filename, span) || (texts.get(filename)?.unspaced ?? []).some((text) => text.includes(withoutSpaces(span)));
   const reattributed = [];
   const result = findings.map((finding, index) => {
-    const named = finding.file;
-    if (named === null || !texts.get(named)?.bothSides)
+    const named2 = finding.file;
+    if (named2 === null || !texts.get(named2)?.bothSides)
       return finding;
     const spans = quotedSpans(finding.description);
     if (spans.length === 0)
       return finding;
-    if (spans.some((span) => namedHolds(named, span)))
+    if (spans.some((span) => namedHolds(named2, span)))
       return finding;
-    const others = [...texts.keys()].filter((filename) => filename !== named);
+    const others = [...texts.keys()].filter((filename) => filename !== named2);
     const found = [];
     let nowhere = 0;
     let destination;
@@ -57532,7 +58284,7 @@ function reattributeFindings(findings, files) {
       return finding;
     if (nowhere > 1 || nowhere === 1 && found.length < 2)
       return finding;
-    reattributed.push({ index, from: named, to: destination });
+    reattributed.push({ index, from: named2, to: destination });
     return { ...finding, file: destination, location: null };
   });
   return { findings: result, reattributed };
@@ -57706,20 +58458,20 @@ function unparseableDiffQuality(attempts) {
   };
 }
 var FileContentOmittedError = class extends Error {
-  constructor(side, path9, ref, size) {
-    super(`Could not read ${side} ${path9} @ ${ref.substring(0, 7)}: the contents API returned no content for this ${size}-byte file (GitHub omits the content of a file over 1 MB) \u2014 failing the review rather than reviewing the PR without this file`);
+  constructor(side, path12, ref, size) {
+    super(`Could not read ${side} ${path12} @ ${ref.substring(0, 7)}: the contents API returned no content for this ${size}-byte file (GitHub omits the content of a file over 1 MB) \u2014 failing the review rather than reviewing the PR without this file`);
     this.name = "FileContentOmittedError";
   }
 };
-function sourceReadError(path9, ref, error4) {
+function sourceReadError(path12, ref, error4) {
   if (error4 instanceof FileContentOmittedError)
     return error4;
   const message = error4 instanceof Error ? error4.message : String(error4);
-  return new Error(`Could not read source ${path9} @ ${ref.substring(0, 7)}: ${message} \u2014 failing the review rather than reviewing the PR without this file`, { cause: error4 });
+  return new Error(`Could not read source ${path12} @ ${ref.substring(0, 7)}: ${message} \u2014 failing the review rather than reviewing the PR without this file`, { cause: error4 });
 }
-function decodeFileContent(data, side, path9, ref) {
+function decodeFileContent(data, side, path12, ref) {
   if (data.content === "" && typeof data.size === "number" && data.size > 0) {
-    throw new FileContentOmittedError(side, path9, ref, data.size);
+    throw new FileContentOmittedError(side, path12, ref, data.size);
   }
   return Buffer.from(data.content, "base64").toString("utf-8");
 }
@@ -59119,13 +59871,13 @@ function detectTargetLanguage(repoName) {
 }
 
 // dist/runtime-paths.js
-var path8 = __toESM(require("path"), 1);
+var path11 = __toESM(require("path"), 1);
 var import_url = require("url");
 function getModuleDir() {
-  return path8.dirname((0, import_url.fileURLToPath)(__importMetaUrl));
+  return path11.dirname((0, import_url.fileURLToPath)(__importMetaUrl));
 }
 function getBuiltInGlossaryDir() {
-  return path8.join(getModuleDir(), "..", "glossary");
+  return path11.join(getModuleDir(), "..", "glossary");
 }
 
 // dist/index.js
@@ -59203,6 +59955,7 @@ async function runRebase() {
   core9.info(`Found ${siblingPRs.length} open translation PR(s). Checking for file overlaps...`);
   let rebasedCount = 0;
   let refreshedCount = 0;
+  let mergedCount = 0;
   let closedCount = 0;
   let skippedCount = 0;
   let errorCount = 0;
@@ -59241,6 +59994,27 @@ async function runRebase() {
       const prFilePaths = metadata.files.map((f) => f.path);
       overlapping = prFilePaths.filter((p) => mergedFilePaths.has(p));
       if (overlapping.length === 0) {
+        if (!isResyncPull(metadata, pr.head.ref)) {
+          const outcome2 = await mergeSharedBibliography(octokit, {
+            owner,
+            repo,
+            pullNumber: pr.number,
+            branch: pr.head.ref,
+            baseBranch: defaultBranch,
+            metadata,
+            docsFolder: inputs.docsFolder,
+            mergedPrNumber,
+            mergedFiles: mergedFilePaths
+          }, coreLogger);
+          if (outcome2 === "merged")
+            mergedCount++;
+          if (outcome2 === "failed")
+            errorCount++;
+          if (outcome2 === "closed")
+            skippedCount++;
+          if (outcome2 !== "none")
+            continue;
+        }
         if (!inputs.rebaseStaleSiblings) {
           core9.info(`PR #${pr.number}: No file overlap with merged PR \u2014 skipping.`);
           skippedCount++;
@@ -59338,6 +60112,7 @@ The translation content is preserved; only unchanged sections were updated to ma
             unreadStates: error4 instanceof RebaseReadError ? error4.unreadStates : void 0,
             failedReads: error4 instanceof RebaseReadError ? error4.failedReads : void 0,
             heldBack: error4 instanceof RebaseReadError ? error4.heldBack : void 0,
+            tocConflicts: error4 instanceof RebaseReadError ? error4.tocConflicts : void 0,
             otherErrors: error4 instanceof RebaseReadError ? error4.otherErrors : void 0
           })
         });
@@ -59347,8 +60122,9 @@ The translation content is preserved; only unchanged sections were updated to ma
     }
   }
   const refreshedNote = inputs.rebaseStaleSiblings ? `, ${refreshedCount} refreshed` : "";
+  const mergedNote = mergedCount > 0 ? `, ${mergedCount} merged with ${defaultBranch}` : "";
   const closedNote = closedCount > 0 ? `, ${closedCount} closed (nothing left to carry)` : "";
-  const summary2 = `\u267B\uFE0F Rebase complete: ${rebasedCount} rebased${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
+  const summary2 = `\u267B\uFE0F Rebase complete: ${rebasedCount} rebased${mergedNote}${refreshedNote}${closedNote}, ${skippedCount} skipped, ${errorCount} errors.`;
   if (errorCount > 0) {
     core9.setFailed(summary2);
   } else {
@@ -59374,16 +60150,17 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
   const deletedSinceOpened = [];
   const addedOnMainSinceOpened = [];
   const failedReads = [];
+  const tocConflicts = [];
   const baselineReads = /* @__PURE__ */ new Map();
-  const readSourceAtCommit = async (path9) => {
-    const read = await readEditionFile(octokit, sourceOwner, sourceRepoName, path9, sourceCommitSha);
+  const readSourceAtCommit = async (path12) => {
+    const read = await readEditionFile(octokit, sourceOwner, sourceRepoName, path12, sourceCommitSha);
     if (read.status === "found")
       return read.content;
-    const name = `${path9} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}`;
+    const name = `${path12} from ${sourceOwner}/${sourceRepoName} at ${sourceCommitSha.slice(0, 7)}`;
     if (read.status === "missing") {
       throw new Error(`${name} answered "not found", though this PR's metadata says it carries that file. Either the source commit lacks it, or the commit or the source repository cannot be read with this token. The PR was not rebuilt without the file`);
     }
-    failedReads.push({ file: path9, read: name, status: read.message });
+    failedReads.push({ file: path12, read: name, status: read.message });
     throw new Error(`Could not read ${name} (${read.message})`);
   };
   for (const file of metadata.files) {
@@ -59424,6 +60201,39 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
           if (status !== 404) {
             throw new Error(`Could not read ${file.path} from ${owner}/${repo} (status ${status ?? "unknown"}): ${error4}`);
           }
+        }
+        const name = `${file.path} at this PR's baseline ${metadata.targetBaseSha?.slice(0, 7)}`;
+        const atOpening = targetContent !== void 0 && metadata.targetBaseSha ? await readEditionFile(octokit, owner, repo, file.path, metadata.targetBaseSha) : void 0;
+        if (atOpening?.status === "error") {
+          failedReads.push({ file: file.path, read: name, status: atOpening.message });
+          throw new Error(`Could not read ${name} (${atOpening.message})`);
+        }
+        if (atOpening)
+          baselineReads.set(file.path, atOpening);
+        if (targetContent !== void 0 && atOpening?.status === "found") {
+          const mirrored = mergeTargetCaptions(newContent2, targetContent, coreLogger);
+          let merged;
+          try {
+            merged = rebuildToc(atOpening.content, targetContent, mirrored, entriesTakenAway(metadata.files, file.path));
+          } catch (error4) {
+            const why = error4 instanceof Error ? error4.message : String(error4);
+            tocConflicts.push(file.path);
+            throw new Error(`${baseBranch} and this PR have both changed it, and the two could not be merged: ${why}`);
+          }
+          if (merged.content !== mirrored) {
+            core9.info(`${file.path}: merged with what ${baseBranch} changed since this PR opened` + (merged.entriesOnly ? `, by its entries alone: a title or a move in this PR's change is not in it` : ""));
+          }
+          filesToSync.push({
+            filename: file.path,
+            type: "toc",
+            newContent: merged.content,
+            existingFileSha,
+            isNewFile: false
+          });
+          continue;
+        }
+        if (targetContent !== void 0) {
+          core9.warning(`${file.path}: the edition's file when this PR opened is not known, so it is taken from the source as it is. Check that it lists every lecture ${baseBranch} does`);
         }
         filesToSync.push({
           filename: file.path,
@@ -59493,8 +60303,8 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
         };
         switch (plan.reason) {
           case "main-read": {
-            const [path9, read] = onMain.status === "error" ? [editionPath2, onMain] : [file.path, newOnMain];
-            throw failedRead(`${path9} from ${owner}/${repo} at ${baseSha.slice(0, 7)}`, read);
+            const [path12, read] = onMain.status === "error" ? [editionPath2, onMain] : [file.path, newOnMain];
+            throw failedRead(`${path12} from ${owner}/${repo} at ${baseSha.slice(0, 7)}`, read);
           }
           case "baseline-read":
             throw failedRead(`${editionPath2} at this PR's baseline ${metadata.targetBaseSha?.slice(0, 7)}`, atBaseline);
@@ -59584,14 +60394,16 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
   }
   if (fetchErrors.length > 0) {
     throw new RebaseReadError(
-      `content fetch failed for ${fetchErrors.length} file(s); branch left untouched: ${fetchErrors.join("; ")}`,
+      `${tocConflicts.length === fetchErrors.length ? "merge" : "content fetch"} failed for ${fetchErrors.length} file(s); branch left untouched: ${fetchErrors.join("; ")}`,
       deletedSinceOpened,
       addedOnMainSinceOpened,
       [],
       // A lecture deleted or added on `main` since the PR opened has advice
       // of its own, so it is not one of the other errors.
-      fetchErrors.length > failedReads.length + deletedSinceOpened.length + addedOnMainSinceOpened.length,
-      failedReads
+      fetchErrors.length > failedReads.length + deletedSinceOpened.length + addedOnMainSinceOpened.length + tocConflicts.length,
+      failedReads,
+      [],
+      tocConflicts
     );
   }
   if (filesToSync.length === 0 && carried.length === 0) {
@@ -59667,9 +60479,26 @@ async function rebaseSinglePR(octokit, pr, metadata, inputs, mergedPrNumber) {
     // The source at the commit this PR translates, as sync mode reads it.
     { owner: sourceOwner, repo: sourceRepoName, ref: sourceCommitSha },
     { owner, repo, ref: baseSha },
-    inputs.docsFolder
+    inputs.docsFolder,
+    // The lectures the PR adds are committed as its branch has them, so
+    // the entries they cite go with them, in the branch's own text (#368).
+    { branch: pr.head.ref, carried }
   );
-  const result = await orchestrator.processFiles(filesToSync, glossary, rebaseCache, bibliography);
+  const undeliveredNew = [];
+  if (filesToSync.some((file) => file.type === "toc")) {
+    for (const entry of metadata.failed ?? []) {
+      if (entry.isNew !== true || !isDocsMarkdownPath(entry.path, inputs.docsFolder))
+        continue;
+      const read = await readEditionFile(octokit, owner, repo, entry.path, baseSha);
+      if (read.status === "error") {
+        const what = `${entry.path} from ${owner}/${repo} at ${baseSha.slice(0, 7)}`;
+        throw new RebaseReadError(`Could not read ${what}, which says whether the rebuilt ToC lists it (${read.message}); branch left untouched`, [], [], [], false, [{ file: entry.path, read: what, status: read.message }]);
+      }
+      if (read.status === "missing")
+        undeliveredNew.push(entry.path);
+    }
+  }
+  const result = await orchestrator.processFiles(filesToSync, glossary, rebaseCache, bibliography, undeliveredNew);
   if (result.errors.length > 0) {
     throw new Error(`translation produced ${result.errors.length} error(s); branch left untouched: ${result.errors.join("; ")}`);
   }
@@ -59844,26 +60673,52 @@ async function runSync() {
   }
   const builtInGlossaryDir = getBuiltInGlossaryDir();
   const glossary = await loadGlossary(inputs.targetLanguage, builtInGlossaryDir, inputs.glossaryPath || void 0, coreLogger);
-  const { files: fetchedFiles, errors: fetchErrors, fetchFailedNewFiles } = await fetchAllFileContents(octokit, remaining, inputs, targetOwner, targetRepo, effectiveSha, placement.toc);
+  const listedElsewhere = /* @__PURE__ */ new Set([
+    ...placement.outside.map((file) => file.path),
+    ...placement.tocRemoved,
+    ...(scope?.skipped ?? []).map((skip) => skip.path)
+  ]);
+  const runFiles = runFilesOf(classified).filter((file) => !listedElsewhere.has(file.path));
+  const notDelivered = [
+    ...filesDropped(runFiles, runFilesOf(placement.classified), listedElsewhere).map((file) => ({
+      file,
+      reason: NOT_DELIVERED_REASONS.lectureSetUnread
+    })),
+    ...filesDropped(runFilesOf(placement.classified), runFilesOf(remaining), listedElsewhere).map((file) => ({ file, reason: NOT_DELIVERED_REASONS.scopeUnread }))
+  ];
+  const nothingToChange = [];
+  const { files: fetchedFiles, errors: fetchErrors, fetchFailedNewFiles, absent, newPathNotAbsent } = await fetchAllFileContents(octokit, remaining, inputs, targetOwner, targetRepo, effectiveSha, placement.toc);
+  const absentPaths = new Set(absent);
+  for (const file of filesDropped(runFilesOf(remaining), fetchedFiles.map(runFileOf))) {
+    if (absentPaths.has(file.path)) {
+      nothingToChange.push({ file, reason: NOTHING_TO_CHANGE_REASONS.absent });
+    } else {
+      notDelivered.push({ file, reason: NOT_DELIVERED_REASONS.contentUnread });
+    }
+  }
   let filesToSync = fetchedFiles;
   const heldErrors = [];
   if (scope) {
     const held = refuseUnreadLectures(fetchedFiles);
     for (const error4 of held.errors)
       core9.error(error4);
+    notDelivered.push(...heldBackBy(fetchedFiles, held.files, NOT_DELIVERED_REASONS.editionCopyUnread));
     filesToSync = held.files;
     heldErrors.push(...held.errors);
   }
   fetchErrors.unshift(...placeErrors, ...heldErrors);
+  const checkedFiles = filesToSync;
   const { shas: existingStateShas, reads: stateReads } = await fetchExistingStateShas(octokit, targetOwner, targetRepo, filesToSync, inputs.docsFolder);
   const unreadStates = holdUnreadDeletionStates(filesToSync, stateReads, inputs.docsFolder, `${targetOwner}/${targetRepo}`, takesUpdateMode);
   for (const error4 of unreadStates.errors)
     core9.error(error4);
+  notDelivered.push(...heldBackBy(filesToSync, unreadStates.files, NOT_DELIVERED_REASONS.deletedStateUnread));
   filesToSync = unreadStates.files;
   fetchErrors.push(...unreadStates.errors);
   const unreadWritten = holdUnreadWrittenStates(filesToSync, stateReads, inputs.docsFolder, `${targetOwner}/${targetRepo}`, "It was not synced.", (file) => file.type === "markdown" && takesUpdateMode(file));
   for (const error4 of unreadWritten.errors)
     core9.error(error4);
+  notDelivered.push(...heldBackBy(filesToSync, unreadWritten.files, NOT_DELIVERED_REASONS.writtenStateUnread));
   filesToSync = unreadWritten.files;
   fetchErrors.push(...unreadWritten.errors);
   const premise = await checkSyncPremise({
@@ -59876,8 +60731,20 @@ async function runSync() {
     edition: { owner: targetOwner, repo: targetRepo },
     targetLanguage: inputs.targetLanguage
   }, githubPremiseReader(octokit, { owner: github3.context.repo.owner, repo: github3.context.repo.repo }, { owner: targetOwner, repo: targetRepo }), coreLogger);
+  notDelivered.push(...heldBackBy(filesToSync, premise.files, (file) => {
+    const held = premise.heldBack.find((lecture) => lecture.file === file.filename);
+    if (held) {
+      return held.case === "ahead" ? NOT_DELIVERED_REASONS.premiseAhead : NOT_DELIVERED_REASONS.premiseBehind;
+    }
+    return (premise.unreadStates ?? []).some((unread) => unread.file === file.filename) ? NOT_DELIVERED_REASONS.premiseStateUnread : NOT_DELIVERED_REASONS.premiseUnread;
+  }));
   filesToSync = premise.files;
   fetchErrors.push(...premise.errors);
+  const sentPaths = new Set(filesToSync.map((file) => file.filename));
+  const undeliveredNew = [
+    ...fetchFailedNewFiles,
+    ...checkedFiles.filter((file) => isNewToEdition(file) && !sentPaths.has(file.filename)).map((file) => file.filename)
+  ];
   const stateConfig = {
     sourceCommitSha: effectiveSha,
     existingStateShas,
@@ -59907,9 +60774,10 @@ async function runSync() {
     filesToDelete: [],
     processedFiles: [],
     errors: [bibliographyError],
+    fileErrors: /* @__PURE__ */ new Map(),
     skippedSections: /* @__PURE__ */ new Map(),
     droppedTargetSections: /* @__PURE__ */ new Map()
-  } : await orchestrator.processFiles(filesToSync, glossary, void 0, bibliography, fetchFailedNewFiles);
+  } : await orchestrator.processFiles(filesToSync, glossary, void 0, bibliography, undeliveredNew);
   result.errors.unshift(...fetchErrors);
   const gaps = await findLectureSetGaps(octokit, { owner: targetOwner, repo: targetRepo }, inputs.docsFolder, {
     tocAdded: placement.tocAdded,
@@ -59917,6 +60785,23 @@ async function runSync() {
     sourceFiles: placement.sourceFiles
   }, coreLogger);
   result.errors.push(...gaps.errors);
+  const delivery = computeDelivery({
+    files: runFiles,
+    heldBack: bibliographyError ? [
+      ...notDelivered,
+      ...filesToSync.map((file) => ({
+        file: runFileOf(file),
+        reason: NOT_DELIVERED_REASONS.bibliographyUnread
+      }))
+    ] : notDelivered,
+    nothingToChange,
+    sent: bibliographyError ? [] : filesToSync,
+    result,
+    docsFolder: inputs.docsFolder
+  });
+  for (const error4 of delivery.errors)
+    core9.error(error4);
+  result.errors.push(...delivery.errors);
   const hasErrors = result.errors.length > 0;
   if (hasErrors) {
     core9.setFailed(`Translation completed with ${result.errors.length} errors`);
@@ -59931,7 +60816,11 @@ async function runSync() {
   core9.setOutput("api-calls", String(usage.apiCalls));
   core9.info(`API usage: ${formatUsage(usage)}`);
   let prUrl;
-  if (result.translatedFiles.length > 0 || result.filesToDelete.length > 0) {
+  const commitFiles = result.translatedFiles.filter((file) => delivery.accounted.has(file.path));
+  const commitDeletes = result.filesToDelete.filter((file) => delivery.accounted.has(file.path));
+  const failedNotice = failedFiles(delivery, result.failedNewFiles ?? []);
+  const renamedEntries = renamedTocEntries(failedNotice.filter((file) => !newPathNotAbsent.includes(file.path)), commitFiles);
+  if (commitFiles.length > 0 || commitDeletes.length > 0) {
     try {
       core9.info("Creating PR in target repository...");
       const sourcePrInfo = await fetchSourcePrInfo(octokit, prNumber);
@@ -59949,28 +60838,23 @@ async function runSync() {
         prReviewers: inputs.prReviewers,
         prTeamReviewers: inputs.prTeamReviewers
       };
-      const delivered = filesToSync.filter((f) => f.type !== "removed" || result.processedFiles.includes(f.filename));
-      const fileMetadata = delivered.map((f) => {
-        const entry = {
-          path: f.filename,
-          type: f.type
-        };
-        if (f.type === "renamed" && f.previousFilename) {
-          entry.previousPath = f.previousFilename;
-        }
-        return entry;
-      });
       const prResult = await createTranslationPR(
         octokit,
-        result.translatedFiles,
-        result.filesToDelete,
+        commitFiles,
+        commitDeletes,
         prConfig,
         coreLogger,
         sourcePrInfo,
         result.skippedSections,
-        fileMetadata,
+        declaredFiles(delivery),
         result.droppedTargetSections,
-        result.failedNewFiles ? { files: result.failedNewFiles, filteredTocPaths: result.filteredTocPaths ?? [] } : void 0,
+        {
+          failed: failedNotice,
+          explained: explainedFiles(delivery),
+          filteredTocPaths: result.filteredTocPaths ?? [],
+          renamedTocEntries: renamedEntries,
+          failureIssue: isTestMode ? void 0 : failureIssueTitle(prNumber, inputs.targetLanguage)
+        },
         scope?.skipped,
         // Only the lectures this PR delivers: one that failed is in the
         // failure issue instead.
@@ -59980,7 +60864,7 @@ async function runSync() {
       );
       prUrl = prResult.prUrl;
       core9.setOutput("pr-url", prResult.prUrl);
-      core9.setOutput("files-synced", result.processedFiles.length.toString());
+      core9.setOutput("files-synced", declaredFiles(delivery).length.toString());
     } catch (prError) {
       core9.setFailed(`Failed to create PR: ${prError instanceof Error ? prError.message : String(prError)}`);
       result.errors.push(`PR creation failed: ${prError instanceof Error ? prError.message : String(prError)}`);
@@ -59991,8 +60875,10 @@ async function runSync() {
     if (result.errors.length > 0) {
       const failedLectures = filesToSync.filter((f) => (f.type === "markdown" || f.type === "renamed") && !result.processedFiles.includes(f.filename)).map((f) => ({
         file: f.filename,
-        ...f.type === "renamed" && f.previousFilename ? { previousPath: f.previousFilename } : {},
-        inEdition: !f.isNewFile
+        // A rename the edition has under its new name is recovered there. When
+        // that read failed, the old copy is moved only if there is one.
+        ...f.type === "renamed" && f.previousFilename && (!f.newPathInEdition || f.newPathInEdition === "unread" && !f.isNewFile) ? { previousPath: f.previousFilename } : {},
+        inEdition: !isNewToEdition(f)
       }));
       await createFailureIssue(octokit, prNumber, inputs.targetLanguage, inputs.targetRepo, result.errors, {
         docsFolder: inputs.docsFolder,
@@ -60003,7 +60889,12 @@ async function runSync() {
         bibliographyUnread: bibliographyError !== void 0,
         // A bibliography hold synced nothing, so no lecture behind an open
         // PR failed: its diagnosis would read as an error of its own.
-        stillOpen: bibliographyError ? [] : premise.stillOpen.filter((lecture) => !result.processedFiles.includes(lecture.file))
+        stillOpen: bibliographyError ? [] : premise.stillOpen.filter((lecture) => !result.processedFiles.includes(lecture.file)),
+        // The ToC entries the translation PR leaves, when there is one.
+        tocEntries: prUrl ? {
+          removed: result.droppedTocEntries ?? [],
+          renamed: renamedEntries
+        } : void 0
       });
     } else if (prUrl) {
       await postSuccessComment(octokit, prNumber, inputs.targetLanguage, inputs.targetRepo, prUrl, result.processedFiles);
@@ -60042,8 +60933,10 @@ async function readEditionFile(octokit, owner, repo, filepath, ref) {
 }
 async function fetchAllFileContents(octokit, classified, inputs, targetOwner, targetRepo, commitSha, sourceToc) {
   const filesToSync = [];
+  const absent = [];
   const fetchErrors = [];
   const fetchFailedNewFiles = [];
+  const newPathNotAbsent = [];
   const sourceOwner = github3.context.repo.owner;
   const sourceRepo = github3.context.repo.repo;
   const sha = commitSha || github3.context.sha;
@@ -60085,7 +60978,7 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
     } catch (error4) {
       core9.error(`Error fetching content for ${file.filename}: ${error4}`);
       fetchErrors.push(`Fetch failed (markdown): ${file.filename}: ${error4}`);
-      if (await targetFileIsMissing(octokit, targetOwner, targetRepo, file.filename)) {
+      if (await editionRead(octokit, targetOwner, targetRepo, file.filename) === "absent") {
         fetchFailedNewFiles.push(file.filename);
       }
     }
@@ -60119,6 +61012,9 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
           core9.info(`${previousFilename} does not exist in target repo`);
         }
       }
+      const newPath = await editionRead(octokit, targetOwner, targetRepo, file.filename);
+      if (newPath !== "absent")
+        newPathNotAbsent.push(file.filename);
       filesToSync.push({
         filename: file.filename,
         type: "renamed",
@@ -60128,11 +61024,17 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
         previousFilename,
         oldFileSha,
         isNewFile: !targetContent,
+        ...newPath !== "absent" ? { newPathInEdition: newPath } : {},
         sourceCommitSha: sha
       });
     } catch (error4) {
       core9.error(`Error fetching content for renamed file ${file.filename}: ${error4}`);
       fetchErrors.push(`Fetch failed (renamed): ${file.filename}: ${error4}`);
+      if (await editionRead(octokit, targetOwner, targetRepo, file.filename) !== "absent") {
+        newPathNotAbsent.push(file.filename);
+      } else if (!file.previous_filename || await editionRead(octokit, targetOwner, targetRepo, file.previous_filename) === "absent") {
+        fetchFailedNewFiles.push(file.filename);
+      }
     }
   }
   for (const file of classified.changedTocFiles) {
@@ -60196,20 +61098,22 @@ async function fetchAllFileContents(octokit, classified, inputs, targetOwner, ta
           existingFileSha,
           isNewFile: false
         });
+      } else {
+        absent.push(file.filename);
       }
     } catch (error4) {
       core9.error(`Error checking removal of ${file.filename}: ${error4}`);
       fetchErrors.push(`Fetch failed (removed): ${file.filename}: ${error4}`);
     }
   }
-  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles };
+  return { files: filesToSync, errors: fetchErrors, fetchFailedNewFiles, absent, newPathNotAbsent };
 }
-async function targetFileIsMissing(octokit, owner, repo, filePath) {
+async function editionRead(octokit, owner, repo, filePath) {
   try {
     await fetchFileContent(octokit, owner, repo, filePath);
-    return false;
+    return "found";
   } catch (error4) {
-    return error4?.status === 404;
+    return error4?.status === 404 ? "absent" : "unread";
   }
 }
 async function fetchSourcePrInfo(octokit, prNumber) {
@@ -60410,7 +61314,7 @@ async function createFailureIssue(octokit, prNumber, targetLanguage, targetRepo,
   }
 }
 run();
-async function fetchBibliographies(octokit, source, target, docsFolder) {
+async function fetchBibliographies(octokit, source, target, docsFolder, rebase) {
   const configPath = `${docsFolder}_config.yml`;
   let configYaml;
   try {
@@ -60438,8 +61342,18 @@ async function fetchBibliographies(octokit, source, target, docsFolder) {
   }
   const targets = [];
   const sources = [];
+  const branch = [];
   for (const rel of bibPaths) {
     const repoPath = `${docsFolder}${rel}`;
+    if (rebase) {
+      const read = await readEditionFile(octokit, target.owner, target.repo, repoPath, rebase.branch);
+      if (read.status === "error") {
+        const what = `${repoPath} on ${rebase.branch}`;
+        throw new RebaseReadError(`Could not read ${what} (${read.message}); branch left untouched`, [], [], [], false, [{ file: repoPath, read: what, status: read.message }]);
+      }
+      if (read.status === "found")
+        branch.push({ path: repoPath, content: read.content });
+    }
     try {
       const { data } = await octokit.rest.repos.getContent({
         owner: target.owner,
@@ -60479,7 +61393,14 @@ async function fetchBibliographies(octokit, source, target, docsFolder) {
     }
   }
   core9.info(`Bibliography: ${targets.length} target file(s), ${sources.length} source file(s) available for backfill`);
-  return { targets, sources };
+  return {
+    targets,
+    sources,
+    branch,
+    // A carried lecture is new to the edition, so every key it cites is one
+    // the PR introduces. State files are carried beside them; they cite nothing.
+    carried: rebase?.carried.filter((file) => file.path.endsWith(".md")).map((file) => ({ file: file.path, before: "", after: file.content }))
+  };
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
