@@ -8,6 +8,10 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## In flight
 
+- **A reply that leaves a section's subsections out (#511, #90, for the release after v0.35.0).**
+  The sync lost new, replaced and rewritten subsections then, and could lose the section's own
+  text. It now uses nothing of such a reply: unchanged text keeps its translation and the rest is
+  translated one by one. Log [`2026-12-23-subsections-left-out`](log/2026-12-23-subsections-left-out.md).
 - **What the review gate counts (#507, for the release after v0.35.0).** A `syntaxErrors`
   reply that is not an array fails closed, and the gate counts every finding, with the 20 limit
   kept for what is published (record
@@ -641,7 +645,7 @@ delimiter rows, which already break a table in the fr edition's pandas lecture.
 
 ## Health & context
 
-- With #507 merged: **3,708 tests across 96 suites**. At `2b49614` (#505): 3,697 across 96. At `facc5e2` (#504): 3,644 across 95. At `b63d777` (#502): 3,534 across 95. At `b6c82f8` (#510): 3,459 across 94. At `f2bf941` (#508): 3,458 across 94. At v0.35.0 (`a167e1b`), as at `9c1c830` (#503): 3,419 across 94. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
+- With #511 (#90's lost subsections): **3,735 tests across 96 suites**. At `dedc21c` (#507): 3,708 across 96. At `2b49614` (#505): 3,697 across 96. At `facc5e2` (#504): 3,644 across 95. At `b63d777` (#502): 3,534 across 95. At `b6c82f8` (#510): 3,459 across 94. At `f2bf941` (#508): 3,458 across 94. At v0.35.0 (`a167e1b`), as at `9c1c830` (#503): 3,419 across 94. At `9ec6a5c` (#499): 3,331 across 92. At `540b5ee` (#498): 3,330 across 92. At `aa76afc` (#497): 3,303 across 92. At `48e7dd2` (#496): 3,279 across 92. At `2fb170f` (#493): 3,244 across 92. At v0.34.1 (`f8f01df`): 3,232 across 92; with #290's harness check: 3,196; 3,178 with #477's fix (#487). At
   `36d1a77`, the overnight stack
   merged: 3,173, counted 2026-11-26 in the main clone (one skips when the suite runs as root). Since #465 a
   clone holding the harness's gitignored test clones counts the same as a clean one. Before the

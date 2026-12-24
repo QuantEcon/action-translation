@@ -111,9 +111,9 @@ the gate. See ARCHITECTURE.md R1 for the longer-term parser direction (mystmd AS
       the fuller version; implement the checks behind one function so it can swap in)
 - [ ] **[H]** Add the **round-trip invariant test**: for every fixture,
       `reconstruct(parse(doc))` must equal `doc` byte-for-byte for unchanged documents
-- [ ] **[M]** `mergeSubsectionsWithTargetTranslations` keeps the *old* target content for every
+- [x] **[M]** `mergeSubsectionsWithTargetTranslations` keeps the *old* target content for every
       positional match when Claude's structure mismatches, discarding the fresh translations
-      from that same call (`src/file-processor.ts:352-399`) — and the run reports success
+      from that same call (`src/file-processor.ts:352-399`) — and the run reports success (#511)
 - [ ] **[M]** Updated sections always get the *old* target heading re-attached
       (`src/file-processor.ts:319-326`), so reworded English headings never propagate — translate
       and use the new heading (heading-map keyed)
