@@ -1,7 +1,7 @@
 > **Partly superseded 2026-12-22** by `D-2026-12-22-the-review-gate-counts-every-finding`: the
 > last consequence no longer holds. The gate counts every finding, before the cap, so a new gating
-> `minor` finding needs no reason of its own. The reason added here stays. That record waits for
-> @mmcky's ruling, and this note takes effect with it.
+> `minor` finding needs no reason of its own. The reason added here stays. That record, and this
+> note with it, took effect on 2026-12-23, when #507 merged as `dedc21c`.
 
 # A model-reported diff-check failure gates by a reason of its own
 
