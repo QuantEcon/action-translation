@@ -1,4 +1,4 @@
-verified: 2026-12-23 (Health & context, and Next from 2026-12-15 on; the rest of Next as of 2026-11-26; the other sections as of 2026-09-23)
+verified: 2026-12-24 (Health & context's test count, the entries of In flight that wait for the release after v0.35.0, and Next's first part; the rest of Next from 2026-12-15 on as of 2026-12-23; the rest of Next as of 2026-11-26; the other sections as of 2026-09-23)
 
 # STATE
 
@@ -408,7 +408,7 @@ QuantEcon/lecture-python.zh-cn#311 merged, ran with no error. Log `2026-12-23-v0
 
 *Next*: #502, #504, #505, #507, #508, #510 and #511 have merged since, and the editions get them
 with the next release, which has no date. Editions merge sync PRs oldest first: out of order, the
-older one's rebase stops (#276, #287), or, until that release brings #508, drops the newer one's
+older one's rebase can stop (#276, #287), or, until that release brings #508, drop the newer one's
 lecture from `_toc.yml` (#259). #501 waits on the native reader. All seven editions' rebase
 workflows still need `source-repo` and `queue: max`: edition work, not assigned.
 
