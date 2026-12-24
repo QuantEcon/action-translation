@@ -1,3 +1,8 @@
+> **In effect since 2026-12-23**: #507 merged that day as `dedc21c`, on @mmcky's yes, which is the
+> ruling this record waited for. "Proposed" below is how it stood before the merge. #507's
+> squash message still says that no ruling has been given, which was out of date when it merged. The
+> editions get the change with the release after v0.35.0.
+
 # The review gate counts every finding; the cap bounds only what is published
 
 **Status**: proposed. It changes what the gate counts while the shadow window is open, so it needs
