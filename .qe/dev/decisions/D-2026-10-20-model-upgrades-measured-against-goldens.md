@@ -1,3 +1,7 @@
+> **The repository has a new name.** QuantEcon/test-action-translation below is
+> QuantEcon/benchmark-action-translation since 2026-12-23. The old address still redirects, and the
+> decision is unchanged.
+
 # Model upgrades are measured against a standing golden set, not a one-off experiment
 
 **Context**: Claude Sonnet 5.5 and Opus 5.5 arrived while the engine ran `claude-sonnet-5`.
