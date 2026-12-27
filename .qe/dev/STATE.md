@@ -402,16 +402,17 @@ Roadmap detail lives in the project trackers (reading order in
 
 *Next*: **v0.36.0** carries everything since v0.35.0: #502, #504, #505, #507, #508, #510 and
 #511. Until it is released the editions run `@v0` at v0.35.0. §4b, the rate check, is not run
-for it, on @mmcky's word (2026-12-27): for the same input the model is sent the same bytes as at
-v0.35.0 (260 requests compared), and the parity check on a whole-document reply is unchanged.
-The size check before the call did change (#504), far above the fixture's size. After the PR
-merges, each on @mmcky's go: tag; §4a at the tag with `check-state-keys.mjs --expect-full`; a
-merge test at the tag on the zh-cn test lane, since the gate never runs rebase mode, made of two
-overlapping PRs merged back to back with a third left open, which is also the test #280 waits
-on; `v0`; the `@v0` smoke; `gh release create`. Editions merge sync PRs oldest first: out of
-order, the older one's rebase can stop (#276, #287), or, until `v0` moves, drop the newer one's
-lecture from `_toc.yml` (#259). #501 waits on the native reader. The seven editions' rebase
-workflows have PRs open for `source-repo` and `queue: max`.
+for it, on @mmcky's word (2026-12-27): the requests that `init`, sync and review build are byte
+for byte those of v0.35.0 (260 compared), and the parity check on a whole-document reply is
+unchanged. What did change is outside what §4b draws: the size check before the call (#504), the
+calls after a reply that leaves subsections out (#511), and the timeline in `backward`'s prompt
+(#505). After the PR merges, each on @mmcky's go: tag; §4a at the tag with `check-state-keys.mjs
+--expect-full`; a merge test at the tag on the zh-cn test lane, since the gate never runs rebase
+mode, with three PRs merged back to back and one left open that overlaps only the second, which
+is also the test #280 waits on; `v0`; the `@v0` smoke; `gh release create`. Editions merge sync
+PRs oldest first: out of order, the older one's rebase can stop (#276, #287), or, until `v0`
+moves, drop the newer one's lecture from `_toc.yml` (#259). #501 waits on the native reader. The
+seven editions' rebase workflows have PRs open for `source-repo` and `queue: max`.
 
 **Before it (2026-12-24, v0.35.0 released):**
 
