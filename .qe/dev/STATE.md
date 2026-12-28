@@ -1,4 +1,4 @@
-verified: 2026-12-24 (Health & context's test count, the entries of In flight that wait for the release after v0.35.0, and Next's first part; the rest of Next from 2026-12-15 on as of 2026-12-23; the rest of Next as of 2026-11-26; the other sections as of 2026-09-23)
+verified: 2026-12-27 (Next's first part, and which release the entries of In flight are in; Health & context's test count as of 2026-12-24; the rest of Next from 2026-12-15 on as of 2026-12-23; the rest of Next as of 2026-11-26; the other sections as of 2026-09-23)
 
 # STATE
 
@@ -9,28 +9,28 @@ Roadmap detail lives in the project trackers (reading order in
 ## In flight
 
 - **A reply that leaves a section's subsections out (#511, #90, merged 2026-12-24 as
-  `0ac61a4`, for the release after v0.35.0).**
+  `0ac61a4`, in v0.36.0).**
   The sync lost new, replaced and rewritten subsections then, and could lose the section's own
   text. It now uses nothing of such a reply: unchanged text keeps its translation and the rest is
   translated one by one. Log [`2026-12-23-subsections-left-out`](log/2026-12-23-subsections-left-out.md).
-- **What the review gate counts (#507, merged 2026-12-23 as `dedc21c`, for the release after
-  v0.35.0).** A `syntaxErrors`
+- **What the review gate counts (#507, merged 2026-12-23 as `dedc21c`, in
+  v0.36.0).** A `syntaxErrors`
   reply that is not an array fails closed, and the gate counts every finding, with the 20 limit
   kept for what is published (record
   `D-2026-12-22-the-review-gate-counts-every-finding`). Both move some shadow verdicts from
   `auto-merge` to `editor` while the shadow window is open. They were first built in #504 and
   were taken out of it. Nothing sent to the model changes. Log
   `2026-12-22-review-gate-counts-every-finding`.
-- **CLI safety, PR 6 of the order (#505, merged 2026-12-23 as `2b49614`, for the release after
-  v0.35.0).** `status`,
+- **CLI safety, PR 6 of the order (#505, merged 2026-12-23 as `2b49614`, in
+  v0.36.0).** `status`,
   `backward` and `forward` read the language from the edition's config and have no default; a
   bulk `backward` run keeps every earlier one, and `--resume` continues only a run of the same
   source and language; a run that did nothing exits 1; `-f` stays in the docs folder; `translate
   setup` writes `docs-folder` into the rebase workflow (record
   `D-2026-12-22-cli-never-guesses-the-edition`, log `2026-12-22-cli-safety`). #175 stays open
   for its other findings.
-- **PR 5 of #257, small deterministic changes (#504, merged 2026-12-23 as `facc5e2`, for the
-  release after v0.35.0).**
+- **PR 5 of #257, small deterministic changes (#504, merged 2026-12-23 as `facc5e2`, in
+  v0.36.0).**
   The nine items of #257's PR 5, one commit each, and the points of its review. Two more, on what
   the review gate counts, were built here and reverted: they are not items of #257 and needed
   @mmcky's ruling, so they became #507. What the gate counts is
@@ -38,16 +38,16 @@ Roadmap detail lives in the project trackers (reading order in
   captured requests are byte for byte the same as at `9ec6a5c`. Two whole-document admissions
   change before the call (zh-cn's limit falls to 126,528 characters, and a resync counts its
   source alone). Log `2026-12-22-small-deterministic-fixes`.
-- **Declared equals delivered (#502, merged 2026-12-23 as `b63d777`, for the release after v0.35.0).** PR 4 of the project-review order: #259's boxes 1, 2 and 4, with #256's defects 1 and 5. A sync computes one record, each file delivered (with its companions), failed or explained, in `src/sync-delivery.ts`; the metadata `files`, the commit and the PR body come from it, every undelivered file is listed under **Files Failed**, and an unexplained file or an unaccounted path fails the run. Metadata gains an optional `failed` list, whose `isNew` paths rebase keeps out of a rebuilt ToC. Its review follow-up (#502): a failed new lecture's ToC entry is left for the editor to add back, named in the body and the failure issue; a failed rename beside a ToC change gets a warning, not a repair (#259's third box); a new lecture a check held back is treated as new, and a rename only when the edition answers 404 for both its names. Record `D-2026-12-22-companions-accounted-not-declared`; log `2026-12-22-declared-equals-delivered`. Four scenarios ran live on the zh-cn test lane on 2026-12-23 (its log).
-- **A rebuilt PR's `_toc.yml` (#508, #259's ToC box, in part; merged 2026-12-23 as `f2bf941`, for
-  the release after v0.35.0).** A rebuild
+- **Declared equals delivered (#502, merged 2026-12-23 as `b63d777`, in v0.36.0).** PR 4 of the project-review order: #259's boxes 1, 2 and 4, with #256's defects 1 and 5. A sync computes one record, each file delivered (with its companions), failed or explained, in `src/sync-delivery.ts`; the metadata `files`, the commit and the PR body come from it, every undelivered file is listed under **Files Failed**, and an unexplained file or an unaccounted path fails the run. Metadata gains an optional `failed` list, whose `isNew` paths rebase keeps out of a rebuilt ToC. Its review follow-up (#502): a failed new lecture's ToC entry is left for the editor to add back, named in the body and the failure issue; a failed rename beside a ToC change gets a warning, not a repair (#259's third box); a new lecture a check held back is treated as new, and a rename only when the edition answers 404 for both its names. Record `D-2026-12-22-companions-accounted-not-declared`; log `2026-12-22-declared-equals-delivered`. Four scenarios ran live on the zh-cn test lane on 2026-12-23 (its log).
+- **A rebuilt PR's `_toc.yml` (#508, #259's ToC box, in part; merged 2026-12-23 as `f2bf941`, in
+  v0.36.0).** A rebuild
   took the source's ToC at the PR's own commit, so a PR rebuilt after a later one had merged dropped
   that one's lectures. It now merges in what `main` gained since the PR opened (record
   `D-2026-12-23-a-rebuilt-toc-is-merged-with-main`). Sync mode still writes the source's ToC.
   Editions still merge sync PRs oldest first: out of order, the older one's rebase can stop (#276,
   #287). Log `2026-12-23-rebuilt-toc`.
 - **A rebase's commit is retried when GitHub does not see its new tree yet** (#510, merged
-  2026-12-23 as `b6c82f8`, for the release after v0.35.0). It stopped one PR of the second v0.35.0 rebase on lecture-python.zh-cn. Log
+  2026-12-23 as `b6c82f8`, in v0.36.0). It stopped one PR of the second v0.35.0 rebase on lecture-python.zh-cn. Log
   `2026-12-23-commit-retry`.
 - **Rebase and the bibliography, #368 (#503, merged 2026-12-23 as `9c1c830`, in v0.35.0).** Two
   defects. A rebuild dropped the `.bib` entries of the lectures a PR adds
@@ -398,19 +398,29 @@ Roadmap detail lives in the project trackers (reading order in
 
 ## Next
 
-**Resume here (2026-12-24, v0.35.0 released; seven changes wait for the release after it):**
+**Resume here (2026-12-27, v0.36.0's release PR open):**
+
+*Next*: **v0.36.0** carries everything since v0.35.0: #502, #504, #505, #507, #508, #510 and
+#511. Until it is released the editions run `@v0` at v0.35.0. §4b, the rate check, is not run
+for it, on @mmcky's word (2026-12-27): the requests that `init`, sync and review build are byte
+for byte those of v0.35.0 (260 compared), and the parity check on a whole-document reply is
+unchanged. What did change is outside what §4b draws: the size check before the call (#504), the
+calls after a reply that leaves subsections out (#511), and the timeline in `backward`'s prompt
+(#505). After the PR merges, each on @mmcky's go: tag; §4a at the tag with `check-state-keys.mjs
+--expect-full`; a merge test at the tag on the zh-cn test lane, since the gate never runs rebase
+mode, with three PRs merged back to back and one left open that overlaps only the second, which
+is also the test #280 waits on; `v0`; the `@v0` smoke; `gh release create`. Editions merge sync
+PRs oldest first: out of order, the older one's rebase can stop (#276, #287), or, until `v0`
+moves, drop the newer one's lecture from `_toc.yml` (#259). #501 waits on the native reader. The
+seven editions' rebase workflows have PRs open for `source-repo` and `queue: max`.
+
+**Before it (2026-12-24, v0.35.0 released):**
 
 *Released, 2026-12-23*: **v0.35.0 is released** (#506, `a167e1b`), and `v0` points at it. It carries
 #493, #496, #497, #498, #499 and #503. §4b read 0 of 36, run at `9c1c830` before the tag; §4a
 read 84 of 84, 83 PASS and #375's WARN, and `state keys kept: 42 across 84 PRs — PASS`; a rebase test
 at the tag and the `@v0` smoke passed. The first rebase on an edition, after
 QuantEcon/lecture-python.zh-cn#311 merged, ran with no error. Log `2026-12-23-v0350-release`.
-
-*Next*: #502, #504, #505, #507, #508, #510 and #511 have merged since, and the editions get them
-with the next release, which has no date. Editions merge sync PRs oldest first: out of order, the
-older one's rebase can stop (#276, #287), or, until that release brings #508, drop the newer one's
-lecture from `_toc.yml` (#259). #501 waits on the native reader. All seven editions' rebase
-workflows still need `source-repo` and `queue: max`: edition work, not assigned.
 
 **Before it (2026-12-22, v0.34.1 released and the order's first PR merged):**
 
